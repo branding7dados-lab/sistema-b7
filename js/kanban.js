@@ -650,7 +650,11 @@ B7.Kanban = (function () {
     raiz.querySelectorAll('.kb-card').forEach(card => {
       card.ondragstart = e => {
         arrastando = card.dataset.demanda;
-        card.classList.add('arrastando');
+        /* 5.23.3: o "fantasma" do lugar de origem (contorno tracejado, styles/espectro/movimento.css) entra no
+           quadro seguinte. Mudar o cartão dentro do próprio dragstart fazia o Chrome cancelar o arrasto na hora
+           ("levanta e some"). */
+        const meu = arrastando;
+        setTimeout(() => { if (arrastando === meu) card.classList.add('arrastando'); }, 0);
         e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/plain', card.dataset.demanda);   /* Firefox exige */
         /* zzj: cartão que inclina ao arrastar (js/movimento.js) */
