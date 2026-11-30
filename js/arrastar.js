@@ -137,8 +137,11 @@ B7.Arrastar = (function () {
       const el = document.elementFromPoint(px, py);
       fantasma.style.visibility = '';
       const col = el && el.closest(op.coluna);
-      const novo = col && raiz.contains(col) && col !== origemCol ? col : null;
+      /* 5.23.6: op.mesmaColuna — soltar na própria coluna também vale (reordenar, Produção) */
+      const novo = col && raiz.contains(col) && (op.mesmaColuna || col !== origemCol) ? col : null;
       if (novo !== alvo) { if (alvo) alvo.classList.remove('arr-alvo'); alvo = novo; if (alvo) alvo.classList.add('arr-alvo'); }
+      /* 5.23.6: op.aoPassar(coluna | null, x, y) — a tela mostra onde vai cair (a linha da Produção) */
+      if (op.aoPassar) op.aoPassar(alvo, px, py);
       rolarBorda();
     }
 
@@ -166,6 +169,8 @@ B7.Arrastar = (function () {
       if (B7.TempoReal && B7.TempoReal.arrastando) B7.TempoReal.arrastando(false);
       document.documentElement.classList.remove('arr-ativo');
       const destino = !cancelou && alvo ? alvo : null;
+      /* 5.23.6: op.aoFim() — a tela guarda o lugar marcado e limpa o que mostrou em aoPassar */
+      if (op.aoFim) op.aoFim();
       if (alvo) alvo.classList.remove('arr-alvo');
       alvo = null;
       /* moverDom:false — quem move os cartões é a própria tela (aoSoltar) */
@@ -187,7 +192,9 @@ B7.Arrastar = (function () {
       atualizarBarra();
       const ids = levados.map(op.id), movidos = levados; levados = []; ini = null;
       if (!destino) return;
-      if (op.moverDom === false) { try { await op.aoSoltar(ids, op.destino(destino)); } catch (e) {} return; }
+      /* 5.23.6: o 3º argumento traz onde a cópia estava ao soltar ({ de: retângulo }), para a tela animar os cartões
+         desse ponto até o lugar novo depois de redesenhar */
+      if (op.moverDom === false) { try { await op.aoSoltar(ids, op.destino(destino), { de: fr }); } catch (e) {} return; }
       try {
         await op.aoSoltar(ids, op.destino(destino));
         if (op.contar) op.contar(raiz);

@@ -650,8 +650,109 @@ B7.Kanban = (function () {
       if (marcador) { marcador.remove(); marcador = null; }
       clearInterval(autoRolar); autoRolar = null;
     };
+    /* 5.23.5: a linha "solta aqui" nasce junto com o arrasto, uma vez só (escondida até achar o lugar). Pôr
+       qualquer elemento na página custa ~130 ms com o quadro cheio; durante o arrasto nada mais é inserido. */
+    const criarMarcador = () => {
+      if (marcador) return;
+      marcador = document.createElement('div');
+      marcador.className = 'kb-marcador kb-marcador-solto';
+      marcador.setAttribute('aria-hidden', 'true');
+      marcador.style.opacity = '0';
+      document.body.appendChild(marcador);
+    };
+    /* perto da borda do viewport, o quadro rola sozinho */
+    const rolarPerto = x => {
+      if (!rol) return;
+      const r = rol.getBoundingClientRect(), M = 56;
+      const v = x < r.left + M ? -14 : x > r.right - M ? 14 : 0;
+      if (!v) { clearInterval(autoRolar); autoRolar = null; return; }
+      if (!autoRolar) autoRolar = setInterval(() => { rol.scrollLeft += v; }, 16);
+    };
+    /* 5.23.5: as posições da coluna são medidas uma vez, ao entrar nela; o marcador é uma linha solta por cima do
+       quadro (position:fixed) que só desliza (transform); a coluna acesa leva a classe direto (.kb-col.sobre),
+       sem depender de ":has()". Antes cada movimento reinseria o marcador e media tudo de novo (130–265 ms). */
+    const sobre = (zona, y) => {
+      if (zona._meios === undefined || zona._meiosDe !== arrastando) {
+        zona.classList.add('sobre');
+        const col = zona.closest('.kb-col'); if (col) col.classList.add('sobre');
+        zona._meiosDe = arrastando;
+        const rz = zona.getBoundingClientRect();
+        zona._caixa = { left: rz.left + 6, width: Math.max(20, rz.width - 12), top: rz.top + 6 };
+        zona._meios = [...zona.querySelectorAll('.kb-card:not(.arrastando):not(.arr-origem)')].map(c => {
+          const r = c.getBoundingClientRect(); return { id: c.dataset.demanda, meio: r.top + r.height / 2, topo: r.top, base: r.bottom }; });
+        zona._lista = zona.scrollTop;
+        zona._antes = undefined;
+      }
+      if (!marcador) return;
+      const desloc = zona.scrollTop - zona._lista;
+      const ms = zona._meios, k = ms.findIndex(m => y < m.meio - desloc);
+      const antesId = k < 0 ? null : ms[k].id;
+      if (zona._antes === antesId && marcador._zona === zona) return;   /* nada mudou */
+      zona._antes = antesId; marcador._zona = zona;
+      const yy = (k < 0 ? (ms.length ? ms[ms.length - 1].base + 5 : zona._caixa.top + 4) : ms[k].topo - 6) - desloc;
+      marcador.style.opacity = '1';
+      marcador.style.width = zona._caixa.width + 'px';
+      marcador.style.transform = 'translate3d(' + zona._caixa.left + 'px,' + yy + 'px,0)';
+    };
+    const sair = zona => {
+      zona.classList.remove('sobre'); const col = zona.closest('.kb-col'); if (col) col.classList.remove('sobre');
+      zona._meios = undefined; zona._antes = undefined;
+      if (marcador && marcador._zona === zona) { marcador.style.opacity = '0'; marcador._zona = null; }
+    };
+    const assentarNoLugar = async (id, zona, antes) => {
+      const feito = mover(id, zona.dataset.drop, antes);
+      /* a tela já foi redesenhada (otimista): o cartão assenta no lugar novo */
+      if (B7.Movimento && B7.Movimento.assentar) B7.Movimento.assentar(document.querySelector('.kb-card[data-demanda="' + CSS.escape(id) + '"]'));
+      await feito;
+    };
+
+    /* 5.23.6: NO COMPUTADOR, o arrastar é o mesmo da Edição de vídeo (js/arrastar.js, pointer events): a cópia que
+       segue o mouse, vários cartões de uma vez (Ctrl/Shift + clique marca; arrastar um marcado leva todos) e os
+       cartões voando até o lugar novo ao soltar. O "arrastar e soltar" nativo passava pelo arrasto do próprio
+       Windows no app do PC, e a janela inteira travava ali. Daqui só vêm a linha "solta aqui" e o reordenar
+       dentro da coluna. No toque (celular/tablet) segue o nativo, abaixo. */
+    if (B7.Arrastar && !window.matchMedia('(pointer: coarse)').matches) {
+      raiz.querySelectorAll('.kb-card[draggable="true"]').forEach(c => c.removeAttribute('draggable'));
+      let zonaAtual = null, ultimoAntes = null;
+      B7.Arrastar.ligar(raiz, {
+        cartao: '.kb-card[data-demanda]', coluna: '.kb-col', lista: '.kb-lista', rolo: '#kb-rol',
+        soMouse: true, moverDom: false, mesmaColuna: true,
+        id: el => el.dataset.demanda, destino: col => (col.querySelector('.kb-lista') || col).dataset.drop,
+        /* a seleção é a da própria Produção (SEL_KB, com a faixa de Apagar) */
+        marcar: c => { const id = c.dataset.demanda; if (SEL_KB.has(id)) SEL_KB.delete(id); else SEL_KB.add(id); pintarSelKb(raiz); },
+        levar: c => {
+          if (!SEL_KB.has(c.dataset.demanda)) { if (SEL_KB.size) { SEL_KB.clear(); pintarSelKb(raiz); } return [c]; }
+          return [...raiz.querySelectorAll('.kb-card.arr-sel')];
+        },
+        aoPassar: (col, x, y) => {
+          if (!arrastando) arrastando = 'ponteiro-' + Date.now();
+          const z = col && col.querySelector('.kb-lista');
+          if (zonaAtual && zonaAtual !== z) sair(zonaAtual);
+          zonaAtual = z;
+          if (z) { criarMarcador(); sobre(z, y); }
+        },
+        aoFim: () => { ultimoAntes = zonaAtual ? (zonaAtual._antes || null) : null; zonaAtual = null; arrastando = null; limpar(); },
+        aoSoltar: async (ids, destino, info) => {
+          const antes = ultimoAntes;
+          /* todos entram juntos antes do mesmo vizinho, na ordem em que estavam; o quadro redesenha uma vez só */
+          let feito = Promise.resolve();
+          ids.forEach(id => { feito = mover(id, destino, antes, false); });
+          /* levou os marcados: a marcação acaba (como na Edição de vídeo) */
+          if (SEL_KB.size) { SEL_KB.clear(); B7.Lote.barra(0); }
+          desenharArea();
+          if (info && info.de && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) ids.forEach(id => {
+            const el = raiz.querySelector('.kb-card[data-demanda="' + CSS.escape(id) + '"]'); if (!el) return;
+            const d = el.getBoundingClientRect();
+            el.animate([{ transform: 'translate(' + (info.de.left - d.left) + 'px,' + (info.de.top - d.top) + 'px) scale(1.03)', opacity: .9 },
+              { transform: 'none', opacity: 1 }], { duration: 320, easing: 'cubic-bezier(.2,.9,.3,1.15)' });
+          });
+          await feito;
+        }
+      });
+    }
 
     raiz.querySelectorAll('.kb-card').forEach(card => {
+      /* toque (celular/tablet): arrastar e soltar nativo */
       card.ondragstart = e => {
         arrastando = card.dataset.demanda;
         /* 5.23.3: o "fantasma" do lugar de origem (contorno tracejado, styles/espectro/movimento.css) entra no
@@ -663,15 +764,7 @@ B7.Kanban = (function () {
         e.dataTransfer.setData('text/plain', card.dataset.demanda);   /* Firefox exige */
         /* zzj: cartão que inclina ao arrastar (js/movimento.js) */
         card._fisica = B7.Movimento && B7.Movimento.arrastoFisico ? B7.Movimento.arrastoFisico(card, e) : null;
-        /* 5.23.5: a linha "solta aqui" nasce junto, uma vez só (escondida até achar o lugar). Pôr qualquer
-           elemento na página custa ~130 ms com o quadro cheio; durante o arrasto nada mais é inserido. */
-        if (!marcador) {
-          marcador = document.createElement('div');
-          marcador.className = 'kb-marcador kb-marcador-solto';
-          marcador.setAttribute('aria-hidden', 'true');
-          marcador.style.opacity = '0';
-          document.body.appendChild(marcador);
-        }
+        criarMarcador();
       };
       card.ondragend = () => {
         card.classList.remove('arrastando'); arrastando = null; limpar();
@@ -679,53 +772,17 @@ B7.Kanban = (function () {
       };
     });
 
-    /* perto da borda do viewport, o quadro rola sozinho */
-    if (rol) rol.ondragover = e => {
-      const r = rol.getBoundingClientRect(), M = 56;
-      const v = e.clientX < r.left + M ? -14 : e.clientX > r.right - M ? 14 : 0;
-      if (!v) { clearInterval(autoRolar); autoRolar = null; return; }
-      if (!autoRolar) autoRolar = setInterval(() => { rol.scrollLeft += v; }, 16);
-    };
+    if (rol) rol.ondragover = e => rolarPerto(e.clientX);
 
     raiz.querySelectorAll('.kb-lista').forEach(zona => {
       zona.ondragover = e => {
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
-        /* 5.23.5: o dragover chega dezenas de vezes por segundo. Antes, a cada um, o marcador era reinserido
-           entre os cartões e a altura de cada cartão era lida logo depois — cada inserção obrigava o navegador a
-           refazer o estilo da página inteira (o visual tem muitas regras ":has()"). Com centenas de demandas isso
-           levava 130–265 ms por evento e o app do Windows congelava. Agora:
-             • as posições da coluna são medidas uma vez, ao entrar nela;
-             • o marcador é uma linha solta por cima do quadro (position:fixed) que só desliza (transform) — não
-               entra mais no meio dos cartões;
-             • a coluna acesa leva a classe direto (.kb-col.sobre), sem depender de ":has()". */
-        if (zona._meios === undefined || zona._meiosDe !== arrastando) {
-          zona.classList.add('sobre');
-          const col = zona.closest('.kb-col'); if (col) col.classList.add('sobre');
-          zona._meiosDe = arrastando;
-          const rz = zona.getBoundingClientRect();
-          zona._caixa = { left: rz.left + 6, width: Math.max(20, rz.width - 12), top: rz.top + 6 };
-          zona._meios = [...zona.querySelectorAll('.kb-card:not(.arrastando)')].map(c => {
-            const r = c.getBoundingClientRect(); return { id: c.dataset.demanda, meio: r.top + r.height / 2, topo: r.top, base: r.bottom }; });
-          zona._lista = zona.scrollTop;
-          zona._antes = undefined;
-        }
-        if (!marcador) return;
-        const desloc = zona.scrollTop - zona._lista;
-        const ms = zona._meios, k = ms.findIndex(m => e.clientY < m.meio - desloc);
-        const antesId = k < 0 ? null : ms[k].id;
-        if (zona._antes === antesId && marcador._zona === zona) return;   /* nada mudou */
-        zona._antes = antesId; marcador._zona = zona;
-        const y = (k < 0 ? (ms.length ? ms[ms.length - 1].base + 5 : zona._caixa.top + 4) : ms[k].topo - 6) - desloc;
-        marcador.style.opacity = '1';
-        marcador.style.width = zona._caixa.width + 'px';
-        marcador.style.transform = 'translate3d(' + zona._caixa.left + 'px,' + y + 'px,0)';
+        sobre(zona, e.clientY);
       };
       zona.ondragleave = e => {
         if (zona.contains(e.relatedTarget)) return;
-        zona.classList.remove('sobre'); const col = zona.closest('.kb-col'); if (col) col.classList.remove('sobre');
-        zona._meios = undefined; zona._antes = undefined;
-        if (marcador && marcador._zona === zona) { marcador.style.opacity = '0'; marcador._zona = null; }
+        sair(zona);
       };
       zona.ondrop = async e => {
         e.preventDefault();
@@ -733,9 +790,8 @@ B7.Kanban = (function () {
         const antes = zona._antes || null;
         limpar();
         /* 5.23.4: o cartão de origem ainda é a "fonte" do arrasto até o navegador mandar o dragend. Redesenhar o
-           quadro aqui dentro do drop tirava esse cartão da página antes da hora — no app do Windows (Electron) o
-           arrasto ficava preso e a tela parava de responder. Agora encerra a cópia que segue o mouse, deixa o
-           arrasto terminar e só então move e redesenha. */
+           quadro aqui dentro do drop tirava esse cartão da página antes da hora. Agora encerra a cópia que segue
+           o dedo, deixa o arrasto terminar e só então move e redesenha. */
         const fonte = raiz.querySelector('.kb-card[data-demanda="' + CSS.escape(id || '') + '"]');
         if (fonte && fonte._fisica) { fonte._fisica.fim(); fonte._fisica = null; }
         if (fonte) fonte.classList.remove('arrastando');
@@ -744,10 +800,7 @@ B7.Kanban = (function () {
         /* espera o dragend da fonte (ou 150 ms, se ele não vier) */
         await new Promise(r => { let ok = false; const vai = () => { if (!ok) { ok = true; r(); } };
           if (fonte) fonte.addEventListener('dragend', vai, { once: true }); setTimeout(vai, 150); });
-        const feito = mover(id, zona.dataset.drop, antes);
-        /* a tela já foi redesenhada (otimista): o cartão assenta no lugar novo */
-        if (B7.Movimento && B7.Movimento.assentar) B7.Movimento.assentar(document.querySelector('.kb-card[data-demanda="' + CSS.escape(id) + '"]'));
-        await feito;
+        await assentarNoLugar(id, zona, antes);
       };
     });
   }
@@ -769,7 +822,8 @@ B7.Kanban = (function () {
      mesma linha, e cada um só é confirmado depois do banco responder. */
   let fila = Promise.resolve();
   const emMovimento = new Set();
-  function mover(id, coluna, antesDoId) {
+  /* desenhar === false: quem chama redesenha uma vez no fim (vários cartões de uma vez) */
+  function mover(id, coluna, antesDoId, desenhar) {
     const d = dados.find(x => x.id === id);
     if (!d) return Promise.resolve();
     const posicao = calcularPosicao(coluna, antesDoId, id);
@@ -780,7 +834,7 @@ B7.Kanban = (function () {
     d.coluna = coluna; d.posicao = posicao;
     d.concluida_em = coluna === 'concluida' ? (d.concluida_em || new Date().toISOString()) : null;
     emMovimento.add(id);
-    desenharArea();
+    if (desenhar !== false) desenharArea();
 
     fila = fila.then(async () => {
       try {

@@ -25,6 +25,11 @@
 window.B7 = window.B7 || {};
 
 B7.NOVIDADES_VERSOES = [
+  { id: 'v-5.23.6', versao: '5.23.6', em: '2026-11-30T14:00:00-03:00', rota: 'kanban',
+    titulo: 'Produção: arrastar vários cartões de uma vez, sem travar',
+    itens: ['No quadro de Produção, o arrastar com o mouse agora é igual ao da Edição de vídeo: o cartão segue o mouse e voa até o lugar novo ao soltar.',
+            'Marque vários cartões com Ctrl (ou Shift) + clique e arraste um deles para levar todos juntos.',
+            'No aplicativo do computador, arrastar não trava mais a janela.'] },
   { id: 'v-5.23.5', versao: '5.23.5', em: '2026-11-30T12:00:00-03:00', rota: 'kanban',
     titulo: 'Arrastar cartões na Produção voltou a funcionar',
     itens: ['No quadro de Produção, o cartão voltou a ir de uma coluna para outra ao arrastar, também no aplicativo do computador (lá o arrasto travava a tela).'] },
