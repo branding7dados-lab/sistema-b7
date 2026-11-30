@@ -101,9 +101,10 @@ html[data-identidade="espectro"] .sino.esp-toca .sino-n:not([hidden]){animation:
    No lugar de onde saiu fica só o contorno tracejado (o "fantasma"), e a coluna de destino já acende em violeta
    (styles/espectro/producao.css). */
 html[data-identidade="espectro"] .b7-arrasto.kb-card{border-color:var(--esp-v,#7328A5) !important;box-shadow:0 24px 50px rgba(10,16,51,.25) !important;}
-html[data-identidade="espectro"] .kanban-tela .kb-card.arrastando{transform:none;background:transparent !important;border:1.5px dashed var(--esp-v,#7328A5);box-shadow:none;}
-html[data-identidade="espectro"] .kanban-tela .kb-card.arrastando > *{visibility:hidden;}
-html[data-identidade="espectro"][data-theme="dark"] .kanban-tela .kb-card.arrastando{border-color:#B57BE6;box-shadow:none;}
+/* 5.23.4: o lugar de origem fica apagado com o contorno tracejado por fora (outline), sem esconder o conteúdo nem
+   mudar o tamanho do cartão — mexer no elemento que está debaixo do mouse prendia o arrasto no app do Windows */
+html[data-identidade="espectro"] .kanban-tela .kb-card.arrastando{transform:none;opacity:.4;box-shadow:none;outline:1.5px dashed var(--esp-v,#7328A5);outline-offset:-1.5px;}
+html[data-identidade="espectro"][data-theme="dark"] .kanban-tela .kb-card.arrastando{outline-color:#B57BE6;box-shadow:none;}
 
 /* ================================================================== ESQUELETO → CONTEÚDO (quadro "Anim-Carregando", 5 s)
    O brilho do esqueleto já é o do quadro (styles/espectro/carregando.css). Quando os dados chegam, o conteúdo

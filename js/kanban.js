@@ -694,10 +694,21 @@ B7.Kanban = (function () {
         const antes = marcador && marcador.nextElementSibling && marcador.nextElementSibling.classList.contains('kb-card')
           ? marcador.nextElementSibling.dataset.demanda : null;
         limpar();
+        /* 5.23.4: o cartão de origem ainda é a "fonte" do arrasto até o navegador mandar o dragend. Redesenhar o
+           quadro aqui dentro do drop tirava esse cartão da página antes da hora — no app do Windows (Electron) o
+           arrasto ficava preso e a tela parava de responder. Agora encerra a cópia que segue o mouse, deixa o
+           arrasto terminar e só então move e redesenha. */
+        const fonte = raiz.querySelector('.kb-card[data-demanda="' + CSS.escape(id || '') + '"]');
+        if (fonte && fonte._fisica) { fonte._fisica.fim(); fonte._fisica = null; }
+        if (fonte) fonte.classList.remove('arrastando');
+        arrastando = null;
         if (!id) return;
+        /* espera o dragend da fonte (ou 150 ms, se ele não vier) */
+        await new Promise(r => { let ok = false; const vai = () => { if (!ok) { ok = true; r(); } };
+          if (fonte) fonte.addEventListener('dragend', vai, { once: true }); setTimeout(vai, 150); });
         const feito = mover(id, zona.dataset.drop, antes);
         /* a tela já foi redesenhada (otimista): o cartão assenta no lugar novo */
-        if (B7.Movimento && B7.Movimento.assentar) B7.Movimento.assentar(raiz.ownerDocument.querySelector('.kb-card[data-demanda="' + CSS.escape(id) + '"]'));
+        if (B7.Movimento && B7.Movimento.assentar) B7.Movimento.assentar(document.querySelector('.kb-card[data-demanda="' + CSS.escape(id) + '"]'));
         await feito;
       };
     });
