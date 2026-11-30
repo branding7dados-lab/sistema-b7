@@ -82,6 +82,8 @@ select.kb-filtro.ativo{border-color:var(--acento);color:var(--acento);font-weigh
 .kb-lista.sobre{background:var(--acento-suave);outline:2px dashed var(--acento);outline-offset:-3px;}
 .kb-vazio{font-size:11.5px;color:var(--ink-4);text-align:center;padding:18px 8px;}
 .kb-marcador{height:3px;border-radius:3px;background:var(--acento);margin:1px 4px;flex:none;}
+/* 5.23.5: a linha "solta aqui" fica por cima do quadro e só desliza (js/kanban.js) */
+.kb-marcador-solto{position:fixed;left:0;top:0;margin:0;z-index:799;pointer-events:none;will-change:transform;animation:none !important;}
 
 /* ----------------------------------------------------------- card */
 .kb-card{background:var(--card);border:1px solid var(--borda);border-radius:var(--r-sm);
@@ -347,6 +349,7 @@ select.kb-filtro.ativo{border-color:var(--acento);color:var(--acento);font-weigh
   border-radius:99px;background:var(--suave);color:var(--ink-3);font-family:inherit;font-size:12.5px;font-weight:700;vertical-align:4px;}
 .kb-cab h1 .conta:empty{display:none;}
 .kb-card{animation:kbEntra .4s cubic-bezier(.2,.85,.25,1) both;animation-delay:calc(var(--i, 0) * 40ms);}
+.kb-sem-entrada .kb-card{animation:none;}
 @keyframes kbEntra{from{opacity:0;transform:translate3d(0,10px,0) scale(.985)}to{opacity:1;transform:none}}
 @keyframes kbVemDir{from{opacity:0;transform:translate3d(36px,0,0)}to{opacity:1;transform:none}}
 @keyframes kbVemEsq{from{opacity:0;transform:translate3d(-36px,0,0)}to{opacity:1;transform:none}}

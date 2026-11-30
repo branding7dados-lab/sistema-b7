@@ -25,7 +25,7 @@
 window.B7 = window.B7 || {};
 
 B7.NOVIDADES_VERSOES = [
-  { id: 'v-5.23.4', versao: '5.23.4', em: '2026-11-30T11:00:00-03:00', rota: 'kanban',
+  { id: 'v-5.23.5', versao: '5.23.5', em: '2026-11-30T12:00:00-03:00', rota: 'kanban',
     titulo: 'Arrastar cartões na Produção voltou a funcionar',
     itens: ['No quadro de Produção, o cartão voltou a ir de uma coluna para outra ao arrastar, também no aplicativo do computador (lá o arrasto travava a tela).'] },
   { id: 'v-5.23.1', versao: '5.23.1', em: '2026-11-27T15:00:00-03:00',

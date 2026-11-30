@@ -272,6 +272,10 @@ B7.Kanban = (function () {
     const rolAntes = area.querySelector('#kb-rol');
     const scrollX = rolAntes ? rolAntes.scrollLeft : 0;
 
+    /* 5.23.5: a entrada dos cartões (kbEntra) só na primeira vez que o quadro aparece; nos redesenhos (mover,
+       filtrar, tempo real) os cartões já estão lá — refazer a animação de centenas de cartões travava a tela */
+    area.classList.toggle('kb-sem-entrada', !!area._jaDesenhou);
+    area._jaDesenhou = true;
     area.innerHTML = F.vista === 'lista' ? lista(vis) : quadro(vis);
     ligar(area);
 
@@ -642,7 +646,7 @@ B7.Kanban = (function () {
     const rol = raiz.querySelector('#kb-rol');
 
     const limpar = () => {
-      raiz.querySelectorAll('.kb-lista').forEach(l => l.classList.remove('sobre'));
+      raiz.querySelectorAll('.kb-lista').forEach(l => { l.classList.remove('sobre'); l._meios = undefined; l._antes = undefined; const c = l.closest('.kb-col'); if (c) c.classList.remove('sobre'); });
       if (marcador) { marcador.remove(); marcador = null; }
       clearInterval(autoRolar); autoRolar = null;
     };
@@ -659,6 +663,15 @@ B7.Kanban = (function () {
         e.dataTransfer.setData('text/plain', card.dataset.demanda);   /* Firefox exige */
         /* zzj: cartão que inclina ao arrastar (js/movimento.js) */
         card._fisica = B7.Movimento && B7.Movimento.arrastoFisico ? B7.Movimento.arrastoFisico(card, e) : null;
+        /* 5.23.5: a linha "solta aqui" nasce junto, uma vez só (escondida até achar o lugar). Pôr qualquer
+           elemento na página custa ~130 ms com o quadro cheio; durante o arrasto nada mais é inserido. */
+        if (!marcador) {
+          marcador = document.createElement('div');
+          marcador.className = 'kb-marcador kb-marcador-solto';
+          marcador.setAttribute('aria-hidden', 'true');
+          marcador.style.opacity = '0';
+          document.body.appendChild(marcador);
+        }
       };
       card.ondragend = () => {
         card.classList.remove('arrastando'); arrastando = null; limpar();
@@ -678,21 +691,46 @@ B7.Kanban = (function () {
       zona.ondragover = e => {
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
-        zona.classList.add('sobre');
-        /* marcador de posição entre os vizinhos */
-        if (!marcador) { marcador = document.createElement('div'); marcador.className = 'kb-marcador'; }
-        const cards = [...zona.querySelectorAll('.kb-card:not(.arrastando)')];
-        const antes = cards.find(c => e.clientY < c.getBoundingClientRect().top + c.offsetHeight / 2);
-        if (antes) zona.insertBefore(marcador, antes); else zona.appendChild(marcador);
+        /* 5.23.5: o dragover chega dezenas de vezes por segundo. Antes, a cada um, o marcador era reinserido
+           entre os cartões e a altura de cada cartão era lida logo depois — cada inserção obrigava o navegador a
+           refazer o estilo da página inteira (o visual tem muitas regras ":has()"). Com centenas de demandas isso
+           levava 130–265 ms por evento e o app do Windows congelava. Agora:
+             • as posições da coluna são medidas uma vez, ao entrar nela;
+             • o marcador é uma linha solta por cima do quadro (position:fixed) que só desliza (transform) — não
+               entra mais no meio dos cartões;
+             • a coluna acesa leva a classe direto (.kb-col.sobre), sem depender de ":has()". */
+        if (zona._meios === undefined || zona._meiosDe !== arrastando) {
+          zona.classList.add('sobre');
+          const col = zona.closest('.kb-col'); if (col) col.classList.add('sobre');
+          zona._meiosDe = arrastando;
+          const rz = zona.getBoundingClientRect();
+          zona._caixa = { left: rz.left + 6, width: Math.max(20, rz.width - 12), top: rz.top + 6 };
+          zona._meios = [...zona.querySelectorAll('.kb-card:not(.arrastando)')].map(c => {
+            const r = c.getBoundingClientRect(); return { id: c.dataset.demanda, meio: r.top + r.height / 2, topo: r.top, base: r.bottom }; });
+          zona._lista = zona.scrollTop;
+          zona._antes = undefined;
+        }
+        if (!marcador) return;
+        const desloc = zona.scrollTop - zona._lista;
+        const ms = zona._meios, k = ms.findIndex(m => e.clientY < m.meio - desloc);
+        const antesId = k < 0 ? null : ms[k].id;
+        if (zona._antes === antesId && marcador._zona === zona) return;   /* nada mudou */
+        zona._antes = antesId; marcador._zona = zona;
+        const y = (k < 0 ? (ms.length ? ms[ms.length - 1].base + 5 : zona._caixa.top + 4) : ms[k].topo - 6) - desloc;
+        marcador.style.opacity = '1';
+        marcador.style.width = zona._caixa.width + 'px';
+        marcador.style.transform = 'translate3d(' + zona._caixa.left + 'px,' + y + 'px,0)';
       };
       zona.ondragleave = e => {
-        if (!zona.contains(e.relatedTarget)) { zona.classList.remove('sobre'); if (marcador) marcador.remove(); }
+        if (zona.contains(e.relatedTarget)) return;
+        zona.classList.remove('sobre'); const col = zona.closest('.kb-col'); if (col) col.classList.remove('sobre');
+        zona._meios = undefined; zona._antes = undefined;
+        if (marcador && marcador._zona === zona) { marcador.style.opacity = '0'; marcador._zona = null; }
       };
       zona.ondrop = async e => {
         e.preventDefault();
         const id = arrastando || e.dataTransfer.getData('text/plain');
-        const antes = marcador && marcador.nextElementSibling && marcador.nextElementSibling.classList.contains('kb-card')
-          ? marcador.nextElementSibling.dataset.demanda : null;
+        const antes = zona._antes || null;
         limpar();
         /* 5.23.4: o cartão de origem ainda é a "fonte" do arrasto até o navegador mandar o dragend. Redesenhar o
            quadro aqui dentro do drop tirava esse cartão da página antes da hora — no app do Windows (Electron) o
