@@ -1215,9 +1215,9 @@ B7.Linha = (function () {
 
 
   /* ------------------------------------------------------ duplicar
-     O usuário escolhe o que levar para o mês novo. Criativos e datas
-     ficam desmarcados por padrão: normalmente o mês novo tem conteúdo
-     novo, e copiar tudo só dá trabalho de apagar depois. */
+     O usuário escolhe o que levar para o mês novo. 5.23.7: os criativos
+     vêm marcados (pedido da equipe: duplicar é para levar os criativos);
+     as datas seguem desmarcadas. */
   function modalDuplicar() {
     const hoje = new Date();
     const anos = [];
@@ -1240,9 +1240,9 @@ B7.Linha = (function () {
       '<div class="lista-check">' +
         [['objetivo', 'Objetivo do mês', true], ['posicionamento', 'Posicionamento', true],
          ['canais', 'Canais e meta', true], ['pilares', 'Pilares de conteúdo', true],
-         ['criativos', 'Criativos', false], ['datas', 'Datas de postagem (andam para o mês novo)', false]].map(([k, r, on]) =>
+         ['criativos', 'Criativos', true], ['datas', 'Datas de postagem (andam para o mês novo)', false]].map(([k, r, on]) =>
           '<label class="check"><input type="checkbox" data-copiar="' + k + '"' +
-          (on ? ' checked' : '') + (k === 'datas' ? ' data-dep="criativos" disabled' : '') + '>' +
+          (on ? ' checked' : '') + (k === 'datas' ? ' data-dep="criativos"' : '') + '>' +
           '<span>' + r + '</span></label>').join('') +
       '</div>' +
       '<div class="ajuda">As datas só podem ser copiadas junto com os criativos.</div>' +
@@ -1301,18 +1301,23 @@ B7.Linha = (function () {
             const c = L.conteudos[i];
             const novoC = await B7.DB.criarConteudo({
               client_id: c.client_id, linha_id: nova.id, tipo: c.tipo, position: i,
-              titulo: c.titulo, objetivo: c.objetivo, ideia_geral: c.ideia_geral, tema: c.tema,
-              canal: c.canal,
+              titulo: c.titulo || '', objetivo: c.objetivo || '', ideia_geral: c.ideia_geral || '', tema: c.tema || '',
+              canal: c.canal || '',
               /* Carrossel não usa headline/cta próprios (Slide 1 e o
                  último slide já carregam isso) — só copia para os
                  formatos que ainda têm esses campos. */
-              headline: c.tipo === 'Carrossel' ? null : c.headline,
-              sub_headline: c.sub_headline,
-              cta: c.tipo === 'Carrossel' ? null : c.cta,
-              legenda: c.legenda, direcao: c.direcao, observacao_design: c.observacao_design,
+              /* 5.23.7: vazio é '' (as colunas são "not null default ''"). Com null o banco recusava o primeiro
+                 carrossel e a duplicação parava ali: a linha nova ficava sem nenhum criativo. */
+              headline: c.tipo === 'Carrossel' ? '' : (c.headline || ''),
+              sub_headline: c.sub_headline || '',
+              cta: c.tipo === 'Carrossel' ? '' : (c.cta || ''),
+              legenda: c.legenda || '', direcao: c.direcao || '', observacao_design: c.observacao_design || '',
               data_postagem: quer('datas') ? moverData(c.data_postagem) : null,
               pilar_id: (c.pilar_id && mapaPilar[c.pilar_id]) || null,
-              status: 'Ideia'   /* o mês novo começa do começo, não aprovado */
+              status: 'Ideia',   /* o mês novo começa do começo, não aprovado */
+              /* 5.23.7: o resto do criativo vem junto (referências, capa, vídeo, produto) — só o que existe nele */
+              ...Object.fromEntries(['referencias', 'referencia_link', 'precisa_capa', 'producao_video', 'formato_video', 'produto_id']
+                .filter(k => c[k] !== undefined && c[k] !== null).map(k => [k, c[k]]))
             });
             /* slides e frames acompanham o criativo */
             if (c.tipo === 'Carrossel') {
@@ -1336,7 +1341,7 @@ B7.Linha = (function () {
       } catch (e) {
         console.error(e);
         btn.disabled = false; btn.textContent = 'Duplicar';
-        B7.UI.toast('Não foi possível duplicar', { tipo: 'erro' });
+        B7.UI.toast('Não foi possível duplicar: ' + ((e && e.message) || 'erro ao salvar'), { tipo: 'erro' });
       }
     };
   }
