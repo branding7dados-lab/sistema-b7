@@ -674,7 +674,10 @@ window.B7 = window.B7 || {};
        o cursor está; quem move a cópia é um laço por quadro, que a
        aproxima do alvo com amortecimento. Fica fluido mesmo com eventos
        espaçados, e a inclinação vem da velocidade real da cópia. */
-    f.style.animation = 'none'; f.style.opacity = '1';
+    /* 5.23.5: sem transição também — a cópia herdava a transição de transform dos cartões; movida a cada quadro,
+       ela recomeçava a cada quadro e obrigava o navegador a refazer o estilo da página inteira (com centenas de
+       demandas, ~125 ms por quadro: o app do Windows congelava ao arrastar) */
+    f.style.animation = 'none'; f.style.transition = 'none'; f.style.opacity = '1';
     f.style.backdropFilter = 'none'; f.style.webkitBackdropFilter = 'none';
     const offX = e.clientX - r.left, offY = e.clientY - r.top;
     let x = r.left, y = r.top, ax = x, ay = y, rot = 0, sc = 1, quadro = 0, vivo = true, t0 = performance.now();
