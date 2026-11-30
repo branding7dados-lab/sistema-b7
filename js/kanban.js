@@ -678,7 +678,7 @@ B7.Kanban = (function () {
         zona._meiosDe = arrastando;
         const rz = zona.getBoundingClientRect();
         zona._caixa = { left: rz.left + 6, width: Math.max(20, rz.width - 12), top: rz.top + 6 };
-        zona._meios = [...zona.querySelectorAll('.kb-card:not(.arrastando)')].map(c => {
+        zona._meios = [...zona.querySelectorAll('.kb-card:not(.arrastando):not(.arr-origem)')].map(c => {
           const r = c.getBoundingClientRect(); return { id: c.dataset.demanda, meio: r.top + r.height / 2, topo: r.top, base: r.bottom }; });
         zona._lista = zona.scrollTop;
         zona._antes = undefined;
@@ -706,61 +706,52 @@ B7.Kanban = (function () {
       await feito;
     };
 
-    raiz.querySelectorAll('.kb-card').forEach(card => {
-      /* 5.23.6: COM O MOUSE, o arrasto é da própria página (pointer events), não o "arrastar e soltar" nativo.
-         No app do Windows o nativo passa pelo arrasto do sistema operacional (o Windows segura o mouse até o
-         arrasto acabar); mesmo com o quadro leve (5.23.5) a janela inteira continuava travando ali. Assim o
-         Windows nunca entra num arrasto: o mouse só se mexe sobre a página. Toque continua no nativo. */
-      if (!card._ponteiro) { card._ponteiro = true; card.addEventListener('pointerdown', e => {
-        if (e.pointerType !== 'mouse' || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
-        if (e.target.closest('button, a, input, select, textarea, [data-menu]')) return;
-        e.preventDefault();                     /* sem seleção de texto e sem o arrasto nativo */
-        const id = card.dataset.demanda, x0 = e.clientX, y0 = e.clientY, inicio = e;
-        let ativo = false, zona = null;
-        const mexe = ev => {
-          if (!ativo) {
-            if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;   /* ainda é um clique */
-            ativo = true; arrastando = id;
-            card.classList.add('arrastando');
-            card._fisica = B7.Movimento && B7.Movimento.arrastoFisico ? B7.Movimento.arrastoFisico(card, inicio) : null;
-            criarMarcador();
-            if (B7.TempoReal && B7.TempoReal.arrastando) B7.TempoReal.arrastando(true);
-          }
-          rolarPerto(ev.clientX);
-          const el = document.elementFromPoint(ev.clientX, ev.clientY);
-          const z = el && el.closest('.kb-lista');
-          const nova = z && raiz.contains(z) ? z : null;
-          if (zona && zona !== nova) sair(zona);
-          zona = nova;
-          if (zona) sobre(zona, ev.clientY);
-        };
-        const tecla = ev => { if (ev.key === 'Escape') { ev.preventDefault(); fim({ type: 'cancelar' }); } };
-        const fim = ev => {
-          document.removeEventListener('pointermove', mexe, true);
-          document.removeEventListener('pointerup', fim, true);
-          document.removeEventListener('pointercancel', fim, true);
-          document.removeEventListener('keydown', tecla, true);
-          window.removeEventListener('blur', fim);
-          if (!ativo) return;
-          /* o clique que o navegador manda logo depois de soltar não abre o detalhe */
-          const engole = c => { c.stopPropagation(); c.preventDefault(); };
-          window.addEventListener('click', engole, true);
-          setTimeout(() => window.removeEventListener('click', engole, true), 0);
-          const alvo = ev.type === 'pointerup' ? zona : null;
-          const antes = alvo ? (alvo._antes || null) : null;
-          limpar();
-          if (card._fisica) { card._fisica.fim(); card._fisica = null; }
-          card.classList.remove('arrastando'); arrastando = null;
-          if (B7.TempoReal && B7.TempoReal.arrastando) B7.TempoReal.arrastando(false);
-          if (alvo) assentarNoLugar(id, alvo, antes);
-        };
-        document.addEventListener('pointermove', mexe, true);
-        document.addEventListener('pointerup', fim, true);
-        document.addEventListener('pointercancel', fim, true);
-        document.addEventListener('keydown', tecla, true);
-        window.addEventListener('blur', fim);
-      }); }
+    /* 5.23.6: NO COMPUTADOR, o arrastar é o mesmo da Edição de vídeo (js/arrastar.js, pointer events): a cópia que
+       segue o mouse, vários cartões de uma vez (Ctrl/Shift + clique marca; arrastar um marcado leva todos) e os
+       cartões voando até o lugar novo ao soltar. O "arrastar e soltar" nativo passava pelo arrasto do próprio
+       Windows no app do PC, e a janela inteira travava ali. Daqui só vêm a linha "solta aqui" e o reordenar
+       dentro da coluna. No toque (celular/tablet) segue o nativo, abaixo. */
+    if (B7.Arrastar && !window.matchMedia('(pointer: coarse)').matches) {
+      raiz.querySelectorAll('.kb-card[draggable="true"]').forEach(c => c.removeAttribute('draggable'));
+      let zonaAtual = null, ultimoAntes = null;
+      B7.Arrastar.ligar(raiz, {
+        cartao: '.kb-card[data-demanda]', coluna: '.kb-col', lista: '.kb-lista', rolo: '#kb-rol',
+        soMouse: true, moverDom: false, mesmaColuna: true,
+        id: el => el.dataset.demanda, destino: col => (col.querySelector('.kb-lista') || col).dataset.drop,
+        /* a seleção é a da própria Produção (SEL_KB, com a faixa de Apagar) */
+        marcar: c => { const id = c.dataset.demanda; if (SEL_KB.has(id)) SEL_KB.delete(id); else SEL_KB.add(id); pintarSelKb(raiz); },
+        levar: c => {
+          if (!SEL_KB.has(c.dataset.demanda)) { if (SEL_KB.size) { SEL_KB.clear(); pintarSelKb(raiz); } return [c]; }
+          return [...raiz.querySelectorAll('.kb-card.arr-sel')];
+        },
+        aoPassar: (col, x, y) => {
+          if (!arrastando) arrastando = 'ponteiro-' + Date.now();
+          const z = col && col.querySelector('.kb-lista');
+          if (zonaAtual && zonaAtual !== z) sair(zonaAtual);
+          zonaAtual = z;
+          if (z) { criarMarcador(); sobre(z, y); }
+        },
+        aoFim: () => { ultimoAntes = zonaAtual ? (zonaAtual._antes || null) : null; zonaAtual = null; arrastando = null; limpar(); },
+        aoSoltar: async (ids, destino, info) => {
+          const antes = ultimoAntes;
+          /* todos entram juntos antes do mesmo vizinho, na ordem em que estavam; o quadro redesenha uma vez só */
+          let feito = Promise.resolve();
+          ids.forEach(id => { feito = mover(id, destino, antes, false); });
+          /* levou os marcados: a marcação acaba (como na Edição de vídeo) */
+          if (SEL_KB.size) { SEL_KB.clear(); B7.Lote.barra(0); }
+          desenharArea();
+          if (info && info.de && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) ids.forEach(id => {
+            const el = raiz.querySelector('.kb-card[data-demanda="' + CSS.escape(id) + '"]'); if (!el) return;
+            const d = el.getBoundingClientRect();
+            el.animate([{ transform: 'translate(' + (info.de.left - d.left) + 'px,' + (info.de.top - d.top) + 'px) scale(1.03)', opacity: .9 },
+              { transform: 'none', opacity: 1 }], { duration: 320, easing: 'cubic-bezier(.2,.9,.3,1.15)' });
+          });
+          await feito;
+        }
+      });
+    }
 
+    raiz.querySelectorAll('.kb-card').forEach(card => {
       /* toque (celular/tablet): arrastar e soltar nativo */
       card.ondragstart = e => {
         arrastando = card.dataset.demanda;
@@ -831,7 +822,8 @@ B7.Kanban = (function () {
      mesma linha, e cada um só é confirmado depois do banco responder. */
   let fila = Promise.resolve();
   const emMovimento = new Set();
-  function mover(id, coluna, antesDoId) {
+  /* desenhar === false: quem chama redesenha uma vez no fim (vários cartões de uma vez) */
+  function mover(id, coluna, antesDoId, desenhar) {
     const d = dados.find(x => x.id === id);
     if (!d) return Promise.resolve();
     const posicao = calcularPosicao(coluna, antesDoId, id);
@@ -842,7 +834,7 @@ B7.Kanban = (function () {
     d.coluna = coluna; d.posicao = posicao;
     d.concluida_em = coluna === 'concluida' ? (d.concluida_em || new Date().toISOString()) : null;
     emMovimento.add(id);
-    desenharArea();
+    if (desenhar !== false) desenharArea();
 
     fila = fila.then(async () => {
       try {

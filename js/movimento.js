@@ -659,10 +659,7 @@ window.B7 = window.B7 || {};
   const IMG_VAZIA = new Image();
   IMG_VAZIA.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
   function arrastoFisico(card, e) {
-    /* 5.23.6: também serve ao arrasto pelo mouse feito pela página (kanban.js): aí `e` é o pointerdown, sem
-       dataTransfer, e a cópia segue o pointermove em vez do dragover */
-    const nativo = !!(e && e.dataTransfer);
-    if (reduz() || !e || (nativo && !e.dataTransfer.setDragImage)) return null;
+    if (reduz() || !e || !e.dataTransfer || !e.dataTransfer.setDragImage) return null;
     const r = card.getBoundingClientRect();
     const f = card.cloneNode(true);
     f.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
@@ -670,7 +667,7 @@ window.B7 = window.B7 || {};
     f.classList.add('b7-arrasto');
     f.classList.remove('arrastando');
     Object.assign(f.style, { width: r.width + 'px', height: r.height + 'px' });
-    if (nativo) { try { e.dataTransfer.setDragImage(IMG_VAZIA, 0, 0); } catch (er) { return null; } }
+    try { e.dataTransfer.setDragImage(IMG_VAZIA, 0, 0); } catch (er) { return null; }
     /* zzz61: a cópia herdava a animação de entrada do cartão (nascia
        invisível, com atraso) e só andava quando o navegador mandava um
        "dragover" — que chega aos soluços. Agora o dragover só anota onde
@@ -703,12 +700,11 @@ window.B7 = window.B7 || {};
       if (!ev.clientX && !ev.clientY) return;             /* evento sem coordenada (fim do arrasto) */
       ax = ev.clientX - offX; ay = ev.clientY - offY;
     };
-    const evSegue = nativo ? 'dragover' : 'pointermove';
-    document.addEventListener(evSegue, segue, true);
+    document.addEventListener('dragover', segue, true);
     return {
       fim() {
         vivo = false; cancelAnimationFrame(quadro);
-        document.removeEventListener(evSegue, segue, true);
+        document.removeEventListener('dragover', segue, true);
         /* termina onde o cursor soltou, endireitando, e some */
         const de = f.style.transform;
         x = ax; y = ay; rot = 0; sc = .96; pinta();
