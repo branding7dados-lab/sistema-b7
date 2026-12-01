@@ -1,6 +1,6 @@
 # Agências parceiras — vender o Sistema B7 sem expor os clientes da B7
 
-Data: 01/12/2026 · Status: rascunho para aprovação do Yury
+Data: 01/12/2026 · Status: respostas do Yury incorporadas — aguardando aprovação do documento
 
 ## 1. Intenção
 
@@ -149,11 +149,20 @@ Nas palavras do Yury: "a única coisa que eu não quero que ela tenha acesso é 
 - **`b7-auth` é atualizada, não bloqueada.** A parceira precisa dela para login, convite e acesso ao portal. As ações `listar_usuarios`, `alterar_conta` e `entrar_como` recusam cruzar agências.
 - **Aprovação antes do merge.** Cada PR que muda acesso a dados traz o SQL explicado em português na descrição. O merge (que aplica no banco) só acontece depois do "pode aplicar" do Yury naquele PR.
 
-## 6. Perguntas para o Yury (mudam o que se constrói)
-
-1. **A B7 enxerga os dados das parceiras?** Minha proposta: não, nas telas normais (não misturar com os clientes da B7). Na tela "Agências parceiras" aparecem só números de uso: quantos clientes, usuários e conteúdos. Para suporte, um administrador B7 poderia "entrar como" a parceira. Isso pode ficar para depois.
-2. **IA:** a parceira usa as chaves de IA da B7 (o custo fica com vocês) ou precisa colocar a própria chave? Minha proposta: as chaves da B7, com o recurso `ia` ligado ou desligado por parceira, e um limite mensal de uso definido depois.
-3. **Marca:** a tela da parceira mostra "Sistema B7" como hoje? Minha leitura do que você disse é que sim.
+## 6. Decisões do Yury (01/12/2026)
+1. **A B7 nunca vê os dados de uma parceira.**
+   - A camada restritiva não tem exceção para a B7: nem administrador pleno, nem superadministrador.
+   - O `entrar_como` da `b7-auth` recusa entrar em conta de outra agência.
+   - A tela "Agências parceiras" mostra só números de uso: quantos clientes, usuários e conteúdos. Esses números são contados por uma RPC que devolve apenas totais.
+2. **As aprovações ficam dentro da parceira.**
+   - O administrador da parceira aprova os pedidos da própria agência: criar conta, mudar acesso, apagar cliente.
+   - Nada vai para os superadministradores da B7.
+   - `perfis.superadmin`, `limites_admin`, `super_aprovacoes` e `super_derrubar_todos` passam a valer por agência. Os poderes dos superadministradores da B7 alcançam só a B7.
+3. **IA: usa as chaves da B7, com contador de uso por agência e sem limite na primeira versão.**
+   - A `b7-ia` grava o uso com `agencia_id`.
+   - A tela "Agências parceiras" mostra o consumo do mês.
+   - As tabelas de memória e contexto da IA recebem a camada restritiva, como qualquer dado de cliente.
+4. **Marca:** continua "Sistema B7". É a leitura do Claude e não foi contestada.
 
 ## 7. Riscos
 
