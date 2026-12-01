@@ -22,5 +22,5 @@ TAB=$(P -tA -c "select count(*) from pg_class c join pg_namespace n on n.oid=c.r
 VIEW=$(P -tA -c "select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind='v'")
 echo "tabelas: $TAB/$ESPERA_TAB  views: $VIEW/$ESPERA_VIEW"
 [ "$TAB" = "$ESPERA_TAB" ] || { echo "FALHA: tabelas carregadas ($TAB) diferem do inventário ($ESPERA_TAB)" >&2; exit 1; }
-[ "$VIEW" -ge "$ESPERA_VIEW" ] || { echo "FALHA: só $VIEW de $ESPERA_VIEW views carregaram" >&2; exit 1; }
+[ "$VIEW" = "$ESPERA_VIEW" ] || { echo "FALHA: só $VIEW de $ESPERA_VIEW views carregaram" >&2; exit 1; }
 echo "OK: esboço carregado"

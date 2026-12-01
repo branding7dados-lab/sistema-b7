@@ -10,6 +10,7 @@ permissions:
 jobs:
   inventario:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       PROJETO: rartcafydsaocdzshqcx

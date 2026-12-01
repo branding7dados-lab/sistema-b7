@@ -70,7 +70,7 @@ select json_build_object(
         join pg_namespace n on n.oid = pr.pronamespace
         join pg_language l on l.oid = pr.prolang
        where n.nspname = 'public' and pr.prokind = 'f'
-         and not exists (select 1 from pg_depend d where d.objid = pr.oid and d.deptype = 'e')
+         and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = pr.oid and d.deptype = 'e')
     ) f
   ),
   'storage_politicas', (

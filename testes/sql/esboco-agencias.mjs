@@ -21,10 +21,27 @@ const id = (s) => '"' + String(s).replace(/"/g, '""') + '"';
 const lit = (s) => "'" + String(s).replace(/'/g, "''") + "'";
 
 // Tipos que existem num Postgres limpo; enum/domínio/extensão do banco real viram text no esboço.
-const TIPO_BASE = /^(smallint|integer|bigint|numeric(\(\d+(,\d+)?\))?|real|double precision|boolean|text|uuid|date|jsonb?|bytea|interval|inet|time( with(out)? time zone)?|timestamp( with(out)? time zone)?|character varying(\(\d+\))?|character(\(\d+\))?)(\[\])*$/;
+const TIPO_BASE = /^(smallint|integer|bigint|numeric(\(\d+(,\d+)?\))?|real|double precision|boolean|text|uuid|date|jsonb?|bytea|interval|inet|time(\(\d\))?( with(out)? time zone)?|timestamp(\(\d\))?( with(out)? time zone)?|character varying(\(\d+\))?|character(\(\d+\))?)(\[\])*$/;
 const tipo = (t) => (TIPO_BASE.test(t) ? t : /\[\]$/.test(t) ? 'text[]' : 'text');
 // Padrões simples (sem função de usuário/sequência); o resto é descartado no esboço.
-const PADRAO_OK = /^(now\(\)|gen_random_uuid\(\)|CURRENT_TIMESTAMP|CURRENT_DATE|true|false|-?[0-9.]+|'[^']*'(::[a-z ]+(\[\])?)?|'[^']*'::(jsonb?|text\[\]))$/;
+const PADRAO_OK = /^(now\(\)|gen_random_uuid\(\)|CURRENT_TIMESTAMP|CURRENT_DATE|true|false|-?[0-9.]+|'[^']*')$/;
+// Padrão com cast (ex.: 'x'::text) só vale se o tipo do cast for nativo; e coluna que virou text por tipo desconhecido fica sem padrão.
+const padraoOk = (c) => {
+  if (!c.padrao || tipo(c.tipo) !== c.tipo) return false;
+  const m = /^('[^']*')::(.+)$/.exec(c.padrao);
+  return m ? TIPO_BASE.test(m[2]) : PADRAO_OK.test(c.padrao);
+};
+// Argumentos de função: cada um (com ou sem nome) precisa ser de tipo nativo.
+const argsOk = (args) => {
+  if (!args) return true;
+  const partes = []; let prof = 0, ini = 0;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '(') prof++; else if (args[i] === ')') prof--;
+    else if (args[i] === ',' && prof === 0) { partes.push(args.slice(ini, i).trim()); ini = i + 1; }
+  }
+  partes.push(args.slice(ini).trim());
+  return partes.every((a) => TIPO_BASE.test(a) || TIPO_BASE.test(a.replace(/^\S+\s+/, '')));
+};
 
 const out = [];
 const L = (s = '') => out.push(s);
@@ -55,7 +72,7 @@ for (const t of tabelas) {
   const cols = [...t.colunas].sort(por('nome')).map((c) => {
     let d = `  ${id(c.nome)} ${tipo(c.tipo)}`;
     if (!c.nulo) d += ' not null';
-    if (c.padrao && PADRAO_OK.test(c.padrao)) d += ` default ${c.padrao}`;
+    if (padraoOk(c)) d += ` default ${c.padrao}`;
     return d;
   });
   L(`create table public.${id(t.nome)} (\n${cols.join(',\n')}\n);`);
@@ -67,7 +84,7 @@ L();
 L('-- Funções que aparecem em políticas (stubs: booleanas retornam true; corpos reais não são copiados)');
 for (const f of funcoes.filter((x) => x.em_politica)) {
   const ret = f.retorno || '';
-  if (/^(setof|table|trigger|record)/i.test(ret) || /(^|, )(out|inout|variadic) /i.test(f.args || '')) {
+  if (/^(setof|table|trigger|record)/i.test(ret) || /(^|, )(out|inout|variadic) /i.test(f.args || '') || !argsOk(f.args)) {
     L(`-- ignorada (assinatura não suportada no esboço): ${f.nome}(${f.args}) returns ${ret}`);
     continue;
   }
