@@ -150,6 +150,14 @@ B7.Video = (function () {
   let F = Object.assign({}, F_PADRAO);
   try { Object.assign(F, JSON.parse(sessionStorage.getItem('b7.video.filtros') || '{}')); } catch (e) {}
   function guardarFiltros() { try { sessionStorage.setItem('b7.video.filtros', JSON.stringify(F)); } catch (e) {} }
+  /* 5.23.8: entrar na Edição de vídeo (vindo de outra tela, ou abrindo o sistema) abre SEMPRE no Quadro.
+     Trocar para Lista/Prioridade continua valendo enquanto se está nela — inclusive ao abrir uma demanda
+     (#/video/<id>) e voltar. */
+  let entrouDeFora = true;
+  addEventListener('hashchange', e => {
+    let antes = ''; try { antes = new URL(e.oldURL).hash; } catch (er) {}
+    if (!/^#\/video(\/|\?|$)/.test(antes)) entrouDeFora = true;
+  });
 
   /* =================================================================
      CARGA
@@ -176,6 +184,8 @@ B7.Video = (function () {
        valores mudam — sem esqueleto e sem a abertura do cartão de novo */
     const silenciosa = B7.recargaSilenciosa && painel().querySelector('.vd-tela .vd-heroi, .vd-tela #vd-area');
     if (!silenciosa) heroiAnt = null;   /* nova visita: o cartão-resumo estreia de novo */
+    if (entrouDeFora && !silenciosa) { F.vista = 'kanban'; guardarFiltros(); }
+    entrouDeFora = false;
     aplicarFiltrosDaUrl(params);
     B7.Dashboard.marcarNav('#/video');
     const equipe = souEquipe();

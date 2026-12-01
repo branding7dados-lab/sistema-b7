@@ -25,6 +25,9 @@
 window.B7 = window.B7 || {};
 
 B7.NOVIDADES_VERSOES = [
+  { id: 'v-5.23.8', versao: '5.23.8', em: '2026-12-01T12:00:00-03:00', rota: 'video',
+    titulo: 'Edição de vídeo abre sempre no Quadro',
+    itens: ['Ao entrar na Edição de vídeo, a tela abre sempre no Quadro. Lista e Prioridade continuam a um toque, e a escolha vale enquanto você está na tela.'] },
   { id: 'v-5.23.7', versao: '5.23.7', em: '2026-11-30T15:00:00-03:00', rota: 'linhas',
     titulo: 'Duplicar linha editorial leva os criativos',
     itens: ['Ao duplicar uma linha editorial para outro mês, os criativos agora vão junto (já vêm marcados), com slides, stories, referências e capa.'] },
