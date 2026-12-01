@@ -1323,7 +1323,7 @@ B7.Linha = (function () {
             if (c.tipo === 'Carrossel') {
               const ss = await B7.DB.listarSlides(c.id).catch(() => []);
               for (const sl of ss) await B7.DB.criarSlide({ content_id: novoC.id,
-                position: sl.position, titulo: sl.titulo, texto: sl.texto });
+                position: sl.position, titulo: sl.titulo, texto: sl.texto, direcao_visual: sl.direcao_visual || '' });
             }
             if (c.tipo === 'Story') {
               const fs = await B7.DB.listarFrames(c.id).catch(() => []);
@@ -1780,6 +1780,8 @@ B7.Linha = (function () {
       '<div class="is-num">' + rotuloSlide(i, total) + '</div>' +
       C.campoLinha('TÍTULO', s.titulo, t + ' data-campo="titulo"') +
       C.campo('TEXTO', s.texto, t + ' data-campo="texto"') +
+      /* 5.23.9: cada slide tem a sua direção visual (como os stories) */
+      C.campo('DIREÇÃO VISUAL', s.direcao_visual, t + ' data-campo="direcao_visual"') +
       (C.souDesignerSomenteLeitura() ? '' :
         '<button class="ico perigo" data-excluir-slide="' + esc(s.id) + '" title="Remover">✕</button>') + '</div>';
   }
