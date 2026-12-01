@@ -25,6 +25,9 @@
 window.B7 = window.B7 || {};
 
 B7.NOVIDADES_VERSOES = [
+  { id: 'v-5.23.9', versao: '5.23.9', em: '2026-12-01T15:00:00-03:00', rota: 'linhas',
+    titulo: 'Direção visual em cada slide do carrossel',
+    itens: ['Na linha editorial, cada slide do carrossel agora tem o campo Direção visual, além de Título e Texto.'] },
   { id: 'v-5.23.8', versao: '5.23.8', em: '2026-12-01T12:00:00-03:00', rota: 'video',
     titulo: 'Edição de vídeo abre sempre no Quadro',
     itens: ['Ao entrar na Edição de vídeo, a tela abre sempre no Quadro. Lista e Prioridade continuam a um toque, e a escolha vale enquanto você está na tela.'] },
