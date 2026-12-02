@@ -41,6 +41,10 @@ begin
   if p.permissive <> 'RESTRICTIVE' then raise exception 'deveria ser restritiva: %', p.permissive; end if;
   if p.roles <> array['authenticated']::name[] then raise exception 'deveria ser só authenticated: %', p.roles; end if;
   if p.cmd <> 'ALL' then raise exception 'cmd %', p.cmd; end if;
+  -- (select not sou_parceira()): vira initplan, uma chamada por consulta e não por linha
+  if p.qual !~* '^\(?\s*SELECT\s+\(?NOT\s+(public\.)?sou_parceira\(\)' or p.with_check !~* '^\(?\s*SELECT\s+\(?NOT\s+(public\.)?sou_parceira\(\)' then
+    raise exception 'using/with check deveriam ser (select not sou_parceira())';
+  end if;
   if (select count(*) from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'agencia_camada') <> 1 then
     raise exception 'duplicada';
   end if;

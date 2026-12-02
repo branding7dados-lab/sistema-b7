@@ -11,7 +11,7 @@ set local lock_timeout = '5s';
 drop policy if exists agencia_camada on storage.objects;
 create policy agencia_camada on storage.objects
   as restrictive for all to authenticated
-  using (not public.sou_parceira())
-  with check (not public.sou_parceira());
+  using ((select not public.sou_parceira()))
+  with check ((select not public.sou_parceira()));
 
 commit;
