@@ -35,4 +35,4 @@ create or replace function public.sou_admin_pleno()
 returns boolean language sql stable security definer set search_path to 'public'
 as $$ select coalesce(public.sou_admin(), false) and not public.sou_financeiro() $$;
 grant execute on function public.meu_papel(), public.sou_equipe(), public.sou_admin(), public.sou_equipe_interna(),
-  public.sou_financeiro(), public.sou_admin_pleno() to authenticated, anon;
+  public.sou_financeiro(), public.sou_admin_pleno() to authenticated;

@@ -4,6 +4,8 @@
 -- a leitura da própria agência e o fechamento de sou_admin_pleno() para quem é de parceira.
 -- Quem já existe fica na B7, então nada muda para a B7 nem para o portal. Pode rodar mais de uma vez.
 
+set lock_timeout = '5s';
+
 create table if not exists public.agencias (
   id uuid primary key,
   nome text not null,
@@ -37,10 +39,10 @@ end $$;
 create index if not exists perfis_agencia_id_idx on public.perfis (agencia_id);
 create index if not exists clientes_agencia_id_idx on public.clientes (agencia_id);
 
--- ajudantes
+-- ajudantes (a agência do perfil não depende do estado dele: perfil inativo de parceira continua parceira)
 create or replace function public.minha_agencia()
 returns uuid language sql stable security definer set search_path = public as $$
-  select p.agencia_id from public.perfis p where p.id = auth.uid() and p.estado = 'ativa'
+  select p.agencia_id from public.perfis p where p.id = auth.uid()
 $$;
 
 create or replace function public.sou_parceira()

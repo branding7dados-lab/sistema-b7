@@ -18,6 +18,10 @@ insert into perfis (id, nome, username, papel) values
 insert into agencias (id, nome, modulos) values ('00000000-0000-0000-0000-0000000000e1', 'P1', array['clientes','linhas']);
 insert into perfis (id, nome, username, papel, agencia_id) values
   ('00000000-0000-0000-0000-0000000000a2', 'Admin P1', 'adminp1', 'admin', '00000000-0000-0000-0000-0000000000e1');
+insert into perfis (id, nome, username, papel, estado) values
+  ('00000000-0000-0000-0000-0000000000a3', 'Inativo B7', 'inab7', 'admin', 'inativa');
+insert into perfis (id, nome, username, papel, estado, agencia_id) values
+  ('00000000-0000-0000-0000-0000000000a4', 'Inativo P1', 'inap1', 'admin', 'inativa', '00000000-0000-0000-0000-0000000000e1');
 insert into clientes (id, nome) values ('00000000-0000-0000-0000-00000000c0b7', 'Cliente B7');
 insert into clientes (id, nome, agencia_id) values ('00000000-0000-0000-0000-00000000c0e1', 'Cliente P1', '00000000-0000-0000-0000-0000000000e1');
 
@@ -58,6 +62,27 @@ do $$ begin
 end $$;
 select pg_temp.recusa($$select exige_nao_parceira()$$, '42501');
 select pg_temp.recusa($$select exige_nao_parceira()$$, 'Recurso não liberado para a sua agência.');
+
+select pg_temp.recusa($$insert into agencias (id, nome) values (gen_random_uuid(), 'X')$$, '42501');
+select pg_temp.recusa($$update agencias set nome = 'X'$$, '42501');
+
+-- perfil inativo de parceira continua parceira (não cai para B7)
+select pg_temp.sou('00000000-0000-0000-0000-0000000000a4');
+do $$ begin
+  assert sou_parceira(), 'inativo de P1 segue parceira';
+  assert not cliente_da_minha_agencia(null), 'inativo de P1 com nulo = falso';
+  assert not cliente_da_minha_agencia('00000000-0000-0000-0000-00000000c0b7'), 'inativo de P1 não vê cliente da B7';
+end $$;
+select pg_temp.recusa($$select exige_nao_parceira()$$, '42501');
+select pg_temp.sou('00000000-0000-0000-0000-0000000000a3');
+do $$ begin assert not sou_parceira(), 'inativo da B7 não é parceira'; end $$;
+
+-- autenticado sem linha em perfis: não é parceira, sem agência
+select pg_temp.sou('00000000-0000-0000-0000-0000000000f9');
+do $$ begin
+  assert not sou_parceira(), 'sem perfil não é parceira';
+  assert minha_agencia() is null, 'sem perfil sem agência';
+end $$;
 
 select pg_temp.sou('00000000-0000-0000-0000-0000000000c1');
 do $$ begin
