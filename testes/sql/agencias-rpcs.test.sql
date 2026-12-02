@@ -31,7 +31,7 @@ end $$;
 -- definição sem a guarda (as regex de reversão documentadas no topo da zzz399)
 create or replace function pg_temp.sem_guarda(d text) returns text language sql as $$
   select regexp_replace(regexp_replace(regexp_replace(d,
-    E'\n  perform public\\.exige_nao_parceira\\(\\); /\\* agencias \\*/', ''),
+    E'declare _guarda_parceira boolean := public\\.exige_nao_parceira\\(\\) is null; /\\* agencias \\*/\n', ''),
     E'select public\\.exige_nao_parceira\\(\\); /\\* agencias \\*/\n', ''),
     E'\n SELECT (public\\.)?exige_nao_parceira\\(\\) AS "/\\* agencias \\*/";', '')
 $$;
@@ -140,13 +140,24 @@ $$;
 -- maiúsculas, diretiva #variable_conflict e tudo numa linha
 create function public.zz_rpc_maiusc() returns int language plpgsql security definer as $$#variable_conflict use_column
 DECLARE x int := 41; BEGIN RETURN x + 1; END;$$;
--- exceção no bloco de topo (a guarda fica dentro dele: o "when others" a engole)
+-- exceção no bloco de topo: a guarda (inicializador de DECLARE) roda antes do tratador, que não a engole
 create function public.zz_rpc_excecao() returns text language plpgsql security definer as $$
 begin
   return 'corpo';
 exception when others then
   return 'pegou';
 end $$;
+-- rótulo sem declare
+create function public.zz_rpc_so_rotulo() returns text language plpgsql security definer as $$<<so>> begin return 'r'; end so$$;
+-- já quebradas no ar (criadas sem checar o corpo): a zzz399 pula, não aborta
+set check_function_bodies = off;
+create function public.zz_rpc_quebrada_pl() returns int language plpgsql security definer as $$
+declare v public.zz_rpc_log.nao_existe%type;
+begin
+  return 1;
+end $$;
+create function public.zz_rpc_quebrada_sql() returns int language sql security definer as $$ select nao_existe from public.zz_rpc_log $$;
+reset check_function_bodies;
 -- sql com comentário e search_path vazio; overloads (dois liberados, um sem grant)
 create function public.zz_rpc_sobre(p int) returns int language sql stable security definer set search_path = '' as $$
   -- comentário: select 0
@@ -180,6 +191,8 @@ insert into amostra values
   ('public.zz_rpc_void(int)', 'select public.zz_rpc_void(1)::text'),
   ('public.zz_rpc_rotulo(text)', 'select public.zz_rpc_rotulo(''z'')'),
   ('public.zz_rpc_maiusc()', 'select public.zz_rpc_maiusc()'),
+  ('public.zz_rpc_excecao()', 'select public.zz_rpc_excecao()'),
+  ('public.zz_rpc_so_rotulo()', 'select public.zz_rpc_so_rotulo()'),
   ('public.zz_rpc_sobre(int)', 'select public.zz_rpc_sobre(1)'),
   ('public.zz_rpc_sobre(text)', 'select public.zz_rpc_sobre(''o'')'),
   ('public.zz_rpc_atom(int)', 'select public.zz_rpc_atom(1)'),
@@ -188,7 +201,7 @@ insert into amostra values
 create temp table intocadas (f regprocedure primary key);
 insert into intocadas values ('public.zz_pol_folha()'), ('public.zz_pol_meio()'), ('public.zz_pol_raiz()'),
   ('public.zz_rpc_politica()'), ('public.zz_pol_storage()'), ('public.zz_rpc_gatilho()'), ('public.zz_rpc_sem_grant()'),
-  ('public.zz_rpc_sobre(boolean)'), ('public.minhas_empresas()');
+  ('public.zz_rpc_sobre(boolean)'), ('public.minhas_empresas()'), ('public.zz_rpc_quebrada_pl()'), ('public.zz_rpc_quebrada_sql()');
 
 create temp table antes as
 select p.oid::regprocedure as f, pg_get_functiondef(p.oid) as def, p.proowner, p.proacl::text as acl
@@ -232,16 +245,19 @@ begin
   assert has_function_privilege('zz_rpc_extra', 'public.zz_rpc_conteudos(uuid)', 'execute'), 'grant extra mantido';
 end $$;
 
--- 3b) a guarda entra logo depois do primeiro BEGIN de topo (e em BEGIN ATOMIC / RETURN vira BEGIN ATOMIC)
+-- 3b) a guarda entra como DECLARE logo antes do primeiro BEGIN de topo (e em BEGIN ATOMIC / RETURN vira BEGIN ATOMIC)
 do $$
 declare s text;
 begin
   s := (select prosrc from pg_proc where oid = 'public.zz_rpc_rotulo(text)'::regprocedure);
-  assert position(E'  \"e\" text := ''end'';\nbegin\n  perform public.exige_nao_parceira(); /* agencias */\n  <<interno>>' in s) > 0,
-    'rotulo: guarda depois do begin de topo';
+  assert position(E'  \"e\" text := ''end'';\ndeclare _guarda_parceira boolean := public.exige_nao_parceira() is null; /* agencias */\nbegin\n  <<interno>>' in s) > 0,
+    'rotulo: guarda antes do begin de topo';
   s := (select prosrc from pg_proc where oid = 'public.zz_rpc_maiusc()'::regprocedure);
-  assert s = E'#variable_conflict use_column\nDECLARE x int := 41; BEGIN\n  perform public.exige_nao_parceira(); /* agencias */ RETURN x + 1; END;',
-    'maiusc: guarda depois do BEGIN';
+  assert s = E'#variable_conflict use_column\nDECLARE x int := 41; declare _guarda_parceira boolean := public.exige_nao_parceira() is null; /* agencias */\nBEGIN RETURN x + 1; END;',
+    'maiusc: guarda antes do BEGIN';
+  s := (select prosrc from pg_proc where oid = 'public.zz_rpc_so_rotulo()'::regprocedure);
+  assert s = E'<<so>> declare _guarda_parceira boolean := public.exige_nao_parceira() is null; /* agencias */\nbegin return ''r''; end so',
+    'so_rotulo: guarda entre o rótulo e o begin';
   s := (select prosrc from pg_proc where oid = 'public.zz_rpc_json(int)'::regprocedure);
   assert s like E'select public.exige_nao_parceira(); /* agencias */\n%', 'sql: guarda como primeira instrução';
   s := pg_get_functiondef('public.zz_rpc_atom(int)'::regprocedure);
@@ -249,16 +265,10 @@ begin
   s := pg_get_functiondef('public.zz_rpc_retorno(int)'::regprocedure);
   assert s like E'%IMMUTABLE STRICT SECURITY DEFINER\nBEGIN ATOMIC\n SELECT %exige_nao_parceira() AS "/* agencias */";\n RETURN (p + 100);\nEND\n',
     'retorno: vira BEGIN ATOMIC com a guarda';
-  -- varredura do corpo: exceção no bloco de topo é apontada; aninhada não
-  assert (pg_temp.zzz399_inicio((select prosrc from pg_proc where oid = 'public.zz_rpc_excecao()'::regprocedure))).captura,
-    'excecao: captura no topo';
-  assert not (pg_temp.zzz399_inicio((select prosrc from pg_proc where oid = 'public.zz_rpc_rotulo(text)'::regprocedure))).captura,
-    'rotulo: sem captura no topo';
-  assert not (pg_temp.zzz399_inicio(E'begin\n  begin x := 1; exception when others then null; end;\n  raise exception ''y'';\nend')).captura,
-    'exceção aninhada e raise exception não contam';
-  assert (pg_temp.zzz399_inicio(E'begin\n  case when a then end case;\n  if b then end if;\n  for i in 1..2 loop end loop;\n'
-                                 'x := case when c then 1 else 2 end;\nexception when others then null;\nend')).captura,
-    'end case / end if / end loop / case-expressão não confundem o nível';
+  -- varredura: primeiro BEGIN fora de strings/comentários/aspas/dollar quotes
+  assert pg_temp.zzz399_inicio(E'<<l>>\nbegin end') = 7, 'inicio depois do rótulo';
+  assert pg_temp.zzz399_inicio(E'declare a text := $x$begin$x$; b text := E''\\'' begin''; "begin" int; --begin\nbegin end') = 76,
+    'inicio pula dollar, E'''', aspas e comentário';
 end $$;
 
 -- 4) comportamento: parceira recebe 42501; B7, portal e anon igual a antes
@@ -285,8 +295,8 @@ begin
   exception when insufficient_privilege then
     assert sqlerrm = 'Recurso não liberado para a sua agência.', sqlerrm;
   end;
-  -- exceção no bloco de topo engole a recusa (limitação conhecida; a zzz399 lista essas funções)
-  assert pg_temp.chamar('00000000-0000-0000-0000-0000000399a2', 'select public.zz_rpc_excecao()') = 'pegou', 'excecao: when others engole';
+  -- exceção no bloco de topo não engole a recusa (o tratador não roda); B7 segue no corpo
+  assert pg_temp.chamar('00000000-0000-0000-0000-0000000399a2', 'select public.zz_rpc_excecao()') = 'ERRO:42501', 'excecao: recusa passa';
   assert pg_temp.chamar('00000000-0000-0000-0000-0000000399a1', 'select public.zz_rpc_excecao()') = 'corpo', 'excecao: B7 igual';
   -- fecho das políticas: parceira lê 0 linhas (não erro); B7 lê tudo; a política de escrita segue
   assert pg_temp.chamar('00000000-0000-0000-0000-0000000399a2', 'select count(*) from public.zz_rpc_tab') = '0', 'AP: 0 linhas, sem erro';
@@ -304,6 +314,7 @@ drop table public.zz_rpc_tab, public.zz_rpc_log;
 drop function public.zz_rpc_conteudos(uuid), public.zz_rpc_json(int), public.zz_rpc_void(int), public.zz_pol_raiz(),
   public.zz_pol_meio(), public.zz_pol_folha(), public.zz_rpc_politica(), public.zz_pol_storage(), public.zz_rpc_gatilho(),
   public.zz_rpc_sem_grant(), public.zz_rpc_rotulo(text), public.zz_rpc_maiusc(), public.zz_rpc_excecao(),
+  public.zz_rpc_so_rotulo(), public.zz_rpc_quebrada_pl(), public.zz_rpc_quebrada_sql(),
   public.zz_rpc_sobre(int), public.zz_rpc_sobre(text), public.zz_rpc_sobre(boolean), public.zz_rpc_atom(int), public.zz_rpc_retorno(int);
 drop procedure public.zz_rpc_proc(int);
 revoke all on public.conteudos from zz_rpc_dono;

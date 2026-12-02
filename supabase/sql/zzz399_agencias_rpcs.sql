@@ -7,26 +7,31 @@
 --   de uma que já está no fecho, até parar de crescer. Guardar essas faria o RLS da parceira dar ERRO em vez de
 --   devolver zero linhas. Os nomes do fecho saem num notice.
 -- A guarda é UMA linha exata, com o marcador /* agencias */:
---   plpgsql (logo depois do primeiro BEGIN de topo, achado por varredura que pula strings, comentários,
---            identificadores entre aspas e dollar quotes):   E'\n  perform public.exige_nao_parceira(); /* agencias */'
+--   plpgsql: um DECLARE a mais logo ANTES do primeiro BEGIN de topo (depois do rótulo/declare, se houver; achado por
+--            varredura que pula strings, comentários, identificadores entre aspas e dollar quotes):
+--            E'declare _guarda_parceira boolean := public.exige_nao_parceira() is null; /* agencias */\n'
+--            O inicializador roda antes de o bloco instalar o EXCEPTION dele: nem um "when others" de topo engole a recusa.
 --   sql com corpo em texto (primeira instrução):           E'select public.exige_nao_parceira(); /* agencias */\n'
 --   sql com corpo padrão (BEGIN ATOMIC; a forma RETURN vira BEGIN ATOMIC ... RETURN ...; END, equivalente):
 --                                                           E'\n SELECT public.exige_nao_parceira() AS "/* agencias */";'
 -- O corpo é trocado com create or replace (cabeçalho de pg_get_functiondef intacto: SET, SECURITY DEFINER,
 -- volatilidade, parallel, cost, rows, strict; dono e grants ficam). Depois confere a linha; sem ela, exceção
--- (a migração inteira volta). Função que já tem o marcador é pulada. Pode rodar mais de uma vez.
+-- (a migração inteira volta). Função que já tem a linha exata é pulada. Pode rodar mais de uma vez.
+-- Antes de trocar, a definição ATUAL é reexecutada num subbloco: se já falha (função quebrada, ex.: %TYPE de coluna
+-- que sumiu), a função é pulada com notice (nome(args) + SQLSTATE) — ela já não roda para ninguém.
+-- O resumo (contagens e NOMES) fica em current_setting('zzz399.resultado') até o fim da transação (usado pelo ensaio).
 -- Dono de função protegida que não executa exige_nao_parceira() ganha esse grant (só ele; notice).
 -- Nenhum corpo é impresso: notices e erros só trazem nome(args) e SQLSTATE.
 --
 -- REVERSÃO (migração futura, sem depender de corpos impressos): para cada função com '/* agencias */',
---   plpgsql/sql: prosrc := regexp_replace(prosrc, E'\n  perform public\\.exige_nao_parceira\\(\\); /\\* agencias \\*/', '')
+--   plpgsql:     prosrc := regexp_replace(prosrc,
+--                  E'declare _guarda_parceira boolean := public\\.exige_nao_parceira\\(\\) is null; /\\* agencias \\*/\n', '')
+--   sql:
 --                prosrc := regexp_replace(prosrc, E'^select public\\.exige_nao_parceira\\(\\); /\\* agencias \\*/\n', '')
 --                e recria com o cabeçalho de pg_get_functiondef (como abaixo);
 --   BEGIN ATOMIC: def := regexp_replace(pg_get_functiondef(oid),
 --                        E'\n SELECT (public\\.)?exige_nao_parceira\\(\\) AS "/\\* agencias \\*/";', ''); execute def;
 --                (opcional, forma RETURN: E'\nBEGIN ATOMIC\n RETURN ([^\n]*);\nEND\n$' -> E'\nRETURN \\1\n').
--- Limitação: em plpgsql com EXCEPTION no bloco de topo, um "when others" pode engolir a recusa (o corpo não roda,
--- mas o tratador sim). Essas funções saem listadas num notice para revisão.
 
 begin;
 set local lock_timeout = '5s';
@@ -36,17 +41,16 @@ create or replace function pg_temp.zzz399_chamada(n text) returns text language 
   select '(^|[^[:alnum:]_$])"?' || regexp_replace(n, '([^[:alnum:]_])', '\\\1', 'g') || '"?[[:space:]]*\('
 $$;
 
--- varre um corpo plpgsql: fim = posição do último caractere do primeiro BEGIN de topo;
--- captura = há EXCEPTION no bloco de topo (fora de RAISE). Pula comentários (-- e /* */ aninhados),
--- strings ('', E'' com \), identificadores "..." e dollar quotes. Fica em pg_temp até o fim da sessão.
-create or replace function pg_temp.zzz399_inicio(src text, out fim int, out captura boolean)
+-- varre um corpo plpgsql: posição do primeiro caractere do primeiro BEGIN fora de comentários (-- e /* */
+-- aninhados), strings ('', E'' com \), identificadores "..." e dollar quotes — o BEGIN do bloco de topo (antes
+-- dele só há rótulo, diretivas # e declarações, que não têm BEGIN). Fica em pg_temp até o fim da sessão.
+create or replace function pg_temp.zzz399_inicio(src text) returns int
 language plpgsql immutable as $$
 declare
   c text[] := regexp_split_to_array(src, '');
   n int := coalesce(array_length(c, 1), 0);
-  i int := 1; j int; k int; w text; nw text; ant text := ''; prof int := 0; aninh int; tag text; esc boolean;
+  i int := 1; j int; k int; aninh int; tag text; esc boolean;
 begin
-  captura := false;
   while i <= n loop
     if c[i] = '-' and i < n and c[i + 1] = '-' then
       while i <= n and c[i] <> E'\n' loop i := i + 1; end loop;
@@ -86,42 +90,37 @@ begin
     elsif c[i] ~ '[[:alpha:]_]' then
       j := i;
       while j <= n and c[j] ~ '[[:alnum:]_$]' loop j := j + 1; end loop;
-      w := lower(array_to_string(c[i:j - 1], ''));
+      if lower(array_to_string(c[i:j - 1], '')) = 'begin' then return i; end if;
       i := j;
-      if fim is null then
-        if w = 'begin' then fim := i - 1; prof := 1; end if;
-      elsif w in ('begin', 'case') then
-        prof := prof + 1;
-      elsif w = 'end' then
-        k := i;
-        while k <= n and c[k] ~ '[[:space:]]' loop k := k + 1; end loop;
-        j := k;
-        while j <= n and c[j] ~ '[[:alnum:]_$]' loop j := j + 1; end loop;
-        nw := lower(array_to_string(c[k:j - 1], ''));
-        if nw in ('if', 'loop') then i := j;
-        else
-          prof := prof - 1;
-          if nw = 'case' then i := j; end if;
-        end if;
-      elsif w = 'exception' and prof = 1 and ant <> 'raise' then
-        captura := true;
-      end if;
-      ant := w;
     else
       i := i + 1;
     end if;
   end loop;
+  return null;
 end $$;
+
+-- a função já tem a guarda (linha exata da linguagem dela)?
+create or replace function pg_temp.zzz399_protegida(f oid) returns boolean language sql stable as $$
+  select case when p.prosqlbody is not null
+              then pg_get_functiondef(p.oid) ~ E'\n SELECT (public\\.)?exige_nao_parceira\\(\\) AS "/\\* agencias \\*/";\n'
+              when l.lanname = 'plpgsql'
+              then position(E'declare _guarda_parceira boolean := public.exige_nao_parceira() is null; /* agencias */\n' in p.prosrc) > 0
+              when l.lanname = 'sql'
+              then left(p.prosrc, 51) = E'select public.exige_nao_parceira(); /* agencias */\n'
+              else false end
+    from pg_proc p join pg_language l on l.oid = p.prolang where p.oid = f
+$$;
 
 do $$
 declare
   ajudantes constant text[] := array['minha_agencia', 'sou_parceira', 'agencia_tem_modulo', 'cliente_da_minha_agencia',
     'exige_nao_parceira', 'meu_papel', 'posso_ver_cliente', 'agencia_livre', 'clientes_da_minha_agencia', 'cliente_orfao'];
-  linha_plpgsql constant text := E'\n  perform public.exige_nao_parceira(); /* agencias */';
+  linha_plpgsql constant text := E'declare _guarda_parceira boolean := public.exige_nao_parceira() is null; /* agencias */\n';
   linha_sql constant text := E'select public.exige_nao_parceira(); /* agencias */\n';
   linha_atom constant text := E' SELECT public.exige_nao_parceira() AS "/* agencias */";\n';
-  fecho text[]; novos text[]; protegidas text[] := '{}'; captura text[] := '{}'; outras text[] := '{}'; alheias text[];
-  r record; v record; def text; cab text; corpo text; dq text; tag text; novo text; ok boolean;
+  fecho text[]; novos text[]; protegidas text[] := '{}'; quebradas text[] := '{}'; outras text[] := '{}';
+  donos text[] := '{}'; alheias text[];
+  r record; def text; cab text; corpo text; dq text; tag text; novo text; ini int; quebrada boolean;
 begin
   -- 1) fecho das políticas e de minha_sessao
   select coalesce(array_agg(distinct p.proname::text), '{}') into fecho
@@ -155,7 +154,7 @@ begin
      and not (p.proname = any (ajudantes)) and p.proname not like 'sou\_%'
      and not (p.proname = any (fecho))
      and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
-     and position('/* agencias */' in (case when p.prosqlbody is null then p.prosrc else pg_get_functiondef(p.oid) end)) = 0;
+     and not pg_temp.zzz399_protegida(p.oid);
 
   select array_agg(sig order by sig) into alheias from zzz399_alvos where not posso and lanname in ('plpgsql', 'sql');
   if alheias is not null then
@@ -168,6 +167,7 @@ begin
               and not has_function_privilege(p.proowner, 'public.exige_nao_parceira()'::regprocedure, 'execute') loop
     execute format('grant execute on function public.exige_nao_parceira() to %I', r.dono);
     raise notice 'zzz399: execute em exige_nao_parceira() para o dono %', r.dono;
+    donos := donos || r.dono::text;
   end loop;
 
   -- 3) troca
@@ -178,6 +178,15 @@ begin
     end if;
     def := pg_get_functiondef(r.oid);
     select p.prosrc into corpo from pg_proc p where p.oid = r.oid;
+    -- a definição de hoje ainda compila? (se não, a função já está quebrada: pula)
+    quebrada := false;
+    begin
+      execute def;
+    exception when others then
+      quebrada := true;
+      quebradas := quebradas || format('%s (SQLSTATE %s)', r.sig, sqlstate);
+    end;
+    continue when quebrada;
     if r.atom then
       if position(E'\nBEGIN ATOMIC\n' in def) > 0 then
         novo := overlay(def placing E'\nBEGIN ATOMIC\n' || linha_atom from position(E'\nBEGIN ATOMIC\n' in def) for 14);
@@ -197,10 +206,9 @@ begin
       end if;
       cab := left(def, length(def) - length(dq || corpo || dq) - 4);
       if r.lanname = 'plpgsql' then
-        select * into v from pg_temp.zzz399_inicio(corpo);
-        if v.fim is null then raise exception 'zzz399: não consegui proteger % (sem BEGIN)', r.sig; end if;
-        if v.captura then captura := captura || r.sig; end if;
-        corpo := left(corpo, v.fim) || linha_plpgsql || substr(corpo, v.fim + 1);
+        ini := pg_temp.zzz399_inicio(corpo);
+        if ini is null then raise exception 'zzz399: não consegui proteger % (sem BEGIN)', r.sig; end if;
+        corpo := left(corpo, ini - 1) || linha_plpgsql || substr(corpo, ini);
       else
         corpo := linha_sql || corpo;
       end if;
@@ -214,24 +222,25 @@ begin
       raise exception 'zzz399: não consegui proteger % (SQLSTATE %)', r.sig, sqlstate;
     end;
     -- confere a linha exata
-    select case when p.prosqlbody is not null
-                then pg_get_functiondef(p.oid) ~ E'\n SELECT (public\\.)?exige_nao_parceira\\(\\) AS "/\\* agencias \\*/";\n'
-                when l.lanname = 'plpgsql' then position(linha_plpgsql in p.prosrc) > 0
-                else left(p.prosrc, length(linha_sql)) = linha_sql end
-      into ok from pg_proc p join pg_language l on l.oid = p.prolang where p.oid = r.oid;
-    if not coalesce(ok, false) then
+    if not coalesce(pg_temp.zzz399_protegida(r.oid), false) then
       raise exception 'zzz399: não consegui proteger %', r.sig;
     end if;
     protegidas := protegidas || r.sig;
   end loop;
 
   raise notice 'zzz399: protegidas (%): %', cardinality(protegidas), coalesce(array_to_string(protegidas, ', '), '');
-  if cardinality(captura) > 0 then
-    raise notice 'zzz399: protegidas com EXCEPTION no bloco de topo, revisar (%): %', cardinality(captura), array_to_string(captura, ', ');
+  if cardinality(quebradas) > 0 then
+    raise notice 'zzz399: puladas, já quebradas (%): %', cardinality(quebradas), array_to_string(quebradas, ', ');
   end if;
   if cardinality(outras) > 0 then
     raise notice 'zzz399: linguagem sem guarda automática (%): %', cardinality(outras), array_to_string(outras, ', ');
   end if;
+  perform set_config('zzz399.resultado', json_build_object(
+    'protegidas', cardinality(protegidas), 'quebradas', cardinality(quebradas), 'fecho', cardinality(fecho),
+    'donos_com_grant', cardinality(donos), 'outras_linguagens', cardinality(outras),
+    'nomes_protegidas', protegidas, 'nomes_quebradas', quebradas,
+    'nomes_fecho', (select coalesce(array_agg(x order by x), '{}') from unnest(fecho) x),
+    'nomes_donos_com_grant', donos, 'nomes_outras_linguagens', outras)::text, true);
 end $$;
 
 commit;

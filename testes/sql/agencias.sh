@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Testa as migrações de agências parceiras (zzz396 a zzz401) num Postgres 16 local.
+# Testa as migrações de agências parceiras (zzz396 a zzz401) num Postgres 16 local (e o ensaio de produção).
 # Esboço do banco real + definições reais dos ajudantes de papel, cada zzz aplicada 2× (idempotência),
 # depois cada testes/sql/agencias-*.test.sql. Tarefas novas só acrescentam arquivos.
 set -euo pipefail
@@ -12,6 +12,20 @@ $SU "$BIN/pg_ctl -D $DIR/d -o '-p $PORTA -k $DIR -c listen_addresses=' -l $DIR/l
 P() { PGOPTIONS=--client-min-messages=warning psql -h "$DIR" -p $PORTA -U postgres -d postgres -v ON_ERROR_STOP=1 -q "$@"; }
 P -f testes/sql/esbocos-agencias.sql >/dev/null
 P -f testes/sql/esbocos-agencias-reais.sql >/dev/null
+# ensaio de produção (.github/publicar/ensaio-agencias.sh), como UMA consulta sobre o esboço ainda sem as zzz:
+# tem de abortar devolvendo o resumo (nomes) e não deixar nada (nem agencias, nem guarda na função de amostra)
+P -c 'create function public.zz_ensaio() returns int language plpgsql security definer as $$begin return 1; end$$'
+saida=$(P -c "$(bash .github/publicar/ensaio-agencias.sh)" 2>&1 || true)
+if ! printf '%s' "$saida" | grep -q 'ENSAIO: {"protegidas" : 1, ' \
+   || ! printf '%s' "$saida" | grep -q '"nomes_protegidas" : \["zz_ensaio()"\]'; then
+  printf '%s\n' "$saida" | head -5; echo "FALHOU: ensaio sem o resumo esperado"; exit 1
+fi
+[ "$(P -tAc "select to_regclass('public.agencias') is null
+              and to_regprocedure('public.exige_nao_parceira()') is null
+              and position('agencias' in pg_get_functiondef('public.zz_ensaio()'::regprocedure)) = 0")" = t ] \
+  || { echo "FALHOU: o ensaio deixou mudanças"; exit 1; }
+P -c 'drop function public.zz_ensaio()'
+echo "ensaio: abortou com o resumo e não mudou nada"
 for f in supabase/sql/zzz39[6-9]_*.sql supabase/sql/zzz40[01]_*.sql; do
   [ -f "$f" ] || continue
   P -f "$f" >/dev/null; P -f "$f" >/dev/null   # idempotente
