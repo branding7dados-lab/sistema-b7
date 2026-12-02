@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Monta (na saída padrão) o ENSAIO das migrações de agências parceiras: zzz396..zzz399 numa transação só,
+# Monta (na saída padrão) o ENSAIO das migrações de agências parceiras: zzz396..zzz400 numa transação só,
 # sem os begin;/commit; delas, terminando num raise exception 'ENSAIO: <json>' — a transação inteira aborta e
 # NADA fica no banco. O json traz só contagens e NOMES (nome(args)) do resumo da zzz399 (zzz399.resultado).
 # Uso: bash .github/publicar/ensaio-agencias.sh > ensaio.sql   (o ensaio-agencias.yml manda isso como UMA consulta)
@@ -7,8 +7,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 # begin;/commit; esperados em cada arquivo (linha exata); qualquer outra contagem para tudo
-arquivos=(zzz396_agencias_base.sql zzz397_agencias_camada.sql zzz398_agencias_views.sql zzz399_agencias_rpcs.sql)
-esperados=(0 1 1 1)
+arquivos=(zzz396_agencias_base.sql zzz397_agencias_camada.sql zzz398_agencias_views.sql zzz399_agencias_rpcs.sql zzz400_agencias_storage.sql)
+esperados=(0 1 1 1 1)
 echo "begin;"
 echo "set local lock_timeout = '5s';"
 for i in "${!arquivos[@]}"; do
