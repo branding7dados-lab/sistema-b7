@@ -36,4 +36,23 @@ P "create function public.agencias_verificar() returns jsonb language sql as \$\
 (cd "$T" && bash "$A" --verificar) >/dev/null || falha "verificar com ok passa"
 P "create or replace function public.agencias_verificar() returns jsonb language sql as \$\$ select '{\"erro\": [\"vazou\"], \"tabelas\": 1}'::jsonb \$\$"
 if (cd "$T" && bash "$A" --verificar) >/dev/null 2>&1; then falha "verificar com erro falha"; fi
+P "create or replace function public.agencias_verificar() returns jsonb language sql as \$\$ select '{\"ok\": false, \"tabelas\": 1}'::jsonb \$\$"
+if (cd "$T" && bash "$A" --verificar) >/dev/null 2>&1; then falha "verificar com ok false falha"; fi
+# pela API (curl falso no PATH): resposta em lista de linhas; falha da API mostra só o código e a 1ª linha
+mkdir -p "$T/bin"
+cat > "$T/bin/curl" <<'CURL'
+#!/usr/bin/env bash
+while [ $# -gt 0 ]; do [ "$1" = "-o" ] && { shift; printf '%s' "$FALSO_CORPO" > "$1"; }; shift; done
+printf '%s' "$FALSO_CODIGO"
+CURL
+chmod +x "$T/bin/curl"
+api() { (cd "$T" && env -u B7_SQL_LOCAL PATH="$T/bin:$PATH" PROJETO=x SUPABASE_ACCESS_TOKEN=x FALSO_CODIGO="$1" FALSO_CORPO="$2" bash "$A" --verificar 2>&1); }
+api 201 '[{"verificacao": {"ok": true, "tabelas": 1}}]' >/dev/null || falha "API: verificar com ok passa"
+if api 201 '[{"verificacao": {"ok": true, "erro": ["x"]}}]' >/dev/null; then falha "API: verificar com erro falha"; fi
+if api 201 '[{"verificacao": {"ok": false}}]' >/dev/null; then falha "API: verificar com ok false falha"; fi
+if api 201 'isto não é json' >/dev/null; then falha "API: resposta sem json falha"; fi
+if s=$(api 400 '{"message": "ERROR: linha um\nlinha dois com corpo"}'); then falha "API: HTTP 400 falha"; fi
+printf '%s' "$s" | grep -q 'HTTP 400' || falha "API: mostra o código HTTP"
+printf '%s' "$s" | grep -q 'ERROR: linha um' || falha "API: mostra a 1ª linha da mensagem"
+if printf '%s' "$s" | grep -q 'linha dois'; then falha "API: não mostra além da 1ª linha"; fi
 echo "✓ aplicar-sql: ordem, registro, sem repetir, para no erro, nome inválido recusado, verificação"
