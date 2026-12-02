@@ -93,6 +93,7 @@
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { comCors } from '../_shared/cors.ts';
+import { agenciaDe, recusaParceira } from '../_shared/agencia.ts';
 
 const VERSAO = '2026-10-28-retorno-bonito';
 
@@ -161,6 +162,7 @@ Deno.serve(comCors(async (req: Request) => {
 
   const perfil = await quemChamou(req);
   if (!perfil) return json({ erro: 'Sessão inválida ou expirada.' }, 401);
+  const recusa = recusaParceira(await agenciaDe(admin(), perfil.id)); if (recusa) return recusa;
 
   if (acao === 'iniciar_conexao') return await iniciarConexao(perfil);
   if (acao === 'desconectar') return await desconectar(perfil);

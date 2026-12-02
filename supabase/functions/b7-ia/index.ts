@@ -57,6 +57,7 @@
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { comCors } from '../_shared/cors.ts';
+import { agenciaDe, recusaParceira } from '../_shared/agencia.ts';
 import { gerar, gerarFluxo, provedorAtual, quaseIgual, type Resultado } from '../_shared/ia/servico.ts';
 import type { Mensagem } from '../_shared/ia/provedor.ts';
 import { carregarContexto, limiteDeSaida, limparSaida, montarMensagens, validar, FORA } from '../_shared/ia/roteiro.ts';
@@ -118,6 +119,7 @@ Deno.serve(comCors(async (req: Request) => {
   const pLimite = dentroDoLimite(sb, user.id).catch(() => 'limite' as const);
   const { data: perfil } = await sb.from('perfis').select('id, estado, papel, nome, funcao, eh_admin').eq('id', user.id).maybeSingle();
   if (!perfil || perfil.estado !== 'ativa') return json({ ok: false, categoria: 'sem_permissao' }, 403);
+  const recusa = recusaParceira(await agenciaDe(sb, user.id)); if (recusa) return recusa;
 
   /* ---- pedido ---- */
   const bruto = await req.text();

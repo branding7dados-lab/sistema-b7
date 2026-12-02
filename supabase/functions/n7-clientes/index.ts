@@ -18,6 +18,7 @@
 // =====================================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { comCors } from '../_shared/cors.ts';
+import { agenciaDe, recusaParceira } from '../_shared/agencia.ts';
 import { sistemasDe } from '../_shared/sistemas-n7.ts';
 import { COLUNAS_N7, colunaQueFalta, limpar, casar, buscar, proposta, corpoSalvar, resumo, type ClienteN7, type CadastroB7 } from '../_shared/n7-clientes.ts';
 
@@ -58,6 +59,8 @@ Deno.serve(comCors(async (req) => {
     global: { headers: { Authorization: cab } }, auth: { persistSession: false, autoRefreshToken: false } });
   const { data: pode, error: ePode } = await eu.rpc('cliente_cadastro_pode_puxar');
   if (ePode || !pode) return json({ erro: 'Entre no B7 para puxar do Núcleo 7.' }, 401);
+  const { data: quem } = await eu.auth.getUser();
+  if (quem?.user) { const recusa = recusaParceira(await agenciaDe(eu, quem.user.id)); if (recusa) return recusa; }
 
   let corpo: Record<string, unknown> = {};
   try { corpo = await req.json(); } catch (_e) { /* corpo vazio */ }

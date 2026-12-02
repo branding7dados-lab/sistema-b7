@@ -40,6 +40,7 @@
 // =====================================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { comCors, iguais } from '../_shared/cors.ts';
+import { agenciaDe, recusaParceira } from '../_shared/agencia.ts';
 
 const VERSAO = '2026-10-02-op3';
 const UA = 'Branding7-B7/1.0 (calendario editorial interno)';
@@ -463,6 +464,11 @@ Deno.serve(comCors(async (req) => {
     const u = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: 'Bearer ' + token } }, auth: { persistSession: false } });
     const { data } = await u.rpc('oportunidades_posso_sincronizar');
     ehAdmin = data === true;
+    /* só com sessão de pessoa (admin): cron e chave de serviço não têm perfil */
+    if (ehAdmin) {
+      const { data: quem } = await admin.auth.getUser(token);
+      if (quem?.user) { const recusa = recusaParceira(await agenciaDe(admin, quem.user.id)); if (recusa) return recusa; }
+    }
   }
   const forcar = !!corpo.forcar && ehAdmin;
   if ((corpo.forcar || corpo.diagnostico) && !ehAdmin) return json({ erro: 'Só administradores sincronizam manualmente.' }, 403);

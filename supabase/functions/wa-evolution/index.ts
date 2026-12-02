@@ -13,6 +13,7 @@
 // O webhook (mensagens chegando → wa-entrada) é ligado sozinho ao conectar.
 // =====================================================================
 import { comCors } from '../_shared/cors.ts';
+import { agenciaDe, recusaParceira } from '../_shared/agencia.ts';
 import { admin, evo, BASE, CHAVE, INST, tokenWebhook, gravar, garantirConversa, interpretar, previaDe, numeros, instanciaDe, numerosDaEquipe, type Linha, type Numero } from '../_shared/wa.ts';
 import { instanciaNova, EQUIPES, podeAcao, podeVerNumero, ACOES_ADMIN } from '../_shared/wa-numeros.ts';
 import { membrosDe, telefoneDe, b7AdminDe, dadosGrupo, participanteParaEnvio, resultadoMembros, type Membro } from '../_shared/wa-grupo.ts';
@@ -465,6 +466,7 @@ Deno.serve(comCors(async (req: Request) => {
   if (req.method !== 'POST') return json({ erro: 'Use POST.' }, 405);
   const p = await quemChamou(req);
   if (!p) return json({ erro: 'Entre no sistema de novo.' }, 401);
+  const recusa = recusaParceira(await agenciaDe(admin(), p.id)); if (recusa) return recusa;
   /* 4.86.0: o Financeiro não tem WhatsApp (nem com função de videomaker) */
   if (p.financeiro) return json({ erro: 'O WhatsApp não faz parte do acesso do Financeiro.' }, 403);
   let c: Record<string, any> = {};
