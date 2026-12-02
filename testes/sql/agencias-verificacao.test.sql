@@ -8,6 +8,10 @@ begin
   if not coalesce((v ->> 'ok')::boolean, false) or v ? 'erro' then
     raise exception '%: esperava ok, veio %', contexto, v;
   end if;
+  -- Review Focus 1 como asserção dura aqui (no banco real é só informativo): admin B7 vê exatamente o que é da B7
+  if v -> 'paridade_b7' is distinct from '[]'::jsonb then
+    raise exception '%: paridade B7 diferente: %', contexto, v -> 'paridade_b7';
+  end if;
 end $$;
 create or replace function pg_temp.espera_erro(contexto text, trecho text) returns void language plpgsql as $$
 declare v jsonb := public.agencias_verificar();
@@ -59,10 +63,25 @@ insert into public.zz_paridade values
   ('00000000-0000-0000-0000-000000401cb0'), ('00000000-0000-0000-0000-000000401cb0'), (null),
   ('00000000-0000-0000-0000-000000401999'), ('00000000-0000-0000-0000-000000401cf0');
 select pg_temp.espera_ok('paridade com nula/órfã/parceira');
---    uma regra que esconde da AB linhas da B7 (a nula fica): AB vê 1, o postgres conta 3 → erro de paridade
+--    uma regra que esconde da AB linhas da B7 (a nula fica): AB vê 1, o postgres conta 4 (2 CB, nula, órfã) → só informativo
+--    (permissivas podem esconder linhas de um admin de propósito): continua ok, com a diferença em paridade_b7
 begin;
 create policy zz_esconde on public.zz_paridade as restrictive for select to authenticated using (client_id is null);
-select pg_temp.espera_erro('paridade quebrada', 'zz_paridade');
+do $$
+declare v jsonb := public.agencias_verificar();
+begin
+  if not coalesce((v ->> 'ok')::boolean, false) or v ? 'erro' then raise exception 'paridade só informativa: veio %', v; end if;
+  if not (v -> 'paridade_b7') @> '[{"tabela": "zz_paridade", "ab": 1, "esperado": 4}]'::jsonb then
+    raise exception 'paridade_b7 deveria trazer zz_paridade (1 de 4): %', v -> 'paridade_b7';
+  end if;
+end $$;
+rollback;
+--    camada com defeito que deixa a B7 ver a linha da parceira (CP): erro de vazamento ao contrário (bloqueia)
+begin;
+drop policy agencia_camada on public.zz_paridade;
+create policy agencia_camada on public.zz_paridade as restrictive for all to public
+  using ((select not public.sou_parceira()) or client_id in (select public.clientes_da_minha_agencia()));
+select pg_temp.espera_erro('B7 vê linha de parceira', 'zz_paridade (admin B7 vê 1 linhas de parceira)');
 rollback;
 drop table public.zz_paridade;
 

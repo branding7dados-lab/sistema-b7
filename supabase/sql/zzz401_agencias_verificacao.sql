@@ -21,10 +21,28 @@
 --      cada tabela/view/matview de public e storage.objects. Recusa de permissão (42501) conta zero; outro erro é
 --      achado (nome + SQLSTATE). A parceira só pode ver o que é dela: o que a criação da P_VERIF acrescentou
 --      (contado como postgres dentro do bloco e de novo depois de desfeito).
---      Review Focus 1: em toda tabela com client_id/cliente_id (e em clientes), a contagem como admin da B7 tem de
---      ser igual à do postgres filtrada pela B7 (cliente da B7, nulo ou órfão).
--- Roda com os direitos de quem chama (security invoker): o Postgres não deixa SET ROLE dentro de security definer.
--- Ninguém além do dono executa (sem grant para public/anon/authenticated). Pode rodar mais de uma vez.
+--      Vazamento ao contrário: como o admin da B7, em clientes, perfis e toda tabela com client_id/cliente_id
+--      (legível por authenticated), nenhuma linha de cliente/perfil de parceira pode aparecer (ids tirados como
+--      postgres antes). No banco real só a P_VERIF é parceira, então isso confere clientes e perfis dela (e o que
+--      gatilhos criarem); as outras tabelas ficam cobertas pela checagem de estrutura.
+--      Review Focus 1 (só INFORMATIVO, nunca "erro"): nessas tabelas, a contagem como admin da B7 comparada com a do
+--      postgres filtrada pela B7 (cliente da B7, nulo ou órfão). Permissivas podem esconder linhas de um admin de
+--      propósito (ex.: WhatsApp), então só as diferenças saem em "paridade_b7": [{tabela, ab, esperado}]. A
+--      igualdade é afirmada no teste local (testes/sql/agencias-verificacao.test.sql), onde as permissivas são conhecidas.
+-- Bloqueiam (vão para "erro"): parceira vê linha que não é dela; B7 vê linha de parceira; falta agencia_camada,
+-- marcador ou guarda; qualquer erro que não seja 42501 numa leitura; não conseguir criar os dados de verificação.
+--
+-- Segurança e limites (tudo falha FECHADO — pode dar falso erro, nunca falso ok):
+--   • Roda com os direitos de quem chama (security invoker), e não como security definer: o Postgres recusa
+--     SET ROLE dentro de função security definer ("cannot set parameter role within security-definer function").
+--     Ninguém além do dono executa (sem grant para public/anon/authenticated); o workflow chama como postgres.
+--   • Os inserts de verificação (perfis, clientes, auth.users) disparam os gatilhos reais; tudo é desfeito, mas um
+--     gatilho que recuse vira "não consegui criar usuário de verificação (SQLSTATE …)".
+--   • O "a mais" da parceira é medido em dois momentos (dentro do bloco e depois de desfeito): gravação alheia
+--     simultânea numa relação que a parceira vê (clientes, perfis, agencias) pode dar falso erro.
+--   • Função alvo de linguagem que não é sql/plpgsql não vira erro: sai em "sem_guarda_automatica" (como na zzz399).
+--   • Custo: uma contagem por relação como parceira e até três por tabela de cliente (admin B7 + postgres).
+-- Pode rodar mais de uma vez.
 
 begin;
 set local lock_timeout = '5s';
@@ -41,7 +59,8 @@ declare
   ajudantes constant text[] := array['minha_agencia', 'sou_parceira', 'agencia_tem_modulo', 'cliente_da_minha_agencia',
     'exige_nao_parceira', 'meu_papel', 'posso_ver_cliente', 'agencia_livre', 'clientes_da_minha_agencia', 'cliente_orfao'];
   erros text[] := '{}'; quebradas text[] := '{}'; outras text[] := '{}';
-  fecho text[]; novos text[]; alvos oid[]; relacoes oid[]; paridade oid[];
+  fecho text[]; novos text[]; alvos oid[]; relacoes oid[]; paridade oid[]; parc_cli uuid[]; parc_perf uuid[];
+  paridade_b7 jsonb := '[]'; rv bigint;
   n_tabelas int; n_views int; n_funcoes int; n_relacoes int := 0; n_paridade int := 0;
   vistos jsonb := '{}'; depois jsonb := '{}';
   r record; cc record; n bigint; m bigint; col text; vals jsonb; cols text; criado boolean := false;
@@ -223,7 +242,27 @@ begin
         depois := depois || jsonb_build_object(r.k, n);
       end loop;
 
-      -- Review Focus 1: admin da B7 vê tudo o que é da B7 (cliente da B7, nulo ou órfão), nem mais nem menos
+      -- admin da B7: nenhuma linha de parceira (bloqueia) e paridade com o postgres filtrado pela B7 (informativo)
+      select coalesce(array_agg(id), '{}') into parc_cli from public.clientes where agencia_id <> b7;
+      select coalesce(array_agg(id), '{}') into parc_perf from public.perfis where agencia_id <> b7;
+      perform set_config('request.jwt.claims', json_build_object('sub', uid_ab, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', uid_ab::text, true);
+      perform set_config('request.jwt.claim.role', 'authenticated', true);
+      perform set_config('teste.uid', uid_ab::text, true);
+      execute 'set local role authenticated';
+      begin
+        select count(*) into rv from public.perfis where id = any (parc_perf);
+      exception
+        when insufficient_privilege then rv := 0;
+        when others then erros := erros || format('perfis (SQLSTATE %s como admin B7)', sqlstate); rv := 0;
+      end;
+      execute 'reset role';
+      perform set_config('request.jwt.claims', '', true);
+      perform set_config('request.jwt.claim.sub', '', true);
+      perform set_config('request.jwt.claim.role', '', true);
+      perform set_config('teste.uid', '', true);
+      if rv > 0 then erros := erros || format('perfis (admin B7 vê %s linhas de parceira)', rv); end if;
+
       for r in select x as oid from unnest(paridade) x loop
         select a.attname into col from pg_attribute a
          where a.attrelid = r.oid and a.attnum > 0 and not a.attisdropped
@@ -235,10 +274,13 @@ begin
         perform set_config('teste.uid', uid_ab::text, true);
         execute 'set local role authenticated';
         begin
-          execute format('select count(*) from %s', r.oid::regclass) into n;
-        exception when others then
-          erros := erros || format('%s (SQLSTATE %s como admin B7)', r.oid::regclass, sqlstate);
-          n := null;
+          execute format('select count(*), count(*) filter (where t.%I = any ($1)) from %s t',
+                         coalesce(col, 'id'), r.oid::regclass) into n, rv using parc_cli;
+        exception
+          when insufficient_privilege then n := null; rv := 0;
+          when others then
+            erros := erros || format('%s (SQLSTATE %s como admin B7)', r.oid::regclass, sqlstate);
+            n := null; rv := 0;
         end;
         execute 'reset role';
         perform set_config('request.jwt.claims', '', true);
@@ -252,8 +294,11 @@ begin
                          ' where c.id = t.%I and c.agencia_id <> $1)', r.oid::regclass, col) into m using b7;
         end if;
         n_paridade := n_paridade + 1;
+        if rv > 0 then
+          erros := erros || format('%s (admin B7 vê %s linhas de parceira)', r.oid::regclass, rv);
+        end if;
         if n is not null and n <> m then
-          erros := erros || format('%s (paridade B7: admin vê %s de %s)', r.oid::regclass, n, m);
+          paridade_b7 := paridade_b7 || jsonb_build_object('tabela', r.oid::regclass::text, 'ab', n, 'esperado', m);
         end if;
         col := null;
       end loop;
@@ -279,7 +324,7 @@ begin
   end loop;
 
   res := jsonb_build_object('tabelas', n_tabelas, 'views_de_dono', n_views, 'funcoes_alvo', n_funcoes,
-    'relacoes_contadas', n_relacoes, 'paridade_conferidas', n_paridade, 'quebradas', cardinality(quebradas),
+    'relacoes_contadas', n_relacoes, 'paridade_conferidas', n_paridade, 'paridade_b7', paridade_b7, 'quebradas', cardinality(quebradas),
     'nomes_quebradas', to_jsonb(quebradas), 'sem_guarda_automatica', to_jsonb(outras));
   if cardinality(erros) > 0 then
     return jsonb_build_object('erro', to_jsonb(erros)) || res;

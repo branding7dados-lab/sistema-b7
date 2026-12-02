@@ -53,6 +53,8 @@ jobs:
           for k in ('nomes_quebradas', 'sem_guarda_automatica'):
               for n in v.get(k) or []:
                   print(f'  {k}:', n)
+          for d in v.get('paridade_b7') or []:   # informativo: permissivas podem esconder linhas de um admin
+              print(f"  paridade_b7: {d.get('tabela')} admin vê {d.get('ab')} de {d.get('esperado')}")
           for n in v.get('erro') or []:
               print('::error::verificação:', n)
           if not v.get('ok') or 'erro' in v:
