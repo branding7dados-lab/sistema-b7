@@ -19,6 +19,9 @@ insert into perfis (id, nome, username, papel) values
   ('00000000-0000-0000-0000-0000000397c1', 'Portal', 'cam_uc', 'cliente');
 insert into perfis (id, nome, username, papel, agencia_id) values
   ('00000000-0000-0000-0000-0000000397a2', 'Admin P1', 'cam_ap', 'admin', '00000000-0000-0000-0000-0000000000e7');
+-- AI = perfil INATIVO da P1 (continua da P1); NP = autenticado sem perfil ('...397f9')
+insert into perfis (id, nome, username, papel, estado, agencia_id) values
+  ('00000000-0000-0000-0000-0000000397a4', 'Inativo P1', 'cam_ai', 'admin', 'inativa', '00000000-0000-0000-0000-0000000000e7');
 insert into clientes (id, nome) values ('00000000-0000-0000-0000-000000397cb0', 'CB');
 insert into clientes (id, nome, agencia_id) values ('00000000-0000-0000-0000-000000397cf0', 'CP', '00000000-0000-0000-0000-0000000000e7');
 insert into perfil_clientes (client_id, perfil_id) values ('00000000-0000-0000-0000-000000397cb0', '00000000-0000-0000-0000-0000000397c1');
@@ -30,6 +33,8 @@ insert into ia_conversas (cliente_id, perfil_id) values
   ('00000000-0000-0000-0000-000000397cb0', '00000000-0000-0000-0000-0000000397a1'),
   ('00000000-0000-0000-0000-000000397cf0', '00000000-0000-0000-0000-0000000397a2'),
   (null, '00000000-0000-0000-0000-0000000397a1');
+-- client_id ÓRFÃO (sem linha em clientes; trends não tem FK) e uma linha do CP
+insert into trends (client_id, titulo) values ('00000000-0000-0000-0000-000000397dd0', 'orfa'), ('00000000-0000-0000-0000-000000397cf0', 'cp');
 -- tabela sem coluna de cliente
 insert into modulos (id, rotulo) values ('cam_teste', 'Camada');
 
@@ -39,12 +44,15 @@ grant select, insert on public.zz_camada_legado to authenticated, anon;
 insert into public.zz_camada_legado values (1, '00000000-0000-0000-0000-000000397cb0'), (2, '00000000-0000-0000-0000-000000397cf0');
 \i supabase/sql/zzz397_agencias_camada.sql
 
--- Contagens por tabela vistas por um usuário: {tabela: [total, linhas de agência ≠ B7, linhas fora da E7]}
+-- Contagens por tabela vistas por um usuário:
+--   {tabela: [total, linhas de agência ≠ B7, linhas fora da E7, o que um autenticado SEM perfil deve ver]}
+--   (sem perfil: linhas de cliente nulo/órfão; nenhum cliente; perfis e tabelas sem cliente inteiras)
 create or replace function pg_temp.contar(p_uid uuid) returns jsonb language plpgsql as $$
 declare
   r record; col text; tot bigint; nb7 bigint; fora bigint; res jsonb := '{}';
   ext uuid[] := (select array_agg(id) from public.clientes where agencia_id <> '00000000-0000-0000-0000-0000000000b7');
   e7 uuid[] := (select array_agg(id) from public.clientes where agencia_id = '00000000-0000-0000-0000-0000000000e7');
+  todos uuid[] := (select array_agg(id) from public.clientes); np bigint;
 begin
   perform set_config('teste.uid', coalesce(p_uid::text, ''), false);
   if p_uid is null then set role anon; else set role authenticated; end if;
@@ -60,13 +68,15 @@ begin
       execute format($q$select count(*), count(*) filter (where agencia_id <> '00000000-0000-0000-0000-0000000000b7'),
                                count(*) filter (where agencia_id <> '00000000-0000-0000-0000-0000000000e7') from public.%I$q$, r.relname)
         into tot, nb7, fora;
+      np := case when r.relname = 'clientes' then 0 else tot end;
     elsif col is not null then
-      execute format('select count(*), count(*) filter (where %1$I = any($1)), count(*) filter (where %1$I is null or %1$I <> all($2)) from public.%2$I', col, r.relname)
-        into tot, nb7, fora using ext, e7;
+      execute format('select count(*), count(*) filter (where %1$I = any($1)), count(*) filter (where %1$I is null or %1$I <> all($2)),'
+                     ' count(*) filter (where %1$I is null or %1$I <> all($3)) from public.%2$I', col, r.relname)
+        into tot, nb7, fora, np using ext, e7, todos;
     else
-      execute format('select count(*), 0, count(*) from public.%I', r.relname) into tot, nb7, fora;
+      execute format('select count(*), 0, count(*), count(*) from public.%I', r.relname) into tot, nb7, fora, np;
     end if;
-    res := res || jsonb_build_object(r.relname, jsonb_build_array(tot, nb7, fora));
+    res := res || jsonb_build_object(r.relname, jsonb_build_array(tot, nb7, fora, np));
     col := null;
   end loop;
   reset role;
@@ -76,7 +86,7 @@ end $$;
 -- "Antes": as mesmas contagens com a camada desligada (políticas removidas numa subtransação desfeita)
 create temp table antes (quem text primary key, c jsonb);
 do $$
-declare r record; ab jsonb; ap jsonb; uc jsonb; an jsonb;
+declare r record; ab jsonb; ap jsonb; uc jsonb; an jsonb; np jsonb; ai jsonb;
 begin
   begin
     for r in select tablename from pg_policies where schemaname = 'public' and policyname = 'agencia_camada' loop
@@ -86,10 +96,12 @@ begin
     ap := pg_temp.contar('00000000-0000-0000-0000-0000000397a2');
     uc := pg_temp.contar('00000000-0000-0000-0000-0000000397c1');
     an := pg_temp.contar(null);
+    np := pg_temp.contar('00000000-0000-0000-0000-0000000397f9');
+    ai := pg_temp.contar('00000000-0000-0000-0000-0000000397a4');
     raise exception using errcode = 'TT397', message = 'desfaz';
   exception when sqlstate 'TT397' then null;
   end;
-  insert into antes values ('ab', ab), ('ap', ap), ('uc', uc), ('anon', an);
+  insert into antes values ('ab', ab), ('ap', ap), ('uc', uc), ('anon', an), ('np', np), ('ai', ai);
 end $$;
 
 -- estrutura: a política existe em toda tabela de public, menos agencias e b7_migracoes
@@ -119,11 +131,36 @@ begin
     assert (d->k->>2)::int = 0, format('AP vê linhas fora da P1 em %s: %s', k, d->k);
   end loop;
   assert (a->'conteudos'->>2)::int > 0 and (a->'perfis'->>2)::int > 0, 'antes da camada AP via linhas alheias (cenário válido)';
-  foreach k in array array['conteudos', 'roteiros', 'linhas_editoriais', 'ia_conversas', 'clientes', 'perfis', 'zz_camada_legado'] loop
-    assert (d->k->>0)::int = 1, format('AP vê exatamente 1 linha (do CP / ele mesmo) em %s: %s', k, d->k);
+  foreach k in array array['conteudos', 'roteiros', 'linhas_editoriais', 'ia_conversas', 'clientes', 'zz_camada_legado'] loop
+    assert (d->k->>0)::int = 1, format('AP vê exatamente 1 linha (do CP) em %s: %s', k, d->k);
   end loop;
+  assert (d->'perfis'->>0)::int = 2, 'AP vê só os perfis da P1 (ele e o inativo AI): ' || (d->'perfis');
   assert (d->'modulos'->>0)::int = 0, 'AP não vê tabela sem coluna de cliente';
   assert (d->'perfil_clientes'->>0)::int = 0, 'AP não vê vínculo de portal da B7';
+  assert (d->'trends'->>0)::int = 1, 'AP vê só a trend do CP (não a órfã)';
+end $$;
+
+-- AI (perfil inativo da P1): continua parceira; nada fora da P1, nem nulos nem órfãos
+do $$
+declare d jsonb := pg_temp.contar('00000000-0000-0000-0000-0000000397a4'); a jsonb := (select c from antes where quem = 'ai'); k text;
+begin
+  for k in select jsonb_object_keys(d) loop
+    assert (d->k->>2)::int = 0, format('inativo da P1 vê linhas fora da P1 em %s: %s', k, d->k);
+  end loop;
+  assert (a->'conteudos'->>2)::int > 0, 'antes da camada o inativo via conteúdos da B7 (cenário válido)';
+  assert (d->'roteiros'->>0)::int = 1 and (d->'trends'->>0)::int = 1, 'inativo da P1: só as linhas do CP';
+end $$;
+
+-- NP (autenticado sem perfil): linhas de cliente nulo/órfão sim, de cliente existente não; resto como antes
+do $$
+declare d jsonb := pg_temp.contar('00000000-0000-0000-0000-0000000397f9'); a jsonb := (select c from antes where quem = 'np'); k text;
+begin
+  for k in select jsonb_object_keys(a) loop
+    assert (d->k->>0)::int = (a->k->>3)::int, format('sem perfil em %s: antes %s, depois %s', k, a->k, d->k);
+  end loop;
+  assert (d->'roteiros'->>0)::int = 1, 'sem perfil vê o roteiro de cliente nulo';
+  assert (d->'trends'->>0)::int = 1, 'sem perfil vê a trend órfã';
+  assert (d->'conteudos'->>0)::int = 0, 'sem perfil não vê conteúdo de cliente existente';
 end $$;
 
 -- AB (admin da B7): exatamente o que via antes, menos o que é de parceira
@@ -138,6 +175,7 @@ begin
     assert (a->k->>1)::int > 0, format('antes AB via linha de parceira em %s (cenário válido)', k);
   end loop;
   assert (d->'roteiros'->>0)::int = (a->'roteiros'->>0)::int - 1, 'AB segue vendo o roteiro de client_id nulo';
+  assert (d->'trends'->>0)::int = (a->'trends'->>0)::int - 1 and (d->'trends'->>0)::int >= 1, 'AB segue vendo a trend órfã';
   assert (d->'modulos'->>0)::int = (a->'modulos'->>0)::int and (d->'modulos'->>0)::int > 0, 'AB segue vendo tabela sem cliente';
 end $$;
 
@@ -193,11 +231,38 @@ begin
   assert v = 'CB,CP', 'anon em clientes: ' || v;
 end $$;
 
+-- /rpc/clientes_da_minha_agencia: portal e anon recebem nada; parceira só os seus; B7 os da B7.
+-- cliente_da_minha_agencia(órfão): verdadeiro para B7, falso para P1.
+set role authenticated;
+select pg_temp.sou('00000000-0000-0000-0000-0000000397c1');
+do $$ begin assert (select count(*) from clientes_da_minha_agencia()) = 0, 'portal: rpc vazio'; end $$;
+select pg_temp.sou('00000000-0000-0000-0000-0000000397a2');
+do $$ begin
+  assert array(select clientes_da_minha_agencia()) = array['00000000-0000-0000-0000-000000397cf0'::uuid], 'P1: só o CP';
+  assert not cliente_da_minha_agencia('00000000-0000-0000-0000-000000397dd0'), 'P1: órfão = falso';
+  assert not cliente_orfao('00000000-0000-0000-0000-000000397dd0'), 'P1: cliente_orfao sempre falso';
+end $$;
+select pg_temp.sou('00000000-0000-0000-0000-0000000397a1');
+reset role;
+create temp table b7_ids as select id from clientes where agencia_id = '00000000-0000-0000-0000-0000000000b7';
+grant select on b7_ids to authenticated;
+set role authenticated;
+do $$ begin
+  assert (select array_agg(x order by x) from clientes_da_minha_agencia() x) = (select array_agg(id order by id) from b7_ids), 'B7: os clientes da B7';
+  assert cliente_da_minha_agencia('00000000-0000-0000-0000-000000397dd0'), 'B7: órfão = verdadeiro';
+  assert cliente_orfao('00000000-0000-0000-0000-000000397dd0') and not cliente_orfao('00000000-0000-0000-0000-000000397cf0'), 'B7: órfão sim, CP não';
+end $$;
+select set_config('teste.uid', '', false);
+set role anon;
+do $$ begin assert (select count(*) from clientes_da_minha_agencia()) = 0, 'anon: rpc vazio'; end $$;
+reset role;
+
 -- escrita
 set role authenticated;
 select pg_temp.sou('00000000-0000-0000-0000-0000000397a2');
 select pg_temp.recusa($$insert into conteudos (client_id) values ('00000000-0000-0000-0000-000000397cb0')$$, '42501');
 select pg_temp.recusa($$insert into roteiros (client_id) values (null)$$, '42501');
+select pg_temp.recusa($$insert into trends (client_id) values ('00000000-0000-0000-0000-000000397dd1')$$, '42501');
 select pg_temp.recusa($$insert into ia_conversas (cliente_id, perfil_id) values ('00000000-0000-0000-0000-000000397cb0', '00000000-0000-0000-0000-0000000397a2')$$, '42501');
 select pg_temp.recusa($$insert into modulos (id, rotulo) values ('cam_ap', 'x')$$, '42501');
 select pg_temp.recusa($$insert into clientes (nome) values ('Cliente na B7 pelo P1')$$, '42501');
@@ -213,6 +278,11 @@ select pg_temp.recusa($$insert into conteudos (client_id) values ('00000000-0000
 insert into conteudos (client_id) values ('00000000-0000-0000-0000-000000397cb0');
 insert into roteiros (client_id) values (null);
 insert into clientes (nome) values ('Cliente novo da B7');
+insert into trends (client_id, titulo) values ('00000000-0000-0000-0000-000000397dd1', 'orfa2');
+do $$ begin
+  update trends set nota = 'editada' where client_id = '00000000-0000-0000-0000-000000397dd0';
+  assert found, 'AB altera a trend órfã';
+end $$;
 do $$ begin
   delete from conteudos where client_id = '00000000-0000-0000-0000-000000397cf0';
   assert not found, 'AB não apaga conteúdo da P1';

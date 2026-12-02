@@ -60,7 +60,7 @@ create or replace function public.cliente_da_minha_agencia(p uuid)
 returns boolean language sql stable security definer set search_path = public as $$
   select case
     when auth.uid() is null or public.meu_papel() = 'cliente' then true
-    when p is null then not public.sou_parceira()
+    when p is null or not exists (select 1 from public.clientes c where c.id = p) then not public.sou_parceira()  -- nulo ou órfão
     else exists (select 1 from public.clientes c where c.id = p and c.agencia_id = public.minha_agencia())
   end
 $$;
