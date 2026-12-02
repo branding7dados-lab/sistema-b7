@@ -1,7 +1,7 @@
 /* Etapa 1 (agências parceiras): as funções que a parceira não usa recusam com 403.
    Rodar com: node --experimental-strip-types --no-warnings testes/agencia-funcoes.test.mjs */
 globalThis.Deno = { env: { get: () => undefined } }; // cors.ts lê secrets via Deno.env
-const { AGENCIA_B7, agenciaDe, recusaParceira } = await import('../supabase/functions/_shared/agencia.ts');
+const { AGENCIA_B7, AGENCIA_DESCONHECIDA, agenciaDe, recusaParceira } = await import('../supabase/functions/_shared/agencia.ts');
 
 let falhas = 0;
 const ok = (c, m) => { console.log((c ? '✓ ' : '✗ ') + m); if (!c) falhas++; };
@@ -14,13 +14,25 @@ ok(r instanceof Response && r.status === 403, 'parceira recebe 403');
 const corpo = r ? await r.json() : {};
 ok(corpo.ok === false && corpo.categoria === 'agencia' && corpo.erro === 'Recurso não liberado para a sua agência.', 'corpo com categoria agencia e mensagem');
 ok(!!(r && r.headers.get('Access-Control-Allow-Origin')), 'header CORS presente');
+const d = recusaParceira(AGENCIA_DESCONHECIDA);
+ok(d instanceof Response && d.status === 503, 'agência desconhecida recebe 503');
+const corpoD = d ? await d.json() : {};
+ok(corpoD.ok === false && corpoD.categoria === 'agencia' && corpoD.erro === 'Não foi possível confirmar a sua agência. Tente de novo.', 'corpo do 503');
+ok(!!(d && d.headers.get('Access-Control-Allow-Origin')), 'header CORS no 503');
 
 const fake = (res) => ({ from: (t) => ({ select: (c) => ({ eq: (k, v) => ({ maybeSingle: async () => { fake.visto = [t, c, k, v]; return res; } }) }) }) });
 ok(await agenciaDe(fake({ data: { agencia_id: 'abc' }, error: null }), 'u1') === 'abc', 'agenciaDe devolve o valor lido');
 ok(fake.visto.join('|') === 'perfis|agencia_id|id|u1', 'lê perfis.agencia_id pelo id');
-ok(await agenciaDe(fake({ data: null, error: { message: 'column perfis.agencia_id does not exist' } }), 'u1') === null, 'coluna ausente / erro => null');
-ok(await agenciaDe(fake({ data: null, error: null }), 'u1') === null, 'sem perfil => null');
-ok(await agenciaDe({ from: () => { throw new Error('x'); } }, 'u1') === null, 'exceção => null');
+// só coluna inexistente (antes da zzz396) dá null ("passa"); qualquer outra falha recusa (503)
+ok(await agenciaDe(fake({ data: null, error: { code: '42703', message: 'column perfis.agencia_id does not exist' } }), 'u1') === null, 'coluna ausente (42703) => null');
+ok(await agenciaDe(fake({ data: null, error: { message: 'column perfis.agencia_id does not exist' } }), 'u1') === null, 'coluna ausente (só mensagem) => null');
+ok(await agenciaDe(fake({ data: null, error: { code: 'PGRST204', message: "Could not find the 'agencia_id' column of 'perfis' in the schema cache" } }), 'u1') === null, 'coluna ausente (PGRST204) => null');
+ok(await agenciaDe(fake({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } }), 'u1') === AGENCIA_DESCONHECIDA, 'outro erro => desconhecida');
+ok(await agenciaDe(fake({ data: null, error: { code: '42501', message: 'permission denied for table perfis' } }), 'u1') === AGENCIA_DESCONHECIDA, 'permissão negada => desconhecida');
+ok(await agenciaDe(fake({ data: null, error: null }), 'u1') === AGENCIA_DESCONHECIDA, 'sem perfil => desconhecida');
+ok(await agenciaDe(fake({ data: { agencia_id: null }, error: null }), 'u1') === AGENCIA_DESCONHECIDA, 'agencia_id vazio => desconhecida');
+ok(await agenciaDe({ from: () => { throw new Error('x'); } }, 'u1') === AGENCIA_DESCONHECIDA, 'exceção => desconhecida');
+ok(recusaParceira(await agenciaDe(fake({ data: null, error: null }), 'u1'))?.status === 503, 'chamada como nas funções: sem perfil => 503');
 
 if (falhas) { console.log('\n' + falhas + ' falha(s)'); process.exit(1); }
 console.log('\nOK');
