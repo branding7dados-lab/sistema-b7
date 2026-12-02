@@ -110,11 +110,11 @@ declare faltam text; sobram text;
 begin
   select string_agg(c.relname, ', ') into faltam from pg_class c
    where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relispartition
-     and c.relname not in ('agencias', 'b7_migracoes')
+     and c.relname not in ('agencias', 'b7_migracoes', 'agencias_funcoes_sem_guarda')
      and not exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'agencia_camada' and not p.polpermissive and p.polcmd = '*');
   assert faltam is null, 'tabelas sem agencia_camada restritiva: ' || faltam;
   select string_agg(c.relname, ', ') into sobram from pg_class c join pg_policy p on p.polrelid = c.oid
-   where c.relname in ('agencias', 'b7_migracoes') and p.polname = 'agencia_camada';
+   where c.relname in ('agencias', 'b7_migracoes', 'agencias_funcoes_sem_guarda') and p.polname = 'agencia_camada';
   assert sobram is null, 'agencia_camada não deveria estar em: ' || sobram;
   assert (select relrowsecurity from pg_class where oid = 'public.zz_camada_legado'::regclass), 'tabela sem RLS ganhou RLS';
   assert exists (select 1 from pg_policy where polrelid = 'public.zz_camada_legado'::regclass and polname = 'agencia_legado' and polpermissive),

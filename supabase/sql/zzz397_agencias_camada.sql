@@ -1,5 +1,5 @@
 -- AGÊNCIAS PARCEIRAS — CAMADA RESTRITIVA (etapa 1, tarefa 3)
--- Em toda tabela de public (menos agencias e b7_migracoes) entra a política RESTRITIVA agencia_camada, que só
+-- Em toda tabela de public (menos agencias, b7_migracoes e agencias_funcoes_sem_guarda) entra a política RESTRITIVA agencia_camada, que só
 -- estreita o que as políticas de hoje já liberam: a B7 não vê nada de parceira e a parceira não vê nada da B7.
 --   • tabela com client_id (ou cliente_id) uuid: a linha é de cliente da minha agência; nulo ou órfão = só fora de parceira;
 --   • clientes: o cliente é da minha agência;  • perfis: perfil da minha agência (sem agência/sessão: como hoje);
@@ -43,7 +43,7 @@ begin
   for r in
     select c.oid, c.relname, c.relrowsecurity from pg_class c
      where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relispartition
-       and c.relname not in ('agencias', 'b7_migracoes')
+       and c.relname not in ('agencias', 'b7_migracoes', 'agencias_funcoes_sem_guarda')  -- a última: zzz401, só do dono
      order by c.relname
   loop
     select a.attname into col from pg_attribute a

@@ -17,8 +17,11 @@
 -- O corpo é trocado com create or replace (cabeçalho de pg_get_functiondef intacto: SET, SECURITY DEFINER,
 -- volatilidade, parallel, cost, rows, strict; dono e grants ficam). Depois confere a linha; sem ela, exceção
 -- (a migração inteira volta). Função que já tem a linha exata é pulada. Pode rodar mais de uma vez.
--- Antes de trocar, a definição ATUAL é reexecutada num subbloco: se já falha (função quebrada, ex.: %TYPE de coluna
--- que sumiu), a função é pulada com notice (nome(args) + SQLSTATE) — ela já não roda para ninguém.
+-- Antes de trocar, a definição ATUAL é reexecutada num subbloco: se já falha com erro de COMPILAÇÃO/DEFINIÇÃO
+-- (42P01, 42703, 42704, 42883, 42P13, 0A000, 42601 — função quebrada, ex.: %TYPE de coluna que sumiu), a função é
+-- pulada com notice (nome(args) + SQLSTATE) — ela já não roda para ninguém. Qualquer outro erro (lock, timeout,
+-- deadlock, permissão, interno…) sobe e a migração inteira volta: nada fica sem guarda por erro passageiro.
+-- A zzz401 trata toda função alvo sem guarda como erro, salvo se listada em public.agencias_funcoes_sem_guarda.
 -- O resumo (contagens e NOMES) fica em current_setting('zzz399.resultado') até o fim da transação (usado pelo ensaio).
 -- Dono de função protegida que não executa exige_nao_parceira() ganha esse grant (só ele; notice).
 -- Nenhum corpo é impresso: notices e erros só trazem nome(args) e SQLSTATE.
@@ -183,6 +186,9 @@ begin
     begin
       execute def;
     exception when others then
+      if sqlstate not in ('42P01', '42703', '42704', '42883', '42P13', '0A000', '42601') then
+        raise exception 'zzz399: % falhou ao ser reexecutada (SQLSTATE %)', r.sig, sqlstate;
+      end if;
       quebrada := true;
       quebradas := quebradas || format('%s (SQLSTATE %s)', r.sig, sqlstate);
     end;

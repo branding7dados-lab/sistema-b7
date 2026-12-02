@@ -40,8 +40,20 @@ end $$;
 do $$ begin
   if to_regprocedure('public.agencias_verificar()') is null then raise exception 'agencias_verificar() não existe'; end if;
   if has_function_privilege('authenticated', 'public.agencias_verificar()', 'execute')
-     or has_function_privilege('anon', 'public.agencias_verificar()', 'execute') then
-    raise exception 'agencias_verificar() não pode ser executável por authenticated/anon';
+     or has_function_privilege('anon', 'public.agencias_verificar()', 'execute')
+     or has_function_privilege('service_role', 'public.agencias_verificar()', 'execute') then
+    raise exception 'agencias_verificar() não pode ser executável por authenticated/anon/service_role';
+  end if;
+  -- lista de funções aceitas sem guarda: vazia, RLS ligado sem política, sem nenhum grant
+  if to_regclass('public.agencias_funcoes_sem_guarda') is null then raise exception 'agencias_funcoes_sem_guarda não existe'; end if;
+  if exists (select 1 from public.agencias_funcoes_sem_guarda) then raise exception 'agencias_funcoes_sem_guarda devia vir vazia'; end if;
+  if not (select relrowsecurity from pg_class where oid = 'public.agencias_funcoes_sem_guarda'::regclass)
+     or exists (select 1 from pg_policy where polrelid = 'public.agencias_funcoes_sem_guarda'::regclass) then
+    raise exception 'agencias_funcoes_sem_guarda: RLS ligado e sem política';
+  end if;
+  if exists (select 1 from unnest(array['anon', 'authenticated', 'service_role']) q, unnest(array['select', 'insert', 'update', 'delete']) k
+              where has_table_privilege(q, 'public.agencias_funcoes_sem_guarda', k)) then
+    raise exception 'agencias_funcoes_sem_guarda não pode ter grant para anon/authenticated/service_role';
   end if;
 end $$;
 
@@ -97,8 +109,24 @@ drop table public.vazou;
 begin;
 create function public.zz_sem_guarda() returns int language sql security definer as $$ select 1 $$;
 grant execute on function public.zz_sem_guarda() to authenticated;
-select pg_temp.espera_erro('função sem guarda', 'zz_sem_guarda');
+select pg_temp.espera_erro('função sem guarda', 'zz_sem_guarda() (sem guarda)');
+--    a mesma, listada em agencias_funcoes_sem_guarda: ok, e aparece (só) em sem_guarda_aceitas
+insert into public.agencias_funcoes_sem_guarda (assinatura, motivo) values ('public.zz_sem_guarda()', 'teste');
+do $$
+declare v jsonb := public.agencias_verificar();
+begin
+  if not coalesce((v ->> 'ok')::boolean, false) or v ? 'erro' then raise exception 'aceita na lista: esperava ok, veio %', v; end if;
+  if v -> 'sem_guarda_aceitas' <> '["zz_sem_guarda()"]'::jsonb then
+    raise exception 'sem_guarda_aceitas deveria listar zz_sem_guarda(): %', v -> 'sem_guarda_aceitas';
+  end if;
+end $$;
 rollback;
+--    de outra linguagem (a zzz399 não protege): também é erro, salvo na lista
+begin;
+create function public.zz_sem_guarda_c(int) returns int language internal security definer as 'int4inc';
+select pg_temp.espera_erro('outra linguagem sem guarda', 'zz_sem_guarda_c(integer) (sem guarda; linguagem internal)');
+rollback;
+
 
 -- 5) view de dono (embrulhada pela zzz398) sem o marcador: erro citando o nome
 begin;

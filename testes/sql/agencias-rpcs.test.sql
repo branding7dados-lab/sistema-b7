@@ -222,6 +222,33 @@ begin
 end $$;
 update zz_rpc_log set n = 0;
 
+-- 1b) erro que NÃO é de compilação ao reexecutar a definição (aqui 55P03, lock, simulado por um gatilho de evento):
+--     a zzz399 não pula a função — sobe o erro (nome(args) + SQLSTATE) e a migração inteira volta (nenhuma guarda)
+create function public.zz_rpc_transitoria() returns int language sql security definer as $$ select 1 $$;
+create function public.zz_rpc_evt() returns event_trigger language plpgsql as $$
+begin
+  if exists (select 1 from pg_event_trigger_ddl_commands() c
+              where c.classid = 'pg_proc'::regclass and c.objid = to_regprocedure('public.zz_rpc_transitoria()')) then
+    raise exception 'bloqueio simulado' using errcode = '55P03';
+  end if;
+end $$;
+create event trigger zz_rpc_evt on ddl_command_end when tag in ('CREATE FUNCTION') execute function public.zz_rpc_evt();
+\echo '(erro esperado a seguir: zzz399 ... zz_rpc_transitoria() ... SQLSTATE 55P03)'
+\set ON_ERROR_STOP 0
+\i supabase/sql/zzz399_agencias_rpcs.sql
+\set ON_ERROR_STOP 1
+select set_config('teste399.erro', :'LAST_ERROR_MESSAGE', false) is null;
+drop event trigger zz_rpc_evt;
+drop function public.zz_rpc_evt();
+do $$
+begin
+  assert current_setting('teste399.erro') = 'zzz399: zz_rpc_transitoria() falhou ao ser reexecutada (SQLSTATE 55P03)',
+    'erro passageiro sobe com nome(args) + SQLSTATE: ' || current_setting('teste399.erro');
+  assert not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'zz\_rpc\_%'
+                       and position('/* agencias */' in pg_get_functiondef(p.oid)) > 0), 'a migração voltou: nenhuma guarda';
+end $$;
+drop function public.zz_rpc_transitoria();
+
 -- 2) aplica a zzz399 sobre as amostras (e mais uma vez: idempotente)
 \i supabase/sql/zzz399_agencias_rpcs.sql
 \i supabase/sql/zzz399_agencias_rpcs.sql
