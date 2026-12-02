@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Testa as migrações de agências parceiras (zzz396 a zzz401) num Postgres 16 local (e o ensaio de produção).
+# Testa as migrações de agências parceiras (zzz396 a zzz401) num Postgres 16 local (e o ensaio de produção
+# e o destrava de emergência).
 # Esboço do banco real + definições reais dos ajudantes de papel, cada zzz aplicada 2× (idempotência),
 # depois cada testes/sql/agencias-*.test.sql. Tarefas novas só acrescentam arquivos.
 set -euo pipefail
@@ -36,6 +37,13 @@ for f in supabase/sql/zzz39[6-9]_*.sql supabase/sql/zzz40[01]_*.sql; do
 done
 for t in testes/sql/agencias-*.test.sql; do
   [ -f "$t" ] || continue
+  [ "$t" = testes/sql/agencias-emergencia.test.sql ] && continue   # roda abaixo, num banco novo
   P -f "$t"; echo "passou: $t"
 done
+# destrava de emergência (supabase/sql/agencias-emergencia.sql): num banco NOVO só com o esboço (precisa do "antes")
+P -c 'create database emergencia' >/dev/null
+E() { PGOPTIONS=--client-min-messages=warning psql -h "$DIR" -p $PORTA -U postgres -d emergencia -v ON_ERROR_STOP=1 -q "$@"; }
+E -f testes/sql/esbocos-agencias.sql >/dev/null
+E -f testes/sql/esbocos-agencias-reais.sql >/dev/null
+E -f testes/sql/agencias-emergencia.test.sql; echo "passou: testes/sql/agencias-emergencia.test.sql"
 echo "OK: agências"
