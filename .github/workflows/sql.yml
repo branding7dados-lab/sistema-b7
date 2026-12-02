@@ -1,7 +1,7 @@
 # Aplica migrações (supabase/sql/zzzNNN_*.sql) no banco do Sistema B7, pela API de gestão do Supabase.
 #  • 23/11/2026: SOZINHO a cada merge na main que traga arquivo zzz novo — só os novos, em ordem, uma vez cada
 #    (registro em public.b7_migracoes). O site e as funções esperam este workflow (esperar-banco.sh) e não
-#    publicam se ele falhar.
+#    publicam se ele falhar — inclusive se a verificação de isolamento das agências (último passo) falhar.
 #  • À mão (Actions → sql → Run workflow): aplica o arquivo pedido, se ainda não estiver registrado.
 # Usa o segredo SUPABASE_ACCESS_TOKEN das funções; nada de chave no código.
 name: sql
@@ -41,3 +41,7 @@ jobs:
             mapfile -t novas < <(git diff --diff-filter=A --name-only "$ANTES" "$GITHUB_SHA" -- 'supabase/sql/zzz*.sql')
             bash .github/publicar/aplicar-sql.sh "${novas[@]}"
           fi
+      # 02/12/2026: agências parceiras — depois de aplicar, confere que nada vaza entre agências (zzz401).
+      # Se falhar, o job falha e o site/funções não publicam (esperar-banco.sh).
+      - name: Verificar isolamento das agências
+        run: bash .github/publicar/aplicar-sql.sh --verificar

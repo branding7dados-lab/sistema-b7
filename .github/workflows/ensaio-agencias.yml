@@ -1,6 +1,7 @@
 # ENSAIO (só leitura na prática) das migrações de agências parceiras no banco real, ANTES do merge.
 # À mão (Actions → ensaio-agencias → Run workflow): manda UMA consulta montada por .github/publicar/ensaio-agencias.sh —
-# zzz396..zzz399 numa transação que termina em raise exception 'ENSAIO: <json>'; tudo aborta e nada persiste.
+# zzz396..zzz401 numa transação que termina em raise exception 'ENSAIO: <json>'; tudo aborta e nada persiste.
+# O json inclui "verificacao" (public.agencias_verificar() com tudo aplicado); se ela trouxer "erro", o ensaio falha.
 # Segura locks por alguns segundos (lock_timeout 5s). O log mostra só o json do ENSAIO (contagens e nome(args));
 # a resposta crua da API nunca é impressa (nada de corpos de função).
 name: ensaio-agencias
@@ -17,7 +18,7 @@ jobs:
       PROJETO: rartcafydsaocdzshqcx
     steps:
       - uses: actions/checkout@v4
-      - name: Ensaiar zzz396..zzz399 (aborta no fim)
+      - name: Ensaiar zzz396..zzz401 (aborta no fim)
         run: |
           if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then echo "::error::SUPABASE_ACCESS_TOKEN não configurado"; exit 1; fi
           sqlf=$(mktemp); corpo=$(mktemp); resp=$(mktemp)
@@ -45,4 +46,15 @@ jobs:
               print(f'--- {k}:')
               for n in r.get(k) or []:
                   print('  ', n)
+          v = r.get('verificacao') or {}
+          print('--- verificacao:', 'ok' if v.get('ok') else 'ERRO')
+          for k in ('tabelas', 'views_de_dono', 'funcoes_alvo', 'relacoes_contadas', 'paridade_conferidas', 'quebradas'):
+              print(f'  {k}: {v.get(k)}')
+          for k in ('nomes_quebradas', 'sem_guarda_automatica'):
+              for n in v.get(k) or []:
+                  print(f'  {k}:', n)
+          for n in v.get('erro') or []:
+              print('::error::verificação:', n)
+          if not v.get('ok') or 'erro' in v:
+              sys.exit(1)
           PY

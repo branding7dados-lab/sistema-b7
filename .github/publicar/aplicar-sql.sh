@@ -4,6 +4,8 @@
 #   • aplica pela API de gestão do Supabase (SUPABASE_ACCESS_TOKEN + PROJETO);
 #   • registra; no primeiro erro, para e falha (as seguintes não rodam).
 # Uso: aplicar-sql.sh arquivo1.sql arquivo2.sql …   (o sql.yml passa os arquivos NOVOS do merge)
+#      aplicar-sql.sh --verificar   roda public.agencias_verificar() (zzz401) e falha se a resposta tiver "erro"
+#                                   ou não tiver "ok" (a resposta só traz nomes de objetos e contagens)
 # Teste local: B7_SQL_LOCAL="<conexão psql>" (testes/sql/aplicar.sh)
 set -euo pipefail
 VERSAO="${GITHUB_SHA:-local}"
@@ -22,6 +24,17 @@ consulta() {   # $1 = arquivo com o SQL; imprime a resposta
   case "$codigo" in 2*) ;; *) echo; echo "HTTP $codigo" >&2; return 1;; esac
 }
 sql() { local f; f=$(mktemp); printf '%s' "$1" > "$f"; consulta "$f"; }
+
+if [ "${1:-}" = "--verificar" ]; then
+  if ! r=$(sql "select public.agencias_verificar() as verificacao;"); then
+    echo "::error::não consegui rodar a verificação de isolamento das agências"; exit 1
+  fi
+  echo "$r"
+  if printf '%s' "$r" | grep -q '"erro"' || ! printf '%s' "$r" | grep -q '"ok"'; then
+    echo "::error::verificação de isolamento das agências falhou — veja a lista acima"; exit 1
+  fi
+  echo "✓ isolamento das agências conferido"; exit 0
+fi
 
 # só nomes no padrão (o nome entra numa consulta), em ordem de número
 lista=()

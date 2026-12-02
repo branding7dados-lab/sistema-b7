@@ -30,4 +30,10 @@ if (cd "$T" && bash "$A" supabase/sql/zzz903_teste_quebrado.sql supabase/sql/zzz
 [ "$(P "select count(*) from b7_migracoes where arquivo = 'zzz903_teste_quebrado.sql'")" = "0" ] || falha "a quebrada não fica registrada"
 if (cd "$T" && bash "$A" "supabase/sql/zzz9_x';drop table t1;--.sql") >/dev/null 2>&1; then falha "nome fora do padrão é recusado"; fi
 [ "$(P 'select count(*) from t1')" = "2" ] || falha "nome estranho não roda nada"
-echo "✓ aplicar-sql: ordem, registro, sem repetir, para no erro, nome inválido recusado"
+# --verificar: passa com "ok", falha com "erro" e quando a função não existe
+if (cd "$T" && bash "$A" --verificar) >/dev/null 2>&1; then falha "verificar sem a função falha"; fi
+P "create function public.agencias_verificar() returns jsonb language sql as \$\$ select '{\"ok\": true, \"tabelas\": 1}'::jsonb \$\$"
+(cd "$T" && bash "$A" --verificar) >/dev/null || falha "verificar com ok passa"
+P "create or replace function public.agencias_verificar() returns jsonb language sql as \$\$ select '{\"erro\": [\"vazou\"], \"tabelas\": 1}'::jsonb \$\$"
+if (cd "$T" && bash "$A" --verificar) >/dev/null 2>&1; then falha "verificar com erro falha"; fi
+echo "✓ aplicar-sql: ordem, registro, sem repetir, para no erro, nome inválido recusado, verificação"

@@ -17,11 +17,13 @@ P -f testes/sql/esbocos-agencias-reais.sql >/dev/null
 P -c 'create function public.zz_ensaio() returns int language plpgsql security definer as $$begin return 1; end$$'
 saida=$(P -c "$(bash .github/publicar/ensaio-agencias.sh)" 2>&1 || true)
 if ! printf '%s' "$saida" | grep -q 'ENSAIO: {"protegidas" : 1, ' \
-   || ! printf '%s' "$saida" | grep -q '"nomes_protegidas" : \["zz_ensaio()"\]'; then
+   || ! printf '%s' "$saida" | grep -q '"nomes_protegidas" : \["zz_ensaio()"\]' \
+   || ! printf '%s' "$saida" | grep -q '"verificacao" : {"ok": true, '; then
   printf '%s\n' "$saida" | head -5; echo "FALHOU: ensaio sem o resumo esperado"; exit 1
 fi
 [ "$(P -tAc "select to_regclass('public.agencias') is null
               and to_regprocedure('public.exige_nao_parceira()') is null
+              and to_regprocedure('public.agencias_verificar()') is null
               and position('agencias' in pg_get_functiondef('public.zz_ensaio()'::regprocedure)) = 0")" = t ] \
   || { echo "FALHOU: o ensaio deixou mudanças"; exit 1; }
 P -c 'drop function public.zz_ensaio()'
