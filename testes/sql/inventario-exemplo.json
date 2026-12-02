@@ -1,0 +1,211 @@
+[
+  {
+    "inventario": {
+      "tabelas": [
+        {
+          "nome": "contratos",
+          "rls": true,
+          "colunas": [
+            {
+              "nome": "assinado_em",
+              "tipo": "timestamp(3) with time zone",
+              "nulo": true,
+              "padrao": null
+            },
+            {
+              "nome": "client_id",
+              "tipo": "uuid",
+              "nulo": false,
+              "padrao": null
+            },
+            {
+              "nome": "criado_em",
+              "tipo": "timestamp with time zone",
+              "nulo": false,
+              "padrao": "now()"
+            },
+            {
+              "nome": "id",
+              "tipo": "uuid",
+              "nulo": false,
+              "padrao": "gen_random_uuid()"
+            },
+            {
+              "nome": "valor",
+              "tipo": "numeric(12,2)",
+              "nulo": true,
+              "padrao": null
+            }
+          ],
+          "tem_client_id": true
+        },
+        {
+          "nome": "parceiros",
+          "rls": false,
+          "colunas": [
+            {
+              "nome": "ativo",
+              "tipo": "boolean",
+              "nulo": false,
+              "padrao": "true"
+            },
+            {
+              "nome": "id",
+              "tipo": "uuid",
+              "nulo": false,
+              "padrao": "gen_random_uuid()"
+            },
+            {
+              "nome": "nome",
+              "tipo": "text",
+              "nulo": true,
+              "padrao": null
+            }
+          ],
+          "tem_client_id": false
+        },
+        {
+          "nome": "perfis",
+          "rls": true,
+          "colunas": [
+            {
+              "nome": "id",
+              "tipo": "uuid",
+              "nulo": false,
+              "padrao": null
+            },
+            {
+              "nome": "papel",
+              "tipo": "papel",
+              "nulo": true,
+              "padrao": "'cliente'::papel"
+            }
+          ],
+          "tem_client_id": false
+        }
+      ],
+      "politicas": [
+        {
+          "tabela": "contratos",
+          "nome": "contratos_anon_bloqueado",
+          "permissiva": false,
+          "comando": "ALL",
+          "papeis": [
+            "anon"
+          ],
+          "usa_funcoes": []
+        },
+        {
+          "tabela": "contratos",
+          "nome": "contratos_leitura",
+          "permissiva": true,
+          "comando": "SELECT",
+          "papeis": [
+            "authenticated"
+          ],
+          "usa_funcoes": [
+            "sou_admin"
+          ]
+        },
+        {
+          "tabela": "contratos",
+          "nome": "contratos_escrita",
+          "permissiva": true,
+          "comando": "ALL",
+          "papeis": [
+            "authenticated"
+          ],
+          "usa_funcoes": [
+            "sou_admin"
+          ]
+        },
+        {
+          "tabela": "perfis",
+          "nome": "perfis_proprio",
+          "permissiva": true,
+          "comando": "UPDATE",
+          "papeis": [
+            "authenticated"
+          ],
+          "usa_funcoes": []
+        },
+        {
+          "tabela": "perfis",
+          "nome": "perfis_insere",
+          "permissiva": true,
+          "comando": "INSERT",
+          "papeis": [
+            "public"
+          ],
+          "usa_funcoes": []
+        },
+        {
+          "tabela": "perfis",
+          "nome": "perfis_leitura",
+          "permissiva": true,
+          "comando": "SELECT",
+          "papeis": [
+            "authenticated"
+          ],
+          "usa_funcoes": [
+            "tem_papel"
+          ]
+        }
+      ],
+      "views": [
+        {
+          "nome": "v_contratos_resumo",
+          "invoker": true,
+          "colunas": [
+            "client_id",
+            "id",
+            "valor"
+          ],
+          "definicao": " SELECT contratos.client_id,\n    contratos.id,\n    contratos.valor\n   FROM contratos;"
+        }
+      ],
+      "funcoes": [
+        {
+          "nome": "sou_admin",
+          "args": "",
+          "retorno": "boolean",
+          "linguagem": "sql",
+          "definer": true,
+          "volatilidade": "stable",
+          "exec_authenticated": true,
+          "exec_anon": false,
+          "em_politica": true
+        },
+        {
+          "nome": "tem_papel",
+          "args": "p_papel public.papel",
+          "retorno": "boolean",
+          "linguagem": "sql",
+          "definer": true,
+          "volatilidade": "stable",
+          "exec_authenticated": true,
+          "exec_anon": false,
+          "em_politica": true
+        },
+        {
+          "nome": "total_contratos",
+          "args": "p_client uuid",
+          "retorno": "bigint",
+          "linguagem": "plpgsql",
+          "definer": true,
+          "volatilidade": "volatile",
+          "exec_authenticated": true,
+          "exec_anon": false,
+          "em_politica": false
+        }
+      ],
+      "storage_politicas": [
+        {
+          "nome": "arquivos_leitura",
+          "comando": "SELECT",
+          "bucket_hint": "arquivos"
+        }
+      ]
+    }
+  }
+]
