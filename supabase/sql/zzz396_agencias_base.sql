@@ -4,7 +4,8 @@
 -- a leitura da própria agência e o fechamento de sou_admin_pleno() para quem é de parceira.
 -- Quem já existe fica na B7, então nada muda para a B7 nem para o portal. Pode rodar mais de uma vez.
 
-set lock_timeout = '5s';
+begin;
+set local lock_timeout = '5s';
 
 create table if not exists public.agencias (
   id uuid primary key,
@@ -100,3 +101,5 @@ begin
    where s.nspname = 'public' and p.proname = 'sou_admin_pleno' and pg_get_function_identity_arguments(p.oid) = '';
   if position('sou_parceira' in d) = 0 then raise exception 'zzz396: sou_admin_pleno não recebeu sou_parceira.'; end if;
 end $$;
+
+commit;

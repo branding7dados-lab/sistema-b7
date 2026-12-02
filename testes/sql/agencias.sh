@@ -18,7 +18,8 @@ P -c 'create function public.zz_ensaio() returns int language plpgsql security d
 saida=$(P -c "$(bash .github/publicar/ensaio-agencias.sh)" 2>&1 || true)
 if ! printf '%s' "$saida" | grep -q 'ENSAIO: {"protegidas" : 1, ' \
    || ! printf '%s' "$saida" | grep -q '"nomes_protegidas" : \["zz_ensaio()"\]' \
-   || ! printf '%s' "$saida" | grep -q '"verificacao" : {"ok": true, '; then
+   || ! printf '%s' "$saida" | grep -q '"verificacao" : {"ok": true, ' \
+   || ! printf '%s' "$saida" | grep -Eq '"tempos" : \{"zzz396": [0-9]+, "zzz397": [0-9]+, "zzz398": [0-9]+, "zzz399": [0-9]+, "zzz400": [0-9]+, "zzz401": [0-9]+, "verificar": [0-9]+\}\}'; then
   printf '%s\n' "$saida" | head -5; echo "FALHOU: ensaio sem o resumo esperado"; exit 1
 fi
 [ "$(P -tAc "select to_regclass('public.agencias') is null

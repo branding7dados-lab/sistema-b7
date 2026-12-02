@@ -2,13 +2,18 @@
 # À mão (Actions → ensaio-agencias → Run workflow): manda UMA consulta montada por .github/publicar/ensaio-agencias.sh —
 # zzz396..zzz401 numa transação que termina em raise exception 'ENSAIO: <json>'; tudo aborta e nada persiste.
 # O json inclui "verificacao" (public.agencias_verificar() com tudo aplicado); se ela trouxer "erro", o ensaio falha.
-# Segura locks por alguns segundos (lock_timeout 5s). O log mostra só o json do ENSAIO (contagens e nome(args));
+# Segura locks por alguns segundos (lock_timeout 5s; statement_timeout 90s; curl --max-time 150). Usa o mesmo grupo de
+# concorrência do sql.yml ("sql"): nunca roda junto com uma aplicação de verdade. O json traz "tempos" (ms por arquivo).
+# O log mostra só o json do ENSAIO (contagens e nome(args));
 # a resposta crua da API nunca é impressa (nada de corpos de função).
 name: ensaio-agencias
 on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: sql
+  cancel-in-progress: false
 jobs:
   ensaio:
     runs-on: ubuntu-latest
@@ -24,7 +29,7 @@ jobs:
           sqlf=$(mktemp); corpo=$(mktemp); resp=$(mktemp)
           bash .github/publicar/ensaio-agencias.sh > "$sqlf"
           python3 -c "import json,sys; print(json.dumps({'query': open(sys.argv[1]).read()}))" "$sqlf" > "$corpo"
-          codigo=$(curl -sS -o "$resp" -w '%{http_code}' -X POST "https://api.supabase.com/v1/projects/$PROJETO/database/query" \
+          codigo=$(curl -sS --max-time 150 -o "$resp" -w '%{http_code}' -X POST "https://api.supabase.com/v1/projects/$PROJETO/database/query" \
             -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data @"$corpo")
           echo "HTTP $codigo"
           python3 - "$resp" <<'PY'
@@ -48,11 +53,11 @@ jobs:
                   print('  ', n)
           v = r.get('verificacao') or {}
           print('--- verificacao:', 'ok' if v.get('ok') else 'ERRO')
-          for k in ('tabelas', 'views_de_dono', 'funcoes_alvo', 'relacoes_contadas', 'paridade_conferidas', 'quebradas'):
+          for k in ('tabelas', 'views_de_dono', 'funcoes_alvo', 'relacoes_contadas', 'paridade_conferidas'):
               print(f'  {k}: {v.get(k)}')
-          for k in ('nomes_quebradas', 'sem_guarda_automatica'):
-              for n in v.get(k) or []:
-                  print(f'  {k}:', n)
+          for n in v.get('sem_guarda_aceitas') or []:   # informativo: listadas em agencias_funcoes_sem_guarda
+              print('  sem_guarda_aceitas:', n)
+          print('--- tempos (ms):', ', '.join(f'{k}={t}' for k, t in (r.get('tempos') or {}).items()))
           for d in v.get('paridade_b7') or []:   # informativo: permissivas podem esconder linhas de um admin
               print(f"  paridade_b7: {d.get('tabela')} admin vê {d.get('ab')} de {d.get('esperado')}")
           for n in v.get('erro') or []:
