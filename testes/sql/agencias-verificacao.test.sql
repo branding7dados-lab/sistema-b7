@@ -126,6 +126,28 @@ begin;
 create function public.zz_sem_guarda_c(int) returns int language internal security definer as 'int4inc';
 select pg_temp.espera_erro('outra linguagem sem guarda', 'zz_sem_guarda_c(integer) (sem guarda; linguagem internal)');
 rollback;
+--    escritas à mão como em supabase/sql/AGENCIAS.md (Regra 2): as três formas passam na verificação
+begin;
+create function public.zz_doc_pl(p uuid) returns int
+language plpgsql security definer set search_path = public as $$
+declare
+  n int;
+declare _guarda_parceira boolean := public.exige_nao_parceira() is null; /* agencias */
+begin
+  return 1;
+end $$;
+create function public.zz_doc_sql(p uuid) returns int
+language sql security definer as $$select public.exige_nao_parceira(); /* agencias */
+select 1
+$$;
+create function public.zz_doc_atom(p int) returns int
+language sql security definer
+begin atomic
+  select public.exige_nao_parceira() as "/* agencias */";
+  select p + 1;
+end;
+select pg_temp.espera_ok('formas do AGENCIAS.md');
+rollback;
 
 
 -- 5) view de dono (embrulhada pela zzz398) sem o marcador: erro citando o nome
