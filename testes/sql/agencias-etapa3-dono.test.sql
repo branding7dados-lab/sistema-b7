@@ -50,7 +50,8 @@ select '00000000-0000-0000-0000-0000000404aa', 'P dono', a.modulos from agencias
 insert into perfis (id, nome, username, papel, eh_admin, funcao, agencia_id) values
   ('00000000-0000-0000-0000-0000000404a1', 'Admin B7 dono', 'e3_ab', 'admin', true, null, '00000000-0000-0000-0000-0000000000b7'),
   ('00000000-0000-0000-0000-0000000404b1', 'Admin P dono', 'e3_pa', 'admin', true, null, '00000000-0000-0000-0000-0000000404aa'),
-  ('00000000-0000-0000-0000-0000000404c1', 'Portal B7 dono', 'e3_po', 'cliente', false, null, '00000000-0000-0000-0000-0000000000b7');
+  ('00000000-0000-0000-0000-0000000404c1', 'Portal B7 dono', 'e3_po', 'cliente', false, null, '00000000-0000-0000-0000-0000000000b7'),
+  ('00000000-0000-0000-0000-0000000404b2', 'Portal P dono', 'e3_pp', 'cliente', false, null, '00000000-0000-0000-0000-0000000404aa');
 insert into clientes (id, nome, agencia_id) values
   ('00000000-0000-0000-0000-0000000404c9', 'zzmarca-cp-404', '00000000-0000-0000-0000-0000000404aa'),
   ('00000000-0000-0000-0000-0000000404cb', 'Cliente B7 dono 404', '00000000-0000-0000-0000-0000000000b7');
@@ -58,6 +59,8 @@ insert into produtos (client_id, nome) values
   ('00000000-0000-0000-0000-0000000404c9', 'produto cp'),
   ('00000000-0000-0000-0000-0000000404cb', 'produto cb'),
   ('00000000-0000-0000-0000-0000000404cb', 'produto cb 2');
+insert into conteudos (client_id, titulo, visivel_cliente) values
+  ('00000000-0000-0000-0000-0000000404c9', 'conteúdo cp', true), ('00000000-0000-0000-0000-0000000404cb', 'conteúdo cb', true);
 insert into site_itens (tipo, cliente_nome, avatar_url) values
   ('video', 'zzmarca-cp-404', 'antigo-cp'), ('video', 'Cliente B7 dono 404', 'antigo-cb');
 
@@ -68,6 +71,22 @@ grant execute on function public.zz_lista_clientes() to authenticated, anon;
 create function public.zz_cron_conta() returns bigint language sql stable security definer set search_path = public
 as $$ select count(*) from public.produtos $$;
 revoke all on function public.zz_cron_conta() from public, anon, authenticated;   -- só a rotina agendada (postgres)
+-- lê a view de dono conteudos_portal (embrulhada pela zzz398) — no banco real, o que um cron "da B7" faria
+create function public.zz_conteudos_portal() returns text language sql stable security definer set search_path = public
+as $$ select coalesce(string_agg(client_id::text, ',' order by client_id), '') from public.conteudos_portal $$;
+revoke all on function public.zz_conteudos_portal() from public, anon, authenticated;
+-- relação FORA de public com RLS (como cron.job, storage.buckets): quem a cita (direto ou por uma função chamada,
+-- mesmo invoker) fica do postgres — dentro do agencias_dono ela perderia linhas em silêncio
+create schema zz_fora;
+create table zz_fora.registros (n int);
+alter table zz_fora.registros enable row level security;
+create function public.zz_le_fora() returns bigint language sql stable security definer set search_path = public
+as $$ select count(*) from zz_fora.registros $$;
+create function public.zz_ajuda_fora() returns bigint language sql stable set search_path = public
+as $$ select count(*) from "zz_fora"."registros" $$;
+create function public.zz_chama_ajuda() returns bigint language sql stable security definer set search_path = public
+as $$ select public.zz_ajuda_fora() $$;
+revoke all on function public.zz_le_fora(), public.zz_chama_ajuda() from public, anon, authenticated;
 -- quem é current_user dentro de uma security definer (é o que a agencia_camada enxerga)
 create function public.zz_quem() returns text language sql stable security definer set search_path = public
 as $$ select current_user::text $$;
@@ -161,14 +180,38 @@ begin
   assert r = '{zzmarca-cp-404}', 'b) admin P vê só cp: ' || r;
 end $$;
 
--- portal e anon: o portal fica como era (a camada não filtra o portal: a função dele já filtra pelo cliente dele);
+-- portal: dentro do agencias_dono, só os clientes da agência dele (fora dele, lendo a tabela direto, como hoje: livre);
 -- anon (site), sem sessão, passa a ver só a B7
 do $$
 declare po text := pg_temp.chamar('00000000-0000-0000-0000-0000000404c1', 'select public.zz_lista_clientes()::text');
+        pp text := pg_temp.chamar('00000000-0000-0000-0000-0000000404b2', 'select public.zz_lista_clientes()::text');
         an text := pg_temp.chamar(null, 'select public.zz_lista_clientes()::text');
 begin
-  assert po = (select a.po from antes a), 'portal igual a antes: ' || po;
+  assert (select a.po from antes a) like '%zzmarca-cp-404%', 'antes: o portal da B7 via a parceira pela função do postgres';
+  assert po like '%Cliente B7 dono 404%' and po not like '%zzmarca-cp-404%', 'portal da B7 não vê cliente da parceira: ' || po;
+  assert pp = '{zzmarca-cp-404}', 'portal da parceira vê só a agência dela: ' || pp;
+  assert pg_temp.chamar('00000000-0000-0000-0000-0000000404c1',
+           $q$select count(*)::text from public.clientes where id = '00000000-0000-0000-0000-0000000404c9'$q$) = '1',
+    'portal fora do agencias_dono: como hoje (livre)';
   assert an not like '%zzmarca-cp-404%' and an like '%Cliente B7 dono 404%', 'anon (site) só vê a B7: ' || an;
+end $$;
+
+-- views de dono (zzz398) lidas de dentro do agencias_dono: sem sessão e portal = a própria agência
+do $$
+declare d text := pg_get_viewdef('public.conteudos_portal'::regclass); r text;
+begin
+  assert position('/* agencias dono */' in d) > 0 and position('/* agencias */' in d) > 0, 'conteudos_portal com as duas camadas';
+  r := pg_temp.sem_sessao('select public.zz_conteudos_portal()');
+  assert position('404cb' in r) > 0 and position('404c9' in r) = 0, 'view de dono, sem sessão, dentro do agencias_dono: só a B7: ' || r;
+  perform pg_temp.sou('00000000-0000-0000-0000-0000000404c1');
+  r := public.zz_conteudos_portal();
+  assert position('404cb' in r) > 0 and position('404c9' in r) = 0, 'view de dono, portal da B7: só a B7: ' || r;
+  perform pg_temp.sou('00000000-0000-0000-0000-0000000404b2');
+  assert public.zz_conteudos_portal() = '00000000-0000-0000-0000-0000000404c9', 'view de dono, portal da parceira: só ela';
+  perform pg_temp.sou(null);
+  -- fora do agencias_dono, a view é como era (sem sessão: livre)
+  assert (select count(*) from conteudos_portal where client_id in ('00000000-0000-0000-0000-0000000404c9', '00000000-0000-0000-0000-0000000404cb')) = 2,
+    'view fora do agencias_dono: como antes';
 end $$;
 
 -- ===== c) rotina agendada sem sessão: conta só as linhas da B7 (o current_user da política é o dono da função) =====
@@ -210,6 +253,14 @@ begin
     'd) motivo de quem enxerga as agências';
   assert (select format_type(atttypid, null) from pg_attribute
            where attrelid = 'public.agencias_funcoes_dono_postgres'::regclass and attname = 'funcao') = 'regprocedure', 'd) exceção por regprocedure';
+  -- relação fora de public com RLS: direto e pelo fecho de chamadas (via invoker)
+  assert pg_temp.dono('public.zz_le_fora()') = 'postgres' and pg_temp.dono('public.zz_chama_ajuda()') = 'postgres',
+    'd) quem cita relação com RLS fora de public fica do postgres';
+  assert (select motivo from agencias_funcoes_dono_postgres where funcao = 'public.zz_le_fora()'::regprocedure)
+           = 'cita relação fora de public com RLS ativo'
+     and (select motivo from agencias_funcoes_dono_postgres where funcao = 'public.zz_chama_ajuda()'::regprocedure)
+           = 'cita relação fora de public com RLS ativo', 'd) motivo da relação fora de public';
+  assert pg_temp.dono('public.zz_ajuda_fora()') = 'postgres', 'd) a invoker não muda de dono';
   -- nenhuma security definer de public do postgres fora das exceções (e das liberadas sem guarda)
   assert not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosecdef
                         and p.proowner = 'postgres'::regrole
@@ -296,6 +347,15 @@ begin
     $q$insert into public.clientes (id, nome, observacoes) values ('00000000-0000-0000-0000-0000000404d1', 'B7 nova', 'nota b7') returning 'ok'$q$);
   assert r = 'ok', 'B7 cria cliente com o gatilho de clientes_interno: ' || r;
   assert (select observacoes from clientes_interno where client_id = '00000000-0000-0000-0000-0000000404d1') = 'nota b7', 'B7: clientes_interno gravado';
+  assert (select agencia_id from clientes where id = '00000000-0000-0000-0000-0000000404d1') = '00000000-0000-0000-0000-0000000000b7',
+    'B7: cliente novo (com sessão) na B7';
+  -- sem sessão (postgres, como uma rotina ou o SQL Editor): também funciona e cai na B7, com o gatilho do agencias_dono
+  r := pg_temp.sem_sessao($q$insert into public.clientes (id, nome, observacoes) values ('00000000-0000-0000-0000-0000000404d3', 'B7 sem sessão', 'nota s') returning 'ok'$q$);
+  assert r = 'ok', 'sem sessão: cria cliente com o gatilho de clientes_interno: ' || r;
+  assert (select agencia_id from clientes where id = '00000000-0000-0000-0000-0000000404d3') = '00000000-0000-0000-0000-0000000000b7'
+     and (select observacoes from clientes_interno where client_id = '00000000-0000-0000-0000-0000000404d3') = 'nota s',
+    'sem sessão: cliente na B7 e clientes_interno gravado';
+  assert pg_temp.dono('public._clientes_separar_interno()') = 'agencias_dono', 'com o gatilho do agencias_dono';
   r := pg_temp.chamar('00000000-0000-0000-0000-0000000404a1',
     $q$insert into public.produtos (client_id, nome) values ('00000000-0000-0000-0000-0000000404cb', 'b7 audita') returning 'ok'$q$);
   assert r = 'ok' and exists (select 1 from zz_auditoria), 'B7: gatilho de auditoria grava: ' || r;
@@ -340,6 +400,7 @@ begin
   assert (v -> 'dono' ->> 'trocadas')::int >= 6 and (v -> 'dono' ->> 'excecoes')::int > 0 and (v -> 'dono' ->> 'negados')::int = 0,
     'e) contagens: ' || (v -> 'dono')::text;
   assert (v -> 'dono' ->> 'marcador_chamadas')::int >= 1, 'e) chamou as funções do marcador: ' || (v -> 'dono')::text;
+  assert v -> 'dono' -> 'marcador_puladas_nomes' ? 'zz_lista_clientes()', 'e) puladas com o nome: ' || (v -> 'dono')::text;
   perform public.agencias_exigir_isolamento();
 end $$;
 
@@ -413,6 +474,54 @@ do $$
 declare v jsonb := public.agencias_verificar();
 begin
   assert v ? 'erro' and (v -> 'erro')::text like '%zz_vaza_por_baixo()%', 'g) clientes_b7 invertido: o uuid de cli_p aparece: ' || v::text;
+end $$;
+
+-- agregado que vaza: do postgres (exceção), não devolve o marcador, mas a contagem muda com as linhas da parceira
+delete from agencias_funcoes_dono_postgres where funcao = 'public.zz_vaza_por_baixo()'::regprocedure;
+alter function public.zz_vaza_por_baixo() owner to agencias_dono;
+create function public.zz_conta_tudo() returns bigint language sql stable security definer set search_path = public
+as $$select public.exige_nao_parceira(); /* agencias */
+select count(*) from public.produtos$$;
+grant execute on function public.zz_conta_tudo() to authenticated;
+insert into agencias_funcoes_dono_postgres (funcao, motivo) values ('public.zz_conta_tudo()', 'teste');
+insert into agencias_funcoes_marcador (funcao, chamada) values ('public.zz_conta_tudo()', 'public.zz_conta_tudo()');
+do $$
+declare v jsonb := public.agencias_verificar();
+begin
+  assert v ? 'erro' and (v -> 'erro')::text like '%zz_conta_tudo() (resultado do admin B7 muda com linhas da parceira)%',
+    'g) agregado que muda com a parceira: ' || v::text;
+end $$;
+-- a mesma contagem do agencias_dono: estável
+alter function public.zz_conta_tudo() owner to agencias_dono;
+delete from agencias_funcoes_dono_postgres where funcao = 'public.zz_conta_tudo()'::regprocedure;
+do $$
+declare v jsonb := public.agencias_verificar();
+begin
+  assert (v ->> 'ok')::boolean, 'g) contagem do agencias_dono não muda: ' || v::text;
+end $$;
+-- view de dono que deixa passar o nome-marcador para o agencias_dono sem sessão: a passada sem sessão acusa
+create view public.zz_v_nomes as select nome from public.clientes where '/* agencias */'::text is not null;
+do $$
+declare v jsonb := public.agencias_verificar();
+begin
+  assert v ? 'erro' and (v -> 'erro')::text like '%public.zz_v_nomes (agencias_dono sem sessão vê%', 'g) view que vaza o marcador: ' || v::text;
+end $$;
+drop view public.zz_v_nomes;
+-- view de dono com cliente sem a camada do agencias_dono: erro de estrutura
+create view public.zz_v_cli as select client_id from public.produtos where '/* agencias */'::text is not null;
+do $$
+declare v jsonb := public.agencias_verificar();
+begin
+  assert v ? 'erro' and (v -> 'erro')::text like '%zz_v_cli (view de dono com cliente sem a camada do agencias_dono)%',
+    'g) view de dono sem a camada do dono: ' || v::text;
+end $$;
+drop view public.zz_v_cli;
+-- nenhuma função chamada no marcador: erro
+delete from agencias_funcoes_marcador;
+do $$
+declare v jsonb := public.agencias_verificar();
+begin
+  assert v ? 'erro' and (v -> 'erro')::text like '%marcador: nenhuma função chamada%', 'g) marcador vazio: ' || v::text;
 end $$;
 
 rollback;

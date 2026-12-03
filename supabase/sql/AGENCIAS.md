@@ -32,13 +32,17 @@ Tabela com coluna de cliente (`client_id` uuid — ou `cliente_id`, troque o nom
 alter table public.minha_tabela enable row level security;
 drop policy if exists agencia_camada on public.minha_tabela;
 create policy agencia_camada on public.minha_tabela as restrictive for all to public
-  using (((select public.agencia_livre()) and (current_user <> 'agencias_dono' or (select auth.uid()) is not null))
+  using (((select public.agencia_livre()) and current_user <> 'agencias_dono')
          or client_id in (select public.clientes_da_minha_agencia())
          or (current_user = 'agencias_dono' and (select auth.uid()) is null and client_id in (select public.clientes_b7()))
+         or (current_user = 'agencias_dono' and (select auth.uid()) is not null and (select public.agencia_livre())
+             and client_id in (select public.clientes_da_agencia_da_sessao()))
          or ((select not public.sou_parceira()) and (client_id is null or public.cliente_orfao(client_id))))
-  with check (((select public.agencia_livre()) and (current_user <> 'agencias_dono' or (select auth.uid()) is not null))
+  with check (((select public.agencia_livre()) and current_user <> 'agencias_dono')
          or client_id in (select public.clientes_da_minha_agencia())
          or (current_user = 'agencias_dono' and (select auth.uid()) is null and client_id in (select public.clientes_b7()))
+         or (current_user = 'agencias_dono' and (select auth.uid()) is not null and (select public.agencia_livre())
+             and client_id in (select public.clientes_da_agencia_da_sessao()))
          or ((select not public.sou_parceira()) and (client_id is null or public.cliente_orfao(client_id))));
 drop policy if exists agencias_dono_tudo on public.minha_tabela;
 create policy agencias_dono_tudo on public.minha_tabela as permissive for all to agencias_dono using (true) with check (true);
@@ -166,9 +170,17 @@ Função `security definer` do postgres fora dessa lista (e fora de `agencias_fu
 verificação, e a migração volta. Função do fecho das políticas que for do `agencias_dono` também é erro.
 
 Como fica dentro de uma função do `agencias_dono` (o `current_user` que a política enxerga é o dono da função):
-admin/equipe da B7 = só a B7; parceira = só a agência dela; portal = como antes (a função do portal já filtra pelo
-cliente); **sem sessão** (rotina agendada, `anon`, `service_role` sem usuário) = só clientes da B7 (e linhas sem
-cliente). `perfis` sem sessão continua vendo todos os perfis. Views de dono (zzz398) não mudam.
+admin/equipe da B7 = só a B7; parceira = só a agência dela; portal = só os clientes da agência do perfil dele;
+**sem sessão** (rotina agendada, `anon`, `service_role` sem usuário) = só clientes da B7 (e linhas sem cliente).
+`perfis` sem sessão continua vendo todos os perfis. Fora das funções do `agencias_dono` (portal/anon lendo a tabela
+direto) nada muda. As views de dono (zzz398) com cliente ganham por fora uma segunda camada (marcador
+`'/* agencias dono */'`) que aplica o mesmo corte dentro do `agencias_dono`; `create or replace view` perde as duas —
+rode o bloco da `zzz398` e depois o da `zzz404` (seção 7b) de novo (a verificação acusa a view sem a camada do dono).
+
+Ficam também do postgres (motivo "cita relação fora de public com RLS ativo") as funções que citam — direto ou por uma
+função de `public` que chamam, inclusive invoker — uma tabela com RLS fora de `public` (menos `storage.objects`):
+dentro do `agencias_dono` elas perderiam linhas em silêncio (`cron.job` filtra por `current_user`, `storage.buckets`…).
+O mesmo fecho de chamadas vale para "privilégio que o postgres não repassa".
 
 Gatilho do `agencias_dono` que grava em tabela fechada para a parceira faz o insert/update **dela** falhar (42501) em
 vez de vazar. Hoje isso acontece no cadastro de cliente pela parceira: o `_clientes_separar_interno` (BEFORE INSERT)

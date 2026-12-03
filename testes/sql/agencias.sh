@@ -41,7 +41,7 @@ echo "ensaio: abortou com o resumo e não mudou nada"
 # e quando a verificação falha (função quebrada: a zzz399 pula, a verificação acusa "sem guarda"), o resumo traz "erro"
 P -c 'set check_function_bodies = off; create function public.zz_ensaio_quebrada() returns int language sql security definer as $$ select n from public.zz_nao_existe $$'
 saida=$(P -c "$(bash .github/publicar/ensaio-agencias.sh)" 2>&1 || true)
-printf '%s' "$saida" | grep -q '"verificacao" : {[^[]*"erro": \[[^]]*zz_ensaio_quebrada() (sem guarda)' \
+printf '%s' "$saida" | grep -q '"verificacao" : {\("dono": {[^}]*}, \)\{0,1\}"erro": \[[^]]*zz_ensaio_quebrada() (sem guarda)' \
   || { printf '%s\n' "$saida" | head -5; echo "FALHOU: ensaio não acusou a verificação vermelha"; exit 1; }
 P -c 'drop function public.zz_ensaio_quebrada()'
 echo "ensaio: verificação vermelha aparece no resumo"

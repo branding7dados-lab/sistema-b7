@@ -29,7 +29,9 @@
 --        minha_agencia_info, minha_sessao, auth_encerrar_sessoes;
 --      • "liberada sem guarda": as de public.agencias_funcoes_sem_guarda (a parceira chama: comportamento de hoje);
 --      • "privilégio que o postgres não repassa": corpo cita (esquema.nome, com ou sem aspas; em public também o
---        nome sozinho) um objeto de agencias_dono_negados().
+--        nome sozinho) um objeto de agencias_dono_negados();
+--      • "cita relação fora de public com RLS ativo" (menos storage.objects): dentro do agencias_dono perderia linhas.
+--        Esses dois valem pelo fecho de chamadas: quem chama ("nome(") uma função marcada, inclusive invoker, também.
 --      Linhas de funções que não existem mais saem; as de fora (motivo escrito numa migração) ficam. Exceção que for
 --      do agencias_dono volta para o postgres.
 --      public.agencias_funcoes_marcador(funcao, chamada): as security definer de public que authenticated executa,
@@ -38,14 +40,18 @@
 --   6) troca de dono: toda security definer de public do postgres, fora de extensão e das exceções, vira do agencias_dono
 --      (inclusive as de gatilho e de rotina agendada).
 --   7) agencia_camada refeita (o laço da zzz397) nas tabelas com cliente e em clientes:
---        com cliente: ((select agencia_livre()) and (current_user <> 'agencias_dono' or (select auth.uid()) is not null))
+--        com cliente: ((select agencia_livre()) and current_user <> 'agencias_dono')
 --                     or <col> in (select clientes_da_minha_agencia())
 --                     or (current_user = 'agencias_dono' and (select auth.uid()) is null and <col> in (select clientes_b7()))
+--                     or (current_user = 'agencias_dono' and (select auth.uid()) is not null and (select agencia_livre())
+--                         and <col> in (select clientes_da_agencia_da_sessao()))
 --                     or ((select not sou_parceira()) and (<col> is null or cliente_orfao(<col>)))
 --        clientes:    o mesmo com agencia_id (= minha_agencia() / = B7).
 --      current_user, avaliado na política, é o dono da função security definer em execução. Fora do agencias_dono nada
---      muda. Dentro dele: sem sessão (cron, anon, service_role sem usuário) = só a B7 (e nulos/órfãos); com sessão de
---      portal = como hoje (livre; a função do portal já filtra pelo cliente dele); B7/parceira = a própria agência.
+--      muda. Dentro dele: sem sessão (cron, anon, service_role sem usuário) = só a B7 (e nulos/órfãos); portal = os
+--      clientes da agência do perfil (clientes_da_agencia_da_sessao(), invoker); B7/parceira = a própria agência.
+--  7b) views de dono embrulhadas pela zzz398 com cliente: mais uma camada por fora ('/* agencias dono */') com o mesmo
+--      corte dentro do agencias_dono (sem sessão = B7; portal = agência dele). Fora do agencias_dono, nada muda.
 --   8) gatilho clientes_site_avatar (escreve site_itens, que é da B7): WHEN (new.agencia_id = B7). Sem o WHEN, uma
 --      troca de logo de cliente de parceira sem sessão (service_role) mudaria o site da B7.
 --   9) agencias_verificar() estendida por substituição conferida (como a zzz402): estrutura (security definer do
@@ -229,14 +235,21 @@ returns setof uuid language sql stable security invoker set search_path = public
   select c.id from public.clientes c where c.agencia_id = '00000000-0000-0000-0000-0000000000b7'::uuid
 $$;
 grant execute on function public.clientes_b7() to public;
+-- clientes da agência da sessão, inclusive para o portal (clientes_da_minha_agencia() é vazia para quem é "livre").
+-- Usada só dentro do agencias_dono com sessão de portal; invoker e executável por todos pelo mesmo motivo da clientes_b7().
+create or replace function public.clientes_da_agencia_da_sessao()
+returns setof uuid language sql stable security invoker set search_path = public as $$
+  select c.id from public.clientes c where c.agencia_id = public.minha_agencia()
+$$;
+grant execute on function public.clientes_da_agencia_da_sessao() to public;
 
 -- ===== 5) exceções (continuam do postgres) e funções do marcador =====
 do $$
 declare
-  fecho text[]; novos text[]; r record; f record; corpo text; pad text;
+  fecho text[]; novos text[]; r record; f record; corpo text; pad text; pads text[]; marcadas text[]; m record;
   ajudantes constant text[] := array['minha_agencia', 'sou_parceira', 'agencia_tem_modulo', 'cliente_da_minha_agencia',
     'clientes_da_minha_agencia', 'agencia_livre', 'cliente_orfao', 'exige_nao_parceira', 'meu_papel', 'posso_ver_cliente',
-    'minhas_empresas', 'clientes_b7'];
+    'minhas_empresas', 'clientes_b7', 'clientes_da_agencia_da_sessao'];
   todas_agencias constant text[] := array['agencias_listar', 'agencia_salvar', 'agencias_verificar', 'agencias_exigir_isolamento',
     'minha_agencia_info', 'minha_sessao', 'auth_encerrar_sessoes', 'agencias_dono_negados'];
   tipos oid[]; nomes text[]; args text[]; a text; i int; ok boolean;
@@ -283,20 +296,48 @@ begin
    where to_regprocedure(a.assinatura) is not null
   on conflict (funcao) do nothing;
 
-  -- corpo que cita objeto que o postgres não repassa (esquema.nome; em public também o nome sozinho)
-  for r in select distinct n.esquema, n.nome, n.tipo = 'esquema' as so_esquema from public.agencias_dono_negados() n loop
-    if r.so_esquema then
-      pad := '(^|[^[:alnum:]_$])"?' || regexp_replace(r.esquema, '([^[:alnum:]_])', '\\\1', 'g') || '"?[[:space:]]*\.';
+  -- corpo que cita (a) objeto que o postgres não repassa (esquema.nome; em public também o nome sozinho) ou
+  -- (b) relação fora de public com RLS ligado (menos storage.objects, que tem a agencias_dono_tudo): dentro do
+  -- agencias_dono ela perderia linhas em silêncio (ex.: cron.job filtra por current_user, storage.buckets).
+  -- Vale pelo FECHO DE CHAMADAS: quem chama ("nome(") uma função de public marcada — inclusive invoker — também fica.
+  for m in select * from (values (1, 'privilégio que o postgres não repassa'),
+                                 (2, 'cita relação fora de public com RLS ativo')) v(k, motivo) loop
+    if m.k = 1 then
+      select coalesce(array_agg(distinct case when n.tipo = 'esquema'
+               then '(^|[^[:alnum:]_$])"?' || regexp_replace(n.esquema, '([^[:alnum:]_])', '\\\1', 'g') || '"?[[:space:]]*\.'
+               else '(^|[^[:alnum:]_$])' || case when n.esquema = 'public' then '("?public"?[[:space:]]*\.[[:space:]]*)?'
+                      else '"?' || regexp_replace(n.esquema, '([^[:alnum:]_])', '\\\1', 'g') || '"?[[:space:]]*\.[[:space:]]*' end
+                    || '"?' || regexp_replace(n.nome, '([^[:alnum:]_])', '\\\1', 'g') || '"?($|[^[:alnum:]_$])' end), '{}')
+        into pads from public.agencias_dono_negados() n;
     else
-      pad := '(^|[^[:alnum:]_$])' || case when r.esquema = 'public' then '("?public"?[[:space:]]*\.[[:space:]]*)?'
-                                          else '"?' || regexp_replace(r.esquema, '([^[:alnum:]_])', '\\\1', 'g') || '"?[[:space:]]*\.[[:space:]]*' end
-             || '"?' || regexp_replace(r.nome, '([^[:alnum:]_])', '\\\1', 'g') || '"?($|[^[:alnum:]_$])';
+      select coalesce(array_agg('(^|[^[:alnum:]_$])"?' || regexp_replace(ns.nspname, '([^[:alnum:]_])', '\\\1', 'g')
+                                || '"?[[:space:]]*\.[[:space:]]*"?' || regexp_replace(c.relname, '([^[:alnum:]_])', '\\\1', 'g')
+                                || '"?($|[^[:alnum:]_$])'), '{}')
+        into pads from pg_class c join pg_namespace ns on ns.oid = c.relnamespace
+       where c.relrowsecurity and c.relkind in ('r', 'p')
+         and ns.nspname not in ('public', 'pg_catalog', 'information_schema')
+         and c.oid <> coalesce(to_regclass('storage.objects'), 0);
     end if;
+    continue when cardinality(pads) = 0;
+    select coalesce(array_agg(distinct p.proname::text), '{}') into marcadas from pg_proc p
+     where p.pronamespace = 'public'::regnamespace
+       and exists (select 1 from unnest(pads) x
+                    where (case when p.prosqlbody is null then p.prosrc else pg_get_functiondef(p.oid) end) ~* x);
+    continue when cardinality(marcadas) = 0;
+    loop
+      select array_agg(distinct p.proname::text) into novos
+        from pg_proc p
+       where p.pronamespace = 'public'::regnamespace and not (p.proname = any (marcadas))
+         and exists (select 1 from unnest(marcadas) x
+                      where (case when p.prosqlbody is null then p.prosrc else pg_get_functiondef(p.oid) end)
+                            ~* ('(^|[^[:alnum:]_$])"?' || regexp_replace(x, '([^[:alnum:]_])', '\\\1', 'g') || '"?[[:space:]]*\('));
+      exit when novos is null;
+      marcadas := marcadas || novos;
+    end loop;
     insert into public.agencias_funcoes_dono_postgres (funcao, motivo)
-    select p.oid::regprocedure, 'privilégio que o postgres não repassa' from pg_proc p
-     where p.pronamespace = 'public'::regnamespace and p.prosecdef
+    select p.oid::regprocedure, m.motivo from pg_proc p
+     where p.pronamespace = 'public'::regnamespace and p.prosecdef and p.proname = any (marcadas)
        and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
-       and (case when p.prosqlbody is null then p.prosrc else pg_get_functiondef(p.oid) end) ~* pad
     on conflict (funcao) do nothing;
   end loop;
 
@@ -377,13 +418,15 @@ begin
      order by a.attname = 'client_id' desc limit 1;
 
     if r.relname = 'clientes' then
-      expr := '((select public.agencia_livre()) and (current_user <> ''agencias_dono'' or (select auth.uid()) is not null))'
+      expr := '((select public.agencia_livre()) and current_user <> ''agencias_dono'')'
               ' or agencia_id = (select public.minha_agencia())'
               ' or (current_user = ''agencias_dono'' and (select auth.uid()) is null and agencia_id = ''00000000-0000-0000-0000-0000000000b7''::uuid)';
     elsif col is not null and r.relname <> 'perfis' then
-      expr := format('((select public.agencia_livre()) and (current_user <> ''agencias_dono'' or (select auth.uid()) is not null))'
+      expr := format('((select public.agencia_livre()) and current_user <> ''agencias_dono'')'
                      ' or %1$I in (select public.clientes_da_minha_agencia())'
                      ' or (current_user = ''agencias_dono'' and (select auth.uid()) is null and %1$I in (select public.clientes_b7()))'
+                     ' or (current_user = ''agencias_dono'' and (select auth.uid()) is not null and (select public.agencia_livre())'
+                     ' and %1$I in (select public.clientes_da_agencia_da_sessao()))'
                      ' or ((select not public.sou_parceira()) and (%1$I is null or public.cliente_orfao(%1$I)))', col);
     else
       col := null;
@@ -394,6 +437,51 @@ begin
     execute format('create policy agencia_camada on public.%I as restrictive for all to public using (%s) with check (%s)',
                    r.relname, expr, expr);
     col := null;
+  end loop;
+end $$;
+
+-- ===== 7b) views de dono (zzz398) com cliente: dentro do agencias_dono, livre (sem sessão ou portal) = só a agência =====
+-- O embrulho da zzz398 deixa "livre" (sem sessão, portal) ver tudo, e a view roda com os direitos do dono dela (postgres).
+-- Por fora dele entra mais uma camada, com o marcador '/* agencias dono */', que só corta dentro do agencias_dono (o
+-- current_user da consulta da view é quem a executa): sem sessão = clientes da B7; portal = clientes da agência dele;
+-- nulo/órfão = só fora de parceira. Fora do agencias_dono, nada muda. View sem coluna de cliente: como está.
+do $$
+declare
+  r record; def text; col text; cli text; filtro text; opcoes text; ramos text;
+begin
+  for r in
+    select c.oid, c.relname, c.reloptions from pg_class c
+     where c.relnamespace = 'public'::regnamespace and c.relkind = 'v'
+       and not coalesce((select o.option_value::boolean from pg_options_to_table(c.reloptions) o
+                          where o.option_name = 'security_invoker'), false)
+     order by c.relname
+  loop
+    def := pg_get_viewdef(r.oid);
+    continue when position('/* agencias */' in def) = 0 or position('/* agencias dono */' in def) > 0;
+    def := regexp_replace(def, ';\s*$', '');
+    col := null;
+    select a.attname into col from pg_attribute a
+     where a.attrelid = r.oid and a.attnum > 0 and not a.attisdropped
+       and a.attname in ('client_id', 'cliente_id') and a.atttypid = 'uuid'::regtype
+     order by a.attname = 'client_id' desc limit 1;
+    if col is null and r.relname = 'clientes_resumo' then col := 'id'; end if;
+    ramos := '((select auth.uid()) is null and %1$s in (select public.clientes_b7()))'
+             ' or ((select auth.uid()) is not null and %1$s in (select public.clientes_da_agencia_da_sessao()))'
+             ' or ((select not public.sou_parceira()) and (%1$s is null or public.cliente_orfao(%1$s)))';
+    if col is not null then
+      cli := format('agencias_d.%I', col);
+      filtro := format(ramos, cli);
+    elsif r.relname = 'status_itens_portal' then
+      filtro := format('agencias_d.report_id in (select s.id from public.status_semanais s where %s)', format(ramos, 's.client_id'));
+    else
+      continue;
+    end if;
+    opcoes := case when r.reloptions is null then '' else format(' with (%s)', array_to_string(r.reloptions, ', ')) end;
+    execute format('create or replace view public.%I%s as select * from (%s) agencias_d'
+                   ' where ''/* agencias dono */''::text is not null'
+                   ' and (current_user <> ''agencias_dono'' or not (select public.agencia_livre()) or %s)',
+                   r.relname, opcoes, def, filtro);
+    raise notice 'zzz404: view % com a camada do agencias_dono', r.relname;
   end loop;
 end $$;
 
@@ -433,6 +521,7 @@ $v$, $v$  res jsonb; restricao text;
   /* zzz404: dono */ marcador constant text := 'zzverif-' || substr(md5(gen_random_uuid()::text), 1, 8);
   n_trocadas int := 0; n_excecoes int := 0; n_negados int := 0; n_marc_chamadas int := 0; n_marc_puladas int := 0;
   n_marc_linhas int := 0; n_marc_sem_linha int := 0; txt text; negados_sel text[];
+  passada int; saidas jsonb := '{}'; nomes_puladas text[] := '{}'; marc_f text;
 $v$],
     -- o cliente da P_VERIF leva o nome-marcador
     [$v$values (cli_p, 'P_VERIF', ag_p);$v$, $v$values (cli_p, marcador, ag_p);  /* zzz404: nome-marcador */$v$],
@@ -467,6 +556,17 @@ $v$],
        select 1 from pg_policy p where p.polrelid = 'storage.objects'::regclass and p.polname = 'agencias_dono_tudo' and p.polpermissive) then
     erros := erros || 'storage.objects (sem agencias_dono_tudo)'::text;
   end if;
+  select coalesce(array_agg(c.oid::regclass::text || ' (view de dono com cliente sem a camada do agencias_dono)' order by c.relname), '{}')
+    into novos
+    from pg_class c
+   where c.relnamespace = 'public'::regnamespace and c.relkind = 'v'
+     and not coalesce((select o.option_value::boolean from pg_options_to_table(c.reloptions) o
+                        where o.option_name = 'security_invoker'), false)
+     and position('/* agencias */' in pg_get_viewdef(c.oid)) > 0 and position('/* agencias dono */' in pg_get_viewdef(c.oid)) = 0
+     and (c.relname in ('clientes_resumo', 'status_itens_portal') or exists (
+           select 1 from pg_attribute a where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+              and a.attname in ('client_id', 'cliente_id') and a.atttypid = 'uuid'::regtype));
+  erros := erros || novos;
   select count(*)::int into n_trocadas from pg_proc p
    where p.pronamespace = 'public'::regnamespace and p.proowner = to_regrole('agencias_dono');
   select count(*)::int into n_excecoes from public.agencias_funcoes_dono_postgres e join pg_proc p on p.oid = e.funcao;
@@ -479,53 +579,75 @@ $v$],
 $v$, $v$
     /* zzz404: marcador e agencias_dono sem sessão */
     if criado then
-      -- uma linha de cli_p em cada tabela com cliente que aceite só o client_id (as outras são puladas e contadas)
-      for r in select c.oid, (select a.attname from pg_attribute a
-                               where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
-                                 and a.attname in ('client_id', 'cliente_id') and a.atttypid = 'uuid'::regtype
-                               order by a.attname = 'client_id' desc limit 1) as col
-                 from pg_class c
-                where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relispartition
-                  and c.relname not in ('agencias', 'b7_migracoes', 'agencias_funcoes_sem_guarda', 'agencias_funcoes_dono_postgres',
-                                        'agencias_funcoes_marcador')
-                order by c.relname loop
-        continue when r.col is null;
-        begin
-          execute format('insert into %s (%I) values ($1)', r.oid::regclass, r.col) using cli_p;
-          n_marc_linhas := n_marc_linhas + 1;
-        exception when others then
-          n_marc_sem_linha := n_marc_sem_linha + 1;
-        end;
-      end loop;
-
-      -- cada função do marcador, como o admin da B7: nada do cliente da parceira pode voltar
-      for r in select m.funcao, m.chamada from public.agencias_funcoes_marcador m join pg_proc p on p.oid = m.funcao
-                order by m.funcao::text loop
-        perform set_config('request.jwt.claims', json_build_object('sub', uid_ab, 'role', 'authenticated')::text, true);
-        perform set_config('request.jwt.claim.sub', uid_ab::text, true);
-        perform set_config('request.jwt.claim.role', 'authenticated', true);
-        perform set_config('teste.uid', uid_ab::text, true);
-        execute 'set local role authenticated';
-        txt := null;
-        begin
-          execute format('select coalesce(string_agg(x::text, '' ''), '''') from %s x', r.chamada) into txt;
-        exception when others then
-          txt := null;
-        end;
-        execute 'reset role';
-        perform set_config('request.jwt.claims', '', true);
-        perform set_config('request.jwt.claim.sub', '', true);
-        perform set_config('request.jwt.claim.role', '', true);
-        perform set_config('teste.uid', '', true);
-        if txt is null then
-          n_marc_puladas := n_marc_puladas + 1;
-        else
-          n_marc_chamadas := n_marc_chamadas + 1;
-          if position(marcador in txt) > 0 or position(cli_p::text in txt) > 0 then
-            erros := erros || format('%s (devolve dado da parceira ao admin B7)', r.funcao);
-          end if;
+      -- cada função do marcador, como o admin da B7, em 3 passadas: 1 e 2 antes das linhas-marcador (a 2ª só diz se o
+      -- resultado é estável), 3 depois. Na 3ª nada do cliente da parceira pode voltar (nome-marcador, uuid de cli_p), e
+      -- resultado estável (< 100 KB) não pode mudar só porque entraram linhas da parceira (agregado que vaza).
+      for passada in 1 .. 3 loop
+        if passada = 3 then
+          -- uma linha de cli_p em cada tabela com cliente que aceite só o client_id (as outras são puladas e contadas)
+          for r in select c.oid, (select a.attname from pg_attribute a
+                                   where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+                                     and a.attname in ('client_id', 'cliente_id') and a.atttypid = 'uuid'::regtype
+                                   order by a.attname = 'client_id' desc limit 1) as col
+                     from pg_class c
+                    where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relispartition
+                      and c.relname not in ('agencias', 'b7_migracoes', 'agencias_funcoes_sem_guarda', 'agencias_funcoes_dono_postgres',
+                                            'agencias_funcoes_marcador')
+                    order by c.relname loop
+            continue when r.col is null;
+            begin
+              execute format('insert into %s (%I) values ($1)', r.oid::regclass, r.col) using cli_p;
+              n_marc_linhas := n_marc_linhas + 1;
+            exception when others then
+              n_marc_sem_linha := n_marc_sem_linha + 1;
+            end;
+          end loop;
         end if;
+        for r in select m.funcao, m.chamada from public.agencias_funcoes_marcador m join pg_proc p on p.oid = m.funcao
+                  order by m.funcao::text loop
+          perform set_config('request.jwt.claims', json_build_object('sub', uid_ab, 'role', 'authenticated')::text, true);
+          perform set_config('request.jwt.claim.sub', uid_ab::text, true);
+          perform set_config('request.jwt.claim.role', 'authenticated', true);
+          perform set_config('teste.uid', uid_ab::text, true);
+          execute 'set local role authenticated';
+          txt := null;
+          begin
+            execute format('select coalesce(string_agg(x::text, '' ''), '''') from %s x', r.chamada) into txt;
+          exception when others then
+            txt := null;
+          end;
+          execute 'reset role';
+          perform set_config('request.jwt.claims', '', true);
+          perform set_config('request.jwt.claim.sub', '', true);
+          perform set_config('request.jwt.claim.role', '', true);
+          perform set_config('teste.uid', '', true);
+          marc_f := r.funcao::text;
+          if passada = 1 then
+            -- quem "enxerga todas as agências" (cadastro: agencias_listar conta conteúdos por agência) mostra números da
+            -- parceira à B7 de propósito: só o marcador/uuid é conferido nelas
+            if txt is not null and length(txt) < 100000
+               and not exists (select 1 from public.agencias_funcoes_dono_postgres e
+                                where e.funcao = r.funcao and e.motivo = 'enxerga todas as agências') then
+              saidas := saidas || jsonb_build_object(marc_f, txt);
+            end if;
+          elsif passada = 2 then
+            if (saidas ->> marc_f) is distinct from txt then saidas := saidas - marc_f; end if;
+          elsif txt is null then
+            n_marc_puladas := n_marc_puladas + 1;
+            nomes_puladas := nomes_puladas || marc_f;
+          else
+            n_marc_chamadas := n_marc_chamadas + 1;
+            if position(marcador in txt) > 0 or position(cli_p::text in txt) > 0 then
+              erros := erros || format('%s (devolve dado da parceira ao admin B7)', marc_f);
+            elsif saidas ? marc_f and (saidas ->> marc_f) <> txt then
+              erros := erros || format('%s (resultado do admin B7 muda com linhas da parceira)', marc_f);
+            end if;
+          end if;
+        end loop;
       end loop;
+      if n_marc_chamadas = 0 then
+        erros := erros || 'marcador: nenhuma função chamada'::text;
+      end if;
 
       -- como o agencias_dono, sem sessão (rotina agendada): toda relação de public e storage.objects lê sem erro e,
       -- nas tabelas com cliente e em clientes, nenhuma linha de parceira
@@ -549,6 +671,11 @@ $v$, $v$
             execute 'select count(*) from public.clientes t where t.agencia_id <> $1' into rv using b7;
           elsif r.col is not null and r.relkind in ('r', 'p') and r.relname <> 'perfis' then
             execute format('select count(*) from %s t where t.%I = any ($1)', r.qn, r.col) into rv using parc_cli;
+          elsif r.relkind in ('v', 'm') then
+            -- view/matview: nenhuma linha com cliente de parceira nem com o nome-marcador / uuid de cli_p
+            execute format('select count(*) filter (where %s position($1 in t::text) > 0 or position($2 in t::text) > 0) from %s t',
+                           case when r.col is not null then format('t.%I = any ($3) or', r.col) else '' end, r.qn)
+              into rv using marcador, cli_p::text, parc_cli;
           else
             execute format('select count(*) from %s', r.qn) into n;
           end if;
@@ -574,7 +701,8 @@ $v$],
      $v$'sem_guarda_aceitas', to_jsonb(aceitas))
     || jsonb_build_object('dono', jsonb_build_object('trocadas', n_trocadas, 'excecoes', n_excecoes, 'negados', n_negados,  /* zzz404 */
          'marcador_chamadas', n_marc_chamadas, 'marcador_puladas', n_marc_puladas,
-         'marcador_linhas', n_marc_linhas, 'marcador_tabelas_puladas', n_marc_sem_linha));$v$]
+         'marcador_linhas', n_marc_linhas, 'marcador_tabelas_puladas', n_marc_sem_linha,
+         'marcador_puladas_nomes', to_jsonb(nomes_puladas)));$v$]
   ];
 begin
   d := pg_get_functiondef('public.agencias_verificar()'::regprocedure);
