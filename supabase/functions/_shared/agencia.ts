@@ -44,3 +44,28 @@ export function recusaParceira(agenciaId: string | null): Response | null {
   if (agenciaId === AGENCIA_DESCONHECIDA) return resposta(503, 'Não foi possível confirmar a sua agência. Tente de novo.');
   return resposta(403, 'Recurso não liberado para a sua agência.');
 }
+
+// ---- Regras puras (etapa 2): usadas pelo b7-auth para separar agências ----
+
+/** Falso se qualquer lado for nulo: sem agência conhecida nunca é "a mesma". */
+export function mesmaAgencia(a: string | null, b: string | null): boolean {
+  return !!a && !!b && a === b;
+}
+
+export function ehB7(agenciaId: string | null): boolean {
+  return agenciaId === AGENCIA_B7;
+}
+
+/** null se autor e alvo são da mesma agência; senão 403 (mesmo corpo/CORS de recusaParceira). */
+export function recusaCruzada(autorAg: string | null, alvoAg: string | null): Response | null {
+  if (mesmaAgencia(autorAg, alvoAg)) return null;
+  return resposta(403, 'Recurso não liberado para a sua agência.');
+}
+
+export type LimiteAgencia = 'livre' | 'aprovacao' | 'bloqueado';
+
+/** Parceira (agência conhecida e não B7) => 'livre'. B7, nula ou desconhecida => o limite recebido (lado mais estrito). */
+export function limiteParaAgencia(autorAg: string | null, limite: LimiteAgencia): LimiteAgencia {
+  if (!autorAg || autorAg === AGENCIA_DESCONHECIDA || autorAg === AGENCIA_B7) return limite;
+  return 'livre';
+}

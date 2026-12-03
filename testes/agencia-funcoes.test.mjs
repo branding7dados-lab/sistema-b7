@@ -1,7 +1,7 @@
 /* Etapa 1 (agências parceiras): as funções que a parceira não usa recusam com 403.
    Rodar com: node --experimental-strip-types --no-warnings testes/agencia-funcoes.test.mjs */
 globalThis.Deno = { env: { get: () => undefined } }; // cors.ts lê secrets via Deno.env
-const { AGENCIA_B7, AGENCIA_DESCONHECIDA, agenciaDe, recusaParceira } = await import('../supabase/functions/_shared/agencia.ts');
+const { AGENCIA_B7, AGENCIA_DESCONHECIDA, agenciaDe, recusaParceira, mesmaAgencia, ehB7, recusaCruzada, limiteParaAgencia } = await import('../supabase/functions/_shared/agencia.ts');
 
 let falhas = 0;
 const ok = (c, m) => { console.log((c ? '✓ ' : '✗ ') + m); if (!c) falhas++; };
@@ -33,6 +33,28 @@ ok(await agenciaDe(fake({ data: null, error: null }), 'u1') === AGENCIA_DESCONHE
 ok(await agenciaDe(fake({ data: { agencia_id: null }, error: null }), 'u1') === AGENCIA_DESCONHECIDA, 'agencia_id vazio => desconhecida');
 ok(await agenciaDe({ from: () => { throw new Error('x'); } }, 'u1') === AGENCIA_DESCONHECIDA, 'exceção => desconhecida');
 ok(recusaParceira(await agenciaDe(fake({ data: null, error: null }), 'u1'))?.status === 503, 'chamada como nas funções: sem perfil => 503');
+
+// regras puras de agência (etapa 2)
+const PA = 'parceira-a', PB = 'parceira-b';
+ok(mesmaAgencia(AGENCIA_B7, AGENCIA_B7) === true, 'mesmaAgencia: B7 x B7');
+ok(mesmaAgencia(PA, PA) === true, 'mesmaAgencia: parceira A x A');
+ok(mesmaAgencia(PA, PB) === false, 'mesmaAgencia: A x B falso');
+ok(mesmaAgencia(PA, AGENCIA_B7) === false, 'mesmaAgencia: parceira x B7 falso');
+ok(mesmaAgencia(null, null) === false, 'mesmaAgencia: null x null falso');
+ok(mesmaAgencia(null, PA) === false && mesmaAgencia(PA, null) === false, 'mesmaAgencia: um nulo falso');
+ok(ehB7(AGENCIA_B7) === true && ehB7(PA) === false && ehB7(null) === false, 'ehB7');
+ok(recusaCruzada(PA, PA) === null && recusaCruzada(AGENCIA_B7, AGENCIA_B7) === null, 'recusaCruzada: mesma agência passa');
+for (const [a, b, n] of [[PA, PB, 'A x B'], [PA, AGENCIA_B7, 'parceira x B7'], [AGENCIA_B7, PA, 'B7 x parceira'], [null, null, 'nulos'], [PA, null, 'alvo nulo']]) {
+  const rc = recusaCruzada(a, b);
+  const cc = rc ? await rc.json() : {};
+  ok(rc instanceof Response && rc.status === 403 && cc.ok === false && cc.categoria === 'agencia' && cc.erro === 'Recurso não liberado para a sua agência.' && !!rc.headers.get('Access-Control-Allow-Origin'), 'recusaCruzada 403 (' + n + ')');
+}
+for (const l of ['livre', 'aprovacao', 'bloqueado']) {
+  ok(limiteParaAgencia(PA, l) === 'livre', 'limite parceira => livre (' + l + ')');
+  ok(limiteParaAgencia(AGENCIA_B7, l) === l, 'limite B7 mantém (' + l + ')');
+  ok(limiteParaAgencia(null, l) === l, 'limite agência nula mantém (' + l + ')');
+  ok(limiteParaAgencia(AGENCIA_DESCONHECIDA, l) === l, 'limite agência desconhecida mantém (' + l + ')');
+}
 
 if (falhas) { console.log('\n' + falhas + ' falha(s)'); process.exit(1); }
 console.log('\nOK');
