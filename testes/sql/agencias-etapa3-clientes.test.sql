@@ -265,6 +265,68 @@ begin
   assert r = '1', 'f) B7 igual: ' || r;
 end $$;
 
+-- ===== views de dono com cliente: o termo do módulo também vale (Fix 1) =====
+insert into conteudos (client_id, titulo, visivel_cliente) values
+  ('00000000-0000-0000-0000-0000000405c1', 'conteúdo p', true), ('00000000-0000-0000-0000-0000000405cb', 'conteúdo cb', true);
+insert into status_semanais (id, client_id, semana_inicio, semana_fim, publicado_em) values
+  ('00000000-0000-0000-0000-0000000405e1', '00000000-0000-0000-0000-0000000405c1', current_date, current_date, now()),
+  ('00000000-0000-0000-0000-0000000405e2', '00000000-0000-0000-0000-0000000405cb', current_date, current_date, now());
+insert into status_itens (report_id, titulo) values
+  ('00000000-0000-0000-0000-0000000405e1', 'item p'), ('00000000-0000-0000-0000-0000000405e2', 'item cb');
+do $$
+declare r text; v text;
+begin
+  foreach v in array array['conteudos_portal', 'status_itens_portal'] loop
+    assert position('/* agencias modulo */' in pg_get_viewdef(('public.' || v)::regclass)) > 0, v || ': com o termo do módulo';
+  end loop;
+  r := pg_temp.chamar('00000000-0000-0000-0000-0000000405b1', $q$select count(*)::text from public.conteudos_portal$q$);
+  assert r = '0', 'view: admin de P não lê conteudos_portal (módulo fechado): ' || r;
+  r := pg_temp.chamar('00000000-0000-0000-0000-0000000405b2', $q$select count(*)::text from public.status_itens_portal$q$);
+  assert r = '0', 'view: coordenador de P não lê status_itens_portal: ' || r;
+  r := pg_temp.chamar('00000000-0000-0000-0000-0000000405b1', $q$select count(*)::text from public.status_itens_portal$q$);
+  assert r = '0', 'view: admin de P não lê status_itens_portal: ' || r;
+  r := pg_temp.chamar('00000000-0000-0000-0000-0000000405b3',
+    $q$select count(*)::text from public.conteudos_portal where client_id = '00000000-0000-0000-0000-0000000405c1'$q$);
+  assert r = '1', 'view: portal de P lê os conteúdos do cliente dele: ' || r;
+  r := pg_temp.chamar('00000000-0000-0000-0000-0000000405b3',
+    $q$select count(*)::text from public.status_itens_portal where report_id = '00000000-0000-0000-0000-0000000405e1'$q$);
+  assert r = '1', 'view: portal de P lê os itens do cliente dele: ' || r;
+  r := pg_temp.chamar('00000000-0000-0000-0000-0000000405a1',
+    $q$select count(*)::text || '/' || count(*) filter (where client_id = '00000000-0000-0000-0000-0000000405c1')::text from public.conteudos_portal where titulo in ('conteúdo p', 'conteúdo cb')$q$);
+  assert r = '1/0', 'view: B7 igual (só o dela): ' || r;
+  r := pg_temp.chamar('00000000-0000-0000-0000-0000000405a1',
+    $q$select count(*)::text from public.status_itens_portal where report_id in ('00000000-0000-0000-0000-0000000405e1', '00000000-0000-0000-0000-0000000405e2')$q$);
+  assert r = '1', 'view: B7 igual em status_itens_portal: ' || r;
+end $$;
+
+-- ===== gatilhos de clientes com o postgres e um uid sobrando (Fix 3) =====
+do $$
+declare r text;
+begin
+  -- o postgres (passa por cima do RLS) com o uid do admin da B7 na sessão atualiza cliente de P: sem 42501
+  perform set_config('teste.uid', '00000000-0000-0000-0000-0000000405a1', false);
+  update clientes set observacoes = 'nota pg' where id = '00000000-0000-0000-0000-0000000405c1';
+  -- e com um uid sem perfil
+  perform set_config('teste.uid', '00000000-0000-0000-0000-0000000405ff', false);
+  update clientes set observacoes = 'nota pg2' where id = '00000000-0000-0000-0000-0000000405cb';
+  perform set_config('teste.uid', '', false);
+  assert (select observacoes from clientes_interno where client_id = '00000000-0000-0000-0000-0000000405c1') = 'nota pg'
+     and (select observacoes from clientes_interno where client_id = '00000000-0000-0000-0000-0000000405cb') = 'nota pg2',
+    'postgres com uid sobrando grava clientes_interno';
+  update clientes_interno set observacoes = 'nota cb' where client_id = '00000000-0000-0000-0000-0000000405cb';
+  -- a mensagem padrão
+  r := pg_temp.chamar('00000000-0000-0000-0000-0000000405b1',
+    $q$insert into public.clientes (nome, agencia_id) values ('Outro 2', '00000000-0000-0000-0000-0000000000b7') returning 'ok'$q$);
+  assert r = 'ERRO:42501:Recurso não liberado para a sua agência.', 'mensagem padrão: ' || r;
+  -- o que é só do dono não fica com o agencias_dono (Fix 4)
+  assert not has_table_privilege('agencias_dono', 'public.agencias_tabelas_modulo', 'select')
+     and not has_table_privilege('agencias_dono', 'public.agencias_tabelas_modulo', 'insert')
+     and not has_function_privilege('agencias_dono', 'public.agencias_camada_expr(regclass)', 'execute')
+     and not has_function_privilege('agencias_dono', 'public.agencias_camada_aplicar(regclass)', 'execute'),
+    'agencias_dono sem o mapa e sem o construtor';
+  assert not exists (select 1 from public.agencias_dono_negados() where nome = 'agencias_tabelas_modulo'), 'mapa fora dos negados';
+end $$;
+
 -- ===== g/h) B7 =====
 do $$
 declare r text;
@@ -345,6 +407,29 @@ begin
   perform set_config('teste.uid', '', false);
   v := public.agencias_verificar();
   assert (v ->> 'ok')::boolean and not v ? 'erro', 'agencias_verificar: ' || v::text;
+  assert (v ->> 'parceira_exclui_cliente')::boolean and v ->> 'parceira_exclui_cliente_sqlstate' is null,
+    'agencias_verificar: a parceira exclui o próprio cliente: ' || v::text;
+end $$;
+
+-- a verificação acusa: exclusão de cliente pela parceira recusada (só o SQLSTATE) e view de dono sem o termo do módulo
+create function pg_temp.trava() returns trigger language plpgsql as $$
+begin
+  if public.sou_parceira() then raise exception 'travado' using errcode = 'P0001'; end if;
+  return old;
+end $$;
+create trigger zz_teste_trava before delete on public.clientes for each row execute function pg_temp.trava();
+create view public.zz_v_sem_modulo as select * from (select client_id from public.produtos) agencias_d
+ where '/* agencias */'::text is not null and '/* agencias dono */'::text is not null;
+do $$
+declare v jsonb;
+begin
+  perform set_config('teste.uid', '', false);
+  v := public.agencias_verificar();
+  assert v ? 'erro' and (v -> 'erro')::text like '%parceira_exclui_cliente (SQLSTATE P0001)%'
+     and (v ->> 'parceira_exclui_cliente')::boolean = false and v ->> 'parceira_exclui_cliente_sqlstate' = 'P0001'
+     and (v -> 'erro')::text not like '%travado%',
+    'verificação: exclusão recusada vira erro só com o SQLSTATE: ' || v::text;
+  assert (v -> 'erro')::text like '%zz_v_sem_modulo (view de dono com cliente sem o termo do módulo)%', 'verificação: view sem o termo: ' || v::text;
 end $$;
 
 rollback;

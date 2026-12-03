@@ -45,6 +45,14 @@ A expressão gravada é a da `zzz404` com `and (select public.agencia_libera_tab
 livres na camada), ou `t` está no mapa num módulo que a minha agência tem (`agencia_tem_modulo`). Nada muda para a B7.
 `clientes` ganha o mesmo termo; `perfis` não. Em `notificacoes`, a parceira vê também as dela sem cliente
 (`client_id` nulo e `destinatario_id = auth.uid()`). `sistema_config` tem camada própria (zzz402): o aplicador a recusa.
+As **views de dono** com cliente (e `status_itens_portal`) ganham por fora mais uma camada, marcador
+`'/* agencias modulo */'`, com `(select public.agencia_libera_tabela('<view>'))`: view fora do mapa = fechada para a
+parceira (portal e sem sessão livres). `create or replace view` perde as três camadas: rode o bloco da `zzz398`, a 7b da
+`zzz404` e a seção 10 da `zzz405` de novo (a verificação acusa a view sem o termo).
+Os gatilhos de `clientes` decidem "quem grava" por `public.agencia_de_quem_grava()`: nula sem sessão, sem perfil ou
+quando o papel da requisição passa por cima do RLS (postgres, service_role) — aí vale o recebido (padrão B7).
+O mapa e o construtor são só do postgres: o `agencias_dono` não tem grant neles (o mapa mantém a `agencias_dono_tudo`
+porque a verificação a exige em toda tabela com RLS; `agencias_dono_negados()` o trata como tabela de controle).
 
 Tabela sem coluna de cliente:
 
@@ -213,6 +221,9 @@ ensaio). Devolve `{"ok": true, …}` ou `{"erro": [nomes], …}` — só nomes d
    argumento ou só data/mês) é chamada como o admin da B7 e não pode devolver o marcador nem o uuid do cliente (erro
    na chamada = "pulada"); e uma passada como `agencias_dono` **sem sessão**: toda relação lê sem erro e nenhuma linha
    de cliente de parceira aparece. Saída `dono: {trocadas, excecoes, negados, marcador_chamadas, marcador_puladas, …}`.
+4. **zzz405:** view de dono com cliente sem `'/* agencias modulo */'` é erro; no bloco desfeito, o admin da `P_VERIF`
+   exclui um cliente novo dela (`parceira_exclui_cliente`: booleano, e `parceira_exclui_cliente_sqlstate` só com o
+   SQLSTATE se falhar) — falso é erro (prova os gatilhos de exclusão que só existem no banco real).
 
 ---
 
