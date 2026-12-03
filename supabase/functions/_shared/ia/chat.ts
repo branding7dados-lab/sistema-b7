@@ -20,7 +20,7 @@ import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import type { Mensagem } from './provedor.ts';
 import { TUTORIAIS } from './ajuda.ts';
 import { AGENCIA_B7 } from '../agencia.ts';
-import { idsClientesB7 } from '../clientes-b7.ts';
+import { idsClientesB7, ouSemCliente } from '../clientes-b7.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export const LIMITE = { texto: 2000, historico: 16, porMensagem: 1200, contexto: 32000, resposta: 6000 };
@@ -320,12 +320,12 @@ export async function carregarContexto(sb: SupabaseClient, clienteId: string | n
   const hoje = hojeSP();
   const idsB7 = await idsClientesB7(sbServico || sb);
   // deno-lint-ignore no-explicit-any
-  const filtra = (q: any) => (clienteId ? q.eq('client_id', clienteId) : q.in('client_id', idsB7));
+  const filtra = (q: any, aceitaSemCliente = false) => (clienteId ? q.eq('client_id', clienteId) : aceitaSemCliente ? q.or(ouSemCliente(idsB7)) : q.in('client_id', idsB7));
   const pBase = Promise.all([
     filtra(sb.from('demandas_edicao_resumo').select('codigo, titulo, cliente_nome, videomaker_nome, editing_status, prazo, client_id, competencia_mes, competencia_ano')
       .is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado)')).order('prazo', { ascending: true }).limit(200),
     filtra(sb.from('design_resumo').select('titulo, cliente_nome, designer_nome, status, prazo, client_id')
-      .neq('status', 'finalizado')).order('prazo', { ascending: true }).limit(200),
+      .neq('status', 'finalizado'), true).order('prazo', { ascending: true }).limit(200),
     filtra(sb.from('gravacoes_resumo').select('nome, cliente_nome, data_gravacao, hora_inicio, situacao, videomaker_nome, total_itens, itens_gravados, client_id')
       .is('deleted_at', null).is('archived_at', null).gte('data_gravacao', maisDias(hoje, -7)).lte('data_gravacao', maisDias(hoje, 21)))
       .order('data_gravacao', { ascending: true }).limit(40),
@@ -346,7 +346,7 @@ export async function carregarContexto(sb: SupabaseClient, clienteId: string | n
       .is('deleted_at', null).eq('editing_status', 'entregue')
       .gte('competencia_ano', Number(sem6.slice(0, 4)))).limit(1500),
     filtra(sb.from('design_resumo').select('titulo, cliente_nome, designer_nome, finalizado_em, client_id')
-      .eq('status', 'finalizado').gte('finalizado_em', antIni)).order('finalizado_em', { ascending: false }).limit(400),
+      .eq('status', 'finalizado').gte('finalizado_em', antIni), true).order('finalizado_em', { ascending: false }).limit(400),
     filtra(sb.from('aprovacoes_pendentes').select('cliente_nome, titulo, tipo, enviado_em, comentarios_abertos, client_id'))
       .order('enviado_em', { ascending: true }).limit(40),
     filtra(sb.from('aprovacoes_painel').select('cliente_nome, titulo, tipo, situacao, decidido_em, decidido_por_nome, client_id')
@@ -354,7 +354,7 @@ export async function carregarContexto(sb: SupabaseClient, clienteId: string | n
     filtra(sb.from('conteudos').select('tipo, titulo, status, data_postagem, client_id')
       .is('deleted_at', null).is('archived_at', null).gte('data_postagem', maisDias(hoje, -7)).lte('data_postagem', maisDias(hoje, 7)))
       .order('data_postagem', { ascending: true }).limit(250),
-    clienteId ? Promise.resolve({ data: null }) : sb.from('roteiros').select('status').in('client_id', idsB7).is('deleted_at', null).is('archived_at', null)
+    clienteId ? Promise.resolve({ data: null }) : sb.from('roteiros').select('status').or(ouSemCliente(idsB7)).is('deleted_at', null).is('archived_at', null)
       .in('status', ['Em criação', 'Pronto para gravar']).limit(500)
   ]);
 
@@ -468,12 +468,12 @@ export async function carregarContexto(sb: SupabaseClient, clienteId: string | n
     const ano = Number(hoje.slice(0, 4)), mes = Number(hoje.slice(5, 7));
     const [kb, lin, rts, eq, ops] = await Promise.all([
       filtra(sb.from('kanban_demandas').select('titulo, coluna, prazo, prioridade, client_id, responsavel_id')
-        .is('deleted_at', null).is('arquivada_em', null).is('concluida_em', null)).order('prazo', { ascending: true, nullsFirst: false }).limit(120),
+        .is('deleted_at', null).is('arquivada_em', null).is('concluida_em', null), true).order('prazo', { ascending: true, nullsFirst: false }).limit(120),
       filtra(sb.from('linhas_editoriais').select('nome, mes, ano, status, meta_conteudos, client_id, concluida_em')
         .is('deleted_at', null).is('archived_at', null).eq('ano', ano).eq('mes', mes)).limit(80),
-      sb.from('roteiros').select('titulo, status, updated_at, recording_session_id').in('client_id', idsB7).is('deleted_at', null).is('archived_at', null)
+      sb.from('roteiros').select('titulo, status, updated_at, recording_session_id').or(ouSemCliente(idsB7)).is('deleted_at', null).is('archived_at', null)
         .in('status', ['Em criação', 'Pronto para gravar']).order('updated_at', { ascending: false }).limit(40),
-      sb.from('perfis').select('id, nome, papel, funcao, funcoes_adicionais').eq('estado', 'ativa').neq('papel', 'cliente').order('nome').limit(60),
+      sb.from('perfis').select('id, nome, papel, funcao, funcoes_adicionais').eq('agencia_id', AGENCIA_B7).eq('estado', 'ativa').neq('papel', 'cliente').order('nome').limit(60),
       sb.from('oportunidades').select('nome, mes, dia, natureza').eq('ativo', true).gte('mes', mes).lte('mes', mes === 12 ? 12 : mes + 1).limit(80)
     ]);
     const nomePessoa = new Map<string, string>();
@@ -510,7 +510,7 @@ export async function carregarContexto(sb: SupabaseClient, clienteId: string | n
 
   /* zzz164: o mural de trends da equipe — o assistente usa para sugerir conteúdo */
   try {
-    const { data: trs } = await sb.from('trends').select('titulo, nota, link, usos').or('client_id.is.null,client_id.in.(' + idsB7.join(',') + ')').is('arquivada_at', null)
+    const { data: trs } = await sb.from('trends').select('titulo, nota, link, usos').or(ouSemCliente(idsB7)).is('arquivada_at', null)
       .order('created_at', { ascending: false }).limit(15);
     const ts = (trs || []) as Record<string, unknown>[];
     if (ts.length) {
@@ -723,7 +723,7 @@ export async function extrairAcao(texto: string, sb: SupabaseClient, permitidas:
           const quem = norm(j.responsavel);
           if (quem) {
             if (!equipe) {
-              const { data: ps } = await sb.from('perfis').select('id, nome').neq('papel', 'cliente').eq('estado', 'ativa').limit(100);
+              const { data: ps } = await sb.from('perfis').select('id, nome').eq('agencia_id', AGENCIA_B7).neq('papel', 'cliente').eq('estado', 'ativa').limit(100);
               equipe = (ps || []) as { id: string; nome: string }[];
             }
             /* nome inteiro, primeiro nome ou um pedaço — desde que aponte para UMA pessoa só */

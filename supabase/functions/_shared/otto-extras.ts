@@ -234,7 +234,7 @@ export async function avisosPendentes(sb: SupabaseClient, equipe: { nome?: strin
   const idsB7 = await idsClientesB7(sb);
   const [{ data: ds }, { data: ps }, { data: convs }, { data: cls }] = await Promise.all([
     sb.from('demandas_edicao').select('id, codigo, titulo, prazo, editing_status, videomaker_id, client_id').in('client_id', idsB7).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado,standby)').not('prazo', 'is', null).lte('prazo', amanha).gte('prazo', new Date(Date.parse(hoje + 'T12:00:00Z') - 30 * 86400_000).toISOString().slice(0, 10)).limit(200),
-    sb.from('perfis').select('id, nome, papel, funcao, estado'),
+    sb.from('perfis').select('id, nome, papel, funcao, estado').eq('agencia_id', AGENCIA_B7),
     waPadrao(sb).conversas().select('jid, nome, cliente_id, esperando_desde').in('cliente_id', idsB7).not('esperando_desde', 'is', null)
       .lt('esperando_desde', new Date(Date.now() - 2 * 3600_000).toISOString()).gt('esperando_desde', new Date(Date.now() - 24 * 3600_000).toISOString()).limit(50),
     sb.from('clientes').select('id, nome').eq('agencia_id', AGENCIA_B7)
@@ -274,7 +274,7 @@ export async function avisosPendentes(sb: SupabaseClient, equipe: { nome?: strin
     const fim8 = (x: unknown) => String(x || '').split('@')[0].replace(/\D/g, '').slice(-8);
     const fonesEq = new Set(equipe.flatMap(e => [e.numero, ...String(e.outros_numeros || '').split(/[,;\s]+/)]).map(fim8).filter(x => x.length === 8));
     const semAc = (x: unknown) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    const { data: ps } = await sb.from('perfis').select('nome').eq('estado', 'ativa').neq('papel', 'cliente');
+    const { data: ps } = await sb.from('perfis').select('nome').eq('agencia_id', AGENCIA_B7).eq('estado', 'ativa').neq('papel', 'cliente');
     const nomesEq = [...equipe.map(e => e.nome), ...((ps || []) as any[]).map(p => p.nome)].map(semAc).filter(n => n && n.includes(' '));
     const candidatas = ((ms || []) as any[]).filter(m => ehCliente.has(m.jid) && APROVOU.test(sem(m.texto)));
     const ids = [...new Set(candidatas.map(m => m.autor_jid).filter(Boolean))];
@@ -319,7 +319,7 @@ export async function dadosDoDia(sb: SupabaseClient): Promise<string> {
     sb.from('demandas_edicao').select('codigo, titulo, client_id, videomaker_id, editing_status').in('client_id', idsB7).eq('prazo', amanha).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado)').limit(100),
     sb.from('demandas_edicao').select('codigo, titulo, client_id, videomaker_id, prazo').in('client_id', idsB7).lt('prazo', hoje).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado,standby)').limit(100),
     waPadrao(sb).conversas().select('nome, cliente_id, esperando_desde').in('cliente_id', idsB7).not('esperando_desde', 'is', null).limit(60),
-    sb.from('clientes').select('id, nome').eq('agencia_id', AGENCIA_B7), sb.from('perfis').select('id, nome')
+    sb.from('clientes').select('id, nome').eq('agencia_id', AGENCIA_B7), sb.from('perfis').select('id, nome').eq('agencia_id', AGENCIA_B7)
   ]);
   const cliente = new Map(((cls || []) as any[]).map(c => [c.id, c.nome]));
   const pessoa = new Map(((ps || []) as any[]).map(p => [p.id, p.nome]));

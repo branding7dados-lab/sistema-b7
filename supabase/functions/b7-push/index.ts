@@ -435,10 +435,11 @@ Deno.serve(comCors(async (req: Request) => {
   let cliente: string | null = null;
   let logo: string | null = null;
   if (n.client_id) {
-    // agencias: nome e logo do cliente da própria notificação (a notificação já é do cliente certo, de qualquer agência)
-    const { data: c } = await sb.from('clientes')
-      .select('nome, logo_url').eq('id', n.client_id).maybeSingle();
-    if (c) { cliente = c.nome || null; logo = c.logo_url || null; }
+    const agDest = await agenciaDe(sb, n.destinatario_id);
+    // agencias: nome e logo só quando o cliente é da mesma agência de quem recebe (qualquer falha de leitura omite: fecha por segurança)
+    const { data: c, error: eCli } = await sb.from('clientes')
+      .select('nome, logo_url, agencia_id').eq('id', n.client_id).maybeSingle();
+    if (!eCli && c && c.agencia_id && c.agencia_id === agDest) { cliente = c.nome || null; logo = c.logo_url || null; }
   }
 
   /* Imagem grande do aviso: o cartão desenhado pela b7-arte (logo do

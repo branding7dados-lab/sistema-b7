@@ -40,7 +40,7 @@ function diasUteis(iso: string, n: number): string {
 
 /** quem pediu → perfil do B7 (equipe do Otto: perfil_id salvo, ou o nome bate com um usuário) */
 export async function perfilDe(sb: SupabaseClient, nome: string | null, perfilFixo?: string | null): Promise<{ id: string; nome: string } | null> {
-  const { data: ps } = await sb.from('perfis').select('id, nome, papel, estado, eh_admin, superadmin, created_at').eq('estado', 'ativa').neq('papel', 'cliente');
+  const { data: ps } = await sb.from('perfis').select('id, nome, papel, estado, eh_admin, superadmin, created_at').eq('agencia_id', AGENCIA_B7).eq('estado', 'ativa').neq('papel', 'cliente');
   const lista = ((ps || []) as any[]).filter(p => !/teste/i.test(p.nome || ''));
   if (perfilFixo) { const p = lista.find(x => x.id === perfilFixo); if (p) return { id: p.id, nome: p.nome }; }
   if (!nome) {
@@ -63,7 +63,7 @@ async function contexto(sb: SupabaseClient, focoIds: string[]): Promise<Ctx> {
   const linhas: string[] = ['HOJE: ' + h.iso + ' (' + h.dia + ').'];
   const [{ data: cls }, { data: ps }] = await Promise.all([
     sb.from('clientes').select('id, nome').eq('agencia_id', AGENCIA_B7).is('deleted_at', null).order('nome').limit(200),
-    sb.from('perfis').select('id, nome, papel, funcao, funcoes_adicionais').eq('estado', 'ativa').neq('papel', 'cliente')
+    sb.from('perfis').select('id, nome, papel, funcao, funcoes_adicionais').eq('agencia_id', AGENCIA_B7).eq('estado', 'ativa').neq('papel', 'cliente')
   ]);
   const clientes = new Map<string, string>(((cls || []) as any[]).map(c => [c.id, c.nome]));
   const pessoas = new Map<string, string>(((ps || []) as any[]).filter(p => !/teste/i.test(p.nome)).map(p => [p.id, p.nome]));

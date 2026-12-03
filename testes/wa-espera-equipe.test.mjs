@@ -37,7 +37,7 @@ function banco(t) {
 const GRUPO = '120363000000000001@g.us', NUM = { id: 'n1', nome: 'Videomakers' };
 const base = (extra = {}) => ({
   wa_assistente: [{ id: 1, equipe: [{ nome: 'Matheus Araújo', numero: '5583999990001' }] }],   /* o Pedro NÃO está na lista do Otto */
-  perfis: [{ nome: 'Pedro Henrique Lima', estado: 'ativa', papel: 'designer' }, { nome: 'Cliente Mercato', estado: 'ativa', papel: 'cliente' }],
+  perfis: [{ nome: 'Pedro Henrique Lima', estado: 'ativa', papel: 'designer', agencia_id: '00000000-0000-0000-0000-0000000000b7' }, { nome: 'Cliente Mercato', estado: 'ativa', papel: 'cliente', agencia_id: '00000000-0000-0000-0000-0000000000b7' }],
   wa_conversas: [{ jid: GRUPO, numero_id: 'n1', nome: 'Mercato', cliente_id: 'c1', ultima_em: '2026-11-17T12:00:00.000Z', nao_lidas: 0,
     esperando_desde: '2026-11-17T12:00:00.000Z', aguardando_cliente_desde: null }],
   wa_mensagens: [], wa_contatos: [], wa_grupo_membros: [], ...extra });

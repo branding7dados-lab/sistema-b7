@@ -29,6 +29,7 @@
 import React from 'https://esm.sh/react@18.2.0';
 import { ImageResponse } from 'https://deno.land/x/og_edge@0.0.4/mod.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { agenciaDe } from '../_shared/agencia.ts';
 
 const h = React.createElement;
 const L = 1200, A = 600;
@@ -347,14 +348,15 @@ Deno.serve(async (req: Request) => {
 
   const sb = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
   const { data: n } = await sb.from('notificacoes')
-    .select('id, tipo, titulo, mensagem, client_id, evento_id, dados').eq('id', id).maybeSingle();
+    .select('id, tipo, titulo, mensagem, client_id, evento_id, dados, destinatario_id').eq('id', id).maybeSingle();
   if (!n) return new Response('Não encontrado.', { status: 404 });
 
   let cliente: string | null = null, logoUrl: string | null = null;
   if (n.client_id) {
-    // agencias: nome e logo do cliente da própria notificação (a notificação já é do cliente certo, de qualquer agência)
-    const { data: c } = await sb.from('clientes').select('nome, logo_url').eq('id', n.client_id).maybeSingle();
-    if (c) { cliente = c.nome || null; logoUrl = c.logo_url || null; }
+    const agDest = await agenciaDe(sb, n.destinatario_id);
+    // agencias: nome e logo só quando o cliente é da mesma agência de quem recebe (qualquer falha de leitura omite: fecha por segurança)
+    const { data: c, error: eCli } = await sb.from('clientes').select('nome, logo_url, agencia_id').eq('id', n.client_id).maybeSingle();
+    if (!eCli && c && c.agencia_id && c.agencia_id === agDest) { cliente = c.nome || null; logoUrl = c.logo_url || null; }
   }
 
   /* lembrete da agenda: a data vem do evento, não do texto */

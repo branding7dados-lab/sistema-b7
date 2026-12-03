@@ -21,7 +21,7 @@
 // =====================================================================
 import { levarAntigosProDrive } from './drive.ts';
 import { AGENCIA_B7 } from './agencia.ts';
-import { idsClientesB7 } from './clientes-b7.ts';
+import { idsClientesB7, ouSemCliente } from './clientes-b7.ts';
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { evo, INST, gravar, jidCanonico, waPadrao, equipeDasMensagens } from './wa.ts';
 import { desdeClienteEspera } from './equipe-autor.ts';
@@ -277,7 +277,7 @@ export function paraTodos(t: string, nomes: string[]): string {
   return /@todos\b/i.test(x) ? x : ('@todos ' + x).trim();
 }
 async function nomesConhecidos(sb: SupabaseClient, cfg: Config, jid: string): Promise<string[]> {
-  const { data: ps } = await sb.from('perfis').select('nome').eq('estado', 'ativa');
+  const { data: ps } = await sb.from('perfis').select('nome').eq('agencia_id', AGENCIA_B7).eq('estado', 'ativa');
   return [...((ps || []) as any[]).map(p => String(p.nome || '')), ...(cfg.equipe || []).map(e => String(e.nome || '')), ...(await participantesDoGrupo(sb, cfg, jid)).map(p => p.nome)];
 }
 /** para a IA: quem está no grupo e como marcar */
@@ -1186,7 +1186,7 @@ async function marcadosNaMensagem(sb: SupabaseClient, cfg: Config, raw: any, aqu
 }
 async function quemEQuem(sb: SupabaseClient, cfg: Config, interno: boolean): Promise<string> {
   const [{ data: ps }, { data: ds }] = await Promise.all([
-    sb.from('perfis').select('id, nome, papel, funcao, funcoes_adicionais, funcao_personalizada, eh_admin, status_presenca, status_recado').eq('estado', 'ativa').neq('papel', 'cliente').order('nome'),
+    sb.from('perfis').select('id, nome, papel, funcao, funcoes_adicionais, funcao_personalizada, eh_admin, status_presenca, status_recado').eq('agencia_id', AGENCIA_B7).eq('estado', 'ativa').neq('papel', 'cliente').order('nome'),
     interno ? sb.from('demandas_edicao').select('videomaker_id').in('client_id', await idsClientesB7(sb)).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado)') : Promise.resolve({ data: [] as any[] })
   ]);
   const abertas: Record<string, number> = {};
@@ -1906,7 +1906,7 @@ async function responsaveisPara(sb: SupabaseClient, cfg: Config, clienteId: stri
   return ((data || []) as any[]).map(p => String(p.nome));
 }
 async function coordenacao(sb: SupabaseClient): Promise<string[]> {
-  const { data } = await sb.from('perfis').select('nome, papel, funcao').eq('estado', 'ativa');
+  const { data } = await sb.from('perfis').select('nome, papel, funcao').eq('agencia_id', AGENCIA_B7).eq('estado', 'ativa');
   return ((data || []) as any[]).filter(p => (p.papel === 'coordenador' || p.funcao === 'coordenador') && !/teste/i.test(p.nome || '')).map(p => String(p.nome));
 }
 /* 4.79.5: avisos organizados por bloco (era "Ó, uns avisos: • …" tudo misturado). Marca pelo NOME COMPLETO — o
@@ -2793,11 +2793,11 @@ async function dadosBomDia(sb: SupabaseClient, cfg: Config): Promise<{ texto: st
   const [{ data: vids }, { data: atr }, { data: des }, { data: desAtr }, { data: gravs }, { data: esp }, { data: cls }, { data: ps }] = await Promise.all([
     sb.from('demandas_edicao').select('codigo, titulo, client_id, videomaker_id, editing_status').in('client_id', idsB7).eq('prazo', hoje).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado,standby)').limit(60),
     sb.from('demandas_edicao').select('codigo, titulo, client_id, videomaker_id, editing_status, prazo').in('client_id', idsB7).lt('prazo', hoje).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado,standby)').order('prazo').limit(200),
-    sb.from('design_resumo').select('titulo, cliente_nome, designer_id, designer_nome, status').in('client_id', idsB7).eq('prazo', hoje).neq('status', 'finalizado').limit(60),
-    sb.from('design_resumo').select('titulo, cliente_nome, designer_id, designer_nome').in('client_id', idsB7).lt('prazo', hoje).neq('status', 'finalizado').limit(200),
+    sb.from('design_resumo').select('titulo, cliente_nome, designer_id, designer_nome, status').or(ouSemCliente(idsB7)).eq('prazo', hoje).neq('status', 'finalizado').limit(60),
+    sb.from('design_resumo').select('titulo, cliente_nome, designer_id, designer_nome').or(ouSemCliente(idsB7)).lt('prazo', hoje).neq('status', 'finalizado').limit(200),
     sb.from('gravacoes').select('nome, data_gravacao, hora_inicio, client_id, videomaker_id, situacao').in('client_id', idsB7).eq('data_gravacao', hoje).is('deleted_at', null).is('archived_at', null).order('hora_inicio', { ascending: true, nullsFirst: false }).limit(20),
     waPadrao(sb).conversas().select('nome, cliente_id, esperando_desde').in('cliente_id', idsB7).eq('arquivada', false).not('esperando_desde', 'is', null).lt('esperando_desde', new Date(Date.now() - 30 * 60_000).toISOString()).order('esperando_desde').limit(30),
-    sb.from('clientes').select('id, nome').eq('agencia_id', AGENCIA_B7), sb.from('perfis').select('id, nome, papel, funcao, estado')
+    sb.from('clientes').select('id, nome').eq('agencia_id', AGENCIA_B7), sb.from('perfis').select('id, nome, papel, funcao, estado').eq('agencia_id', AGENCIA_B7)
   ]);
   const cliente = new Map(((cls || []) as any[]).map(c => [c.id, c.nome]));
   const pessoa = new Map(((ps || []) as any[]).map(p => [p.id, p.nome]));
