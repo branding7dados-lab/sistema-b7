@@ -20,12 +20,13 @@
      rota: 'oportunidades'  só quem abre essa tela
      recurso: 'ia_voz'      só se o recurso estiver liberado para a pessoa
      ia: 'chat'             só se essa parte da IA estiver ligada
+     so_b7: true            nunca para agência parceira (5.24.0)
    O Portal do cliente não recebe novidades.
    ===================================================================== */
 window.B7 = window.B7 || {};
 
 B7.NOVIDADES_VERSOES = [
-  { id: 'v-5.24.0', versao: '5.24.0', em: '2026-12-03T15:00:00-03:00', rota: 'config', funcao: 'admin',
+  { id: 'v-5.24.0', versao: '5.24.0', em: '2026-12-03T15:00:00-03:00', rota: 'config', funcao: 'admin', so_b7: true,
     titulo: 'Agências parceiras',
     itens: ['Agências parceiras: cadastre uma agência que usa o sistema com a marca de vocês, sem ver os seus clientes.'] },
   { id: 'v-5.23.9', versao: '5.23.9', em: '2026-12-01T15:00:00-03:00', rota: 'linhas',

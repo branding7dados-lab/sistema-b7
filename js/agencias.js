@@ -31,6 +31,8 @@ B7.Agencias = (function () {
       '<p class="ag-totais"><span>' + conta(a.usuarios, 'usuário', 'usuários') + '</span><span>' + conta(a.clientes, 'cliente', 'clientes') +
         '</span><span>' + conta(a.conteudos, 'conteúdo', 'conteúdos') + '</span></p>' +
       '<div class="ag-acoes"><button type="button" class="b fina contorno" data-ag-editar>Editar</button>' +
+        /* sem ninguém (o primeiro administrador falhou): dá para criar daqui */
+        (a.ativa && !(Number(a.usuarios) > 0) ? '<button type="button" class="b fina pri" data-ag-admin>Criar administrador</button>' : '') +
         (a.ativa ? '<button type="button" class="b fina perigo" data-ag-suspender>Suspender</button>'
           : '<button type="button" class="b fina contorno" data-ag-reativar>Reativar</button>') + '</div>' +
     '</article>';
@@ -54,9 +56,53 @@ B7.Agencias = (function () {
       const el = alvo.querySelector('[data-ag="' + a.id + '"]');
       if (!el) return;
       el.querySelector('[data-ag-editar]').onclick = () => janela(a, recarregar);
+      const adm = el.querySelector('[data-ag-admin]'); if (adm) adm.onclick = () => janelaAdmin(a, recarregar);
       const sus = el.querySelector('[data-ag-suspender]'); if (sus) sus.onclick = () => situacao(a, false, recarregar);
       const rea = el.querySelector('[data-ag-reativar]'); if (rea) rea.onclick = () => situacao(a, true, recarregar);
     });
+  }
+
+  const camposAdmin = () => '<div class="ag-adm">' +
+    '<div><label class="rot" for="ag-adm-nome">Nome</label><input class="campo" id="ag-adm-nome" maxlength="80" autocomplete="off"></div>' +
+    '<div><label class="rot" for="ag-adm-usuario">Usuário</label><input class="campo" id="ag-adm-usuario" maxlength="32" autocomplete="off" placeholder="ex.: ana.agencia"></div></div>';
+  /* confere nome e usuário do administrador; devolve os campos com problema */
+  function faltaAdmin(m) {
+    const nome = m.querySelector('#ag-adm-nome'), usu = m.querySelector('#ag-adm-usuario'), falta = [];
+    if (!nome.value.trim()) falta.push(nome);
+    if (!/^[a-zA-Z0-9._-]{3,32}$/.test(usu.value.trim())) falta.push(usu);
+    return falta;
+  }
+  const msgFalta = (m, falta) => falta.length === 1 && falta[0] === m.querySelector('#ag-adm-usuario')
+    ? 'O usuário precisa ter de 3 a 32 letras, números, ponto, hífen ou _.' : 'Preencha os campos marcados.';
+  async function criarAdmin(m, agenciaId) {
+    const r = await B7.DB.chamarAuth({ acao: 'agencia_primeiro_admin', agencia_id: agenciaId,
+      nome: m.querySelector('#ag-adm-nome').value.trim(), username: m.querySelector('#ag-adm-usuario').value.trim() });
+    return r;
+  }
+  const senhaUmaVez = (r, titulo) => { if (B7.Usuarios && B7.Usuarios.mostrarSenha) B7.Usuarios.mostrarSenha(r.username, r.senha, titulo, r.nome); };
+
+  /* agência sem ninguém: cria o administrador */
+  function janelaAdmin(a, depois) {
+    const m = B7.UI.modal('<h3>Criar administrador</h3>' +
+      '<p class="ag-aviso">A primeira conta de "' + esc(a.nome) + '". Ela cadastra o resto da equipe.</p>' + camposAdmin() +
+      '<p class="ajuda erro-txt" data-ag-erro></p>' +
+      '<div class="acoes"><button type="button" class="b" data-fecha>Cancelar</button>' +
+      '<button type="button" class="b pri" data-ag-salvar>Criar administrador</button></div>', { extra: 'ag-janela' });
+    const erro = m.querySelector('[data-ag-erro]'), bt = m.querySelector('[data-ag-salvar]');
+    bt.onclick = async () => {
+      erro.textContent = '';
+      m.querySelectorAll('.campo.erro').forEach(c => c.classList.remove('erro'));
+      const falta = faltaAdmin(m);
+      if (falta.length) { falta.forEach(c => c.classList.add('erro')); erro.textContent = msgFalta(m, falta); falta[0].focus(); return; }
+      bt.disabled = true; bt.textContent = 'Criando…';
+      try {
+        const r = await criarAdmin(m, a.id);
+        m.fechar(); depois(); senhaUmaVez(r, 'Administrador criado');
+      } catch (e) {
+        erro.textContent = (e && e.message) || 'Não foi possível criar.';
+        bt.disabled = false; bt.textContent = 'Criar administrador';
+      }
+    };
   }
 
   /* Nova agência (a = null) ou Editar */
@@ -69,9 +115,8 @@ B7.Agencias = (function () {
       '<span class="rot">Módulos liberados</span>' +
       '<div class="ag-mods-grade">' + MODULOS().map(md => '<label class="ag-mod"><input type="checkbox" data-ag-mod="' + esc(md.id) + '"' +
         (marcados.includes(md.id) ? ' checked' : '') + '><span>' + esc(md.rotulo) + '</span></label>').join('') + '</div>' +
-      (nova ? '<span class="rot">Primeiro administrador</span><div class="ag-adm">' +
-        '<div><label class="rot" for="ag-adm-nome">Nome</label><input class="campo" id="ag-adm-nome" maxlength="80" autocomplete="off"></div>' +
-        '<div><label class="rot" for="ag-adm-usuario">Usuário</label><input class="campo" id="ag-adm-usuario" maxlength="32" autocomplete="off" placeholder="ex.: ana.agencia"></div></div>' : '') +
+      (nova ? '<span class="rot">Primeiro administrador</span>' + camposAdmin()
+        : '<p class="ag-aviso">As mudanças de módulos valem quando a equipe da agência abrir o sistema de novo.</p>') +
       '<p class="ajuda erro-txt" data-ag-erro></p>' +
       '<div class="acoes"><button type="button" class="b" data-fecha>Cancelar</button>' +
       '<button type="button" class="b pri" data-ag-salvar>' + (nova ? 'Criar agência' : 'Salvar') + '</button></div>',
@@ -85,16 +130,10 @@ B7.Agencias = (function () {
       m.querySelectorAll('.campo.erro').forEach(c => c.classList.remove('erro'));
       const nome = campo('ag-nome').value.trim();
       const modulos = [...m.querySelectorAll('[data-ag-mod]:checked')].map(c => c.dataset.agMod);
-      const falta = [];
-      if (!nome) falta.push(campo('ag-nome'));
-      if (nova) {
-        if (!campo('ag-adm-nome').value.trim()) falta.push(campo('ag-adm-nome'));
-        if (!/^[a-zA-Z0-9._-]{3,32}$/.test(campo('ag-adm-usuario').value.trim())) falta.push(campo('ag-adm-usuario'));
-      }
+      const falta = (nome ? [] : [campo('ag-nome')]).concat(nova ? faltaAdmin(m) : []);
       if (falta.length) {
         falta.forEach(c => c.classList.add('erro'));
-        erro.textContent = falta.includes(campo('ag-adm-usuario')) && falta.length === 1
-          ? 'O usuário precisa ter de 3 a 32 letras, números, ponto, hífen ou _.' : 'Preencha os campos marcados.';
+        erro.textContent = msgFalta(m, falta);
         falta[0].focus();
         return;
       }
@@ -106,10 +145,8 @@ B7.Agencias = (function () {
           return;
         }
         criadaId = await B7.DB.agenciaSalvar({ id: criadaId, nome, modulos, ativa: true });
-        const r = await B7.DB.chamarAuth({ acao: 'agencia_primeiro_admin', agencia_id: criadaId,
-          nome: campo('ag-adm-nome').value.trim(), username: campo('ag-adm-usuario').value.trim() });
-        m.fechar(); depois();
-        if (B7.Usuarios && B7.Usuarios.mostrarSenha) B7.Usuarios.mostrarSenha(r.username, r.senha, 'Agência criada', r.nome);
+        const r = await criarAdmin(m, criadaId);
+        m.fechar(); depois(); senhaUmaVez(r, 'Agência criada');
       } catch (e) {
         erro.textContent = (criadaId ? 'A agência foi criada, mas o administrador não. ' : '') + ((e && e.message) || 'Não foi possível salvar.');
         bt.disabled = false; bt.textContent = criadaId ? 'Criar o administrador' : (nova ? 'Criar agência' : 'Salvar');

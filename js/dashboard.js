@@ -2026,7 +2026,7 @@ B7.Dashboard = (function () {
     const opInicio = [];
     if (u && !ehCli) {
       if (PM.painelElegivel && PM.painelElegivel()) opInicio.push(['#/painel', 'Painel']);
-      if (B7.Auth.papel() !== 'videomaker') opInicio.push(['#/', 'Panorama']);
+      if (B7.Auth.papel() !== 'videomaker' && (!PM.podeRota || PM.podeRota(''))) opInicio.push(['#/', 'Panorama']);
       (PM.MODULOS || []).forEach(md => { if (PM.temModulo && PM.temModulo(md.id)) opInicio.push(['#/' + md.rotas[0], md.rotulo]); });
     }
     /* zzz72: os ajustes do teleprompter são de quem grava ou coordena */
@@ -2230,7 +2230,9 @@ B7.Dashboard = (function () {
 
     /* zzz247: tudo o que o admin ajusta da equipe, num lugar só */
     const finAdm = !!(B7.Auth && B7.Auth.ehFinanceiro && B7.Auth.ehFinanceiro());
-    const secEquipe = !ehAdm ? '' :
+    /* 5.24.0: na parceira, Equipe e Ausências só com o módulo "equipe" da agência */
+    const semEquipeParc = ehParc && !(B7.Perm && B7.Perm.temModulo && B7.Perm.temModulo('equipe'));
+    const secEquipe = !ehAdm || semEquipeParc ? '' :
       (B7.Equipe && !ehParc || B7.Comunicado ? grupo('Recado e comunicado', 'O recado fica fixo no alto da tela de todo mundo até a data escolhida; o comunicado chega na conversa de cada pessoa.',
         (B7.Equipe && !ehParc ? L({ ic: 'sino', tom: 'violeta', t: 'Recado fixo para a equipe', d: '<span data-recado-d>verificando…</span>', botao: true, acao: 'Escrever', attrs: ' data-recado' }) : '') +
         (B7.Comunicado ? L({ ic: 'sino', tom: 'rosa', t: 'Enviar comunicado', d: 'para toda a equipe ou só para algumas pessoas', botao: true, acao: 'Enviar', attrs: ' data-comunicado' }) : '')) : '') +
@@ -2341,7 +2343,7 @@ B7.Dashboard = (function () {
         B7.Pacotes && B7.Perm && B7.Perm.podeNivel('linhas', 'ver') && !ehParc ? '<div data-pacotes></div>' : '', true],
       ['equipe', 'Equipe', 'usuarios', 'azul', 'Recado, segurança, carga e o que a equipe vê', 'adm', secEquipe, true],
       ['agenda-equipe', 'Ausências e aniversários', 'calendario', 'rosa', 'Férias, folgas e os aniversários da equipe', 'adm',
-        (ehAdm || (B7.Perm && B7.Perm.podeNivel('equipe', 'editar'))) && B7.Equipe ? '<div class="cfg-eq-agenda" data-eq-agenda></div>' : '', true],
+        (ehAdm || (B7.Perm && B7.Perm.podeNivel('equipe', 'editar'))) && B7.Equipe && !semEquipeParc ? '<div class="cfg-eq-agenda" data-eq-agenda></div>' : '', true],
       ['sis-equipe', 'Sistema da equipe', 'tema', 'rosa', 'Módulos, aparência, recursos, IA e textos para todos', 'adm', secSisEquipe, true],
       ['saude', 'Saúde e manutenção', 'raio', 'verde', 'Manutenção, diagnóstico, uso da IA e servidor', 'adm', secSaude, true],
       /* 5.24.0: só o administrador pleno da B7 (o banco confere de novo em agencias_listar/agencia_salvar) */

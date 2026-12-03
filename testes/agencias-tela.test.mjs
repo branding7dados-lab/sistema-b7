@@ -81,6 +81,13 @@ async function contaItens(pg) {
   await pg.keyboard.press('Escape'); await pg.waitForTimeout(200);
   return l;
 }
+/* a novidade da 5.24.0 (só administrador da B7) está na lista de novidades desta pessoa? */
+async function temNovidadeAgencias(pg) {
+  await pg.evaluate(() => B7.Novidades.abrir()); await pg.waitForTimeout(500);
+  const t = await pg.evaluate(() => document.body.innerText);
+  await pg.keyboard.press('Escape'); await pg.waitForTimeout(300);
+  return /cadastre uma agência que usa o sistema/.test(t);
+}
 const texto = (pg, s) => pg.$eval(s, e => e.innerText.replace(/\s+/g, ' ')).catch(() => '');
 
 if (process.env.CAPTURAR) {
@@ -122,11 +129,13 @@ for (const p of ['admin', 'coordenador']) {
   ok(igual(cfg.filter(x => x !== 'agencias'), ANTES[p].cfg) && (p === 'admin') === cfg.includes('agencias'),
     p + ' B7: Configurações iguais' + (p === 'admin' ? ', mais "Agências parceiras"' : ', sem "Agências parceiras"') + ' (' + cfg.join(',') + ')');
   ok(p !== 'admin' || igual(cfg, esperado), p + ' B7: "Agências parceiras" fica no bloco Administração, depois de Saúde');
+  ok(await temNovidadeAgencias(pg) === (p === 'admin'), p + ' B7: a novidade "Agências parceiras" ' + (p === 'admin' ? 'aparece' : 'não aparece'));
   await ctx.close();
 }
 
 /* ------------------------------------------------------------ B7 admin: a tela Agências parceiras */
-{ AGS = [{ id: 'ag1', nome: 'Agência Alfa', ativa: true, modulos: ['clientes', 'linhas'], recursos: {}, criada_em: '2026-12-01T12:00:00Z', usuarios: 3, clientes: 5, conteudos: 40 }];
+{ AGS = [{ id: 'ag1', nome: 'Agência Alfa', ativa: true, modulos: ['clientes', 'linhas'], recursos: {}, criada_em: '2026-12-01T12:00:00Z', usuarios: 3, clientes: 5, conteudos: 40 },
+    { id: 'ag9', nome: 'Agência Sem Ninguém', ativa: true, modulos: [], recursos: {}, criada_em: '2026-12-01T13:00:00Z', usuarios: 0, clientes: 0, conteudos: 0 }];
   pedidos = []; auth = [];
   const { ctx, pg } = await abrir({ sessao: SESSOES.admin, agencia: B7AG });
   await secoesCfg(pg, 'agencias');
@@ -135,6 +144,21 @@ for (const p of ['admin', 'coordenador']) {
   ok(/Agência Alfa/.test(linha) && /Ativa/.test(linha) && /Clientes/.test(linha) && /Linhas editoriais/.test(linha), 'lista: nome, situação e módulos (' + linha.slice(0, 140) + ')');
   ok(/3 usuários/.test(linha) && /5 clientes/.test(linha) && /40 conteúdos/.test(linha), 'lista: os totais de usuários, clientes e conteúdos');
   await print(pg, 'agencias-lista');
+
+  /* agência sem nenhuma conta (o administrador falhou): "Criar administrador" no cartão */
+  ok(!(await pg.$('[data-ag="ag1"] [data-ag-admin]')) && !!(await pg.$('[data-ag="ag9"] [data-ag-admin]')), '"Criar administrador" só no cartão da agência sem nenhuma conta');
+  await pg.click('[data-ag="ag9"] [data-ag-admin]'); await pg.waitForSelector('.ag-janela #ag-adm-usuario', { timeout: 4000 }).catch(() => null);
+  ok(!(await pg.$('.ag-janela #ag-nome')) && !(await pg.$('.ag-janela [data-ag-mod]')), 'a janela pede só o administrador');
+  await pg.fill('#ag-adm-nome', 'Bia Lima'); await pg.fill('#ag-adm-usuario', 'bia');
+  const nSalv = pedidos.filter(p => p[0] === 'agencia_salvar').length;
+  await pg.click('.ag-janela [data-ag-salvar]'); await pg.waitForSelector('.se-modal', { timeout: 6000 }).catch(() => null);
+  const pa9 = auth.find(a => a.acao === 'agencia_primeiro_admin');
+  ok(pa9 && pa9.agencia_id === 'ag9' && pa9.nome === 'Bia Lima' && pa9.username === 'bia' && pedidos.filter(p => p[0] === 'agencia_salvar').length === nSalv,
+    'chama agencia_primeiro_admin na agência (sem regravar a agência)');
+  ok(/Prov-1234-xyz/.test(await texto(pg, '.se-modal')) && /Copiar/.test(await texto(pg, '.se-modal')), 'e mostra a senha provisória uma vez, com "Copiar"');
+  await pg.click('.se-modal [data-fecha]'); await pg.waitForTimeout(700);
+  ok(!(await pg.evaluate(() => document.body.innerText.includes('Prov-1234-xyz'))), 'fechou: a senha some');
+  auth = [];
 
   /* nova agência: 18 módulos desmarcados; salva, cria o administrador e mostra a senha uma vez */
   await pg.click('[data-ag-nova]'); await pg.waitForSelector('.ag-janela #ag-nome', { timeout: 4000 }).catch(() => null);
@@ -149,7 +173,7 @@ for (const p of ['admin', 'coordenador']) {
   const salvo = pedidos.filter(p => p[0] === 'agencia_salvar').pop();
   ok(salvo && salvo[1].p_id === null && salvo[1].p_nome === 'Agência Beta' && igual(salvo[1].p_modulos, []) && salvo[1].p_ativa === true, 'salvar chama agencia_salvar com 0 módulos (' + JSON.stringify(salvo && salvo[1]) + ')');
   const pa = auth.find(a => a.acao === 'agencia_primeiro_admin');
-  ok(pa && pa.agencia_id === 'ag2' && pa.nome === 'Ana Souza' && pa.username === 'ana.beta', 'depois cria o primeiro administrador na agência nova');
+  ok(pa && pa.agencia_id === 'ag3' && pa.nome === 'Ana Souza' && pa.username === 'ana.beta', 'depois cria o primeiro administrador na agência nova');
   const janela = await texto(pg, '.se-modal');
   ok(/ana\.beta/.test(janela) && /Prov-1234-xyz/.test(janela) && /Copiar/.test(janela) && /não aparece de novo/.test(janela), 'mostra o usuário e a senha provisória, com "Copiar"');
   await print(pg, 'agencias-senha');
@@ -161,6 +185,7 @@ for (const p of ['admin', 'coordenador']) {
   await pg.click('[data-ag="ag1"] [data-ag-editar]'); await pg.waitForSelector('.ag-janela #ag-nome', { timeout: 4000 }).catch(() => null);
   ok(await pg.$eval('#ag-nome', e => e.value) === 'Agência Alfa' && await pg.$eval('[data-ag-mod="clientes"]', e => e.checked) && await pg.$eval('[data-ag-mod="linhas"]', e => e.checked) &&
     !(await pg.$eval('[data-ag-mod="roteiros"]', e => e.checked)) && !(await pg.$('.ag-janela #ag-adm-nome')), 'editar abre o nome e os módulos marcados, sem o administrador');
+  ok(/valem quando a equipe da agência abrir o sistema de novo/.test(await texto(pg, '.ag-janela')), 'editar avisa quando os módulos novos passam a valer');
   await pg.check('[data-ag-mod="roteiros"]'); await pg.click('.ag-janela [data-ag-salvar]'); await pg.waitForTimeout(600);
   const ed = pedidos.filter(p => p[0] === 'agencia_salvar').pop()[1];
   ok(ed.p_id === 'ag1' && igual(ed.p_modulos, ['clientes', 'linhas', 'roteiros']) && ed.p_nome === 'Agência Alfa', 'editar salva os módulos novos (' + JSON.stringify(ed) + ')');
@@ -213,16 +238,33 @@ const sessaoParc = Object.assign({}, SESSOES.admin, { id: 'p1', username: 'ana',
     'Configurações: Você, Pessoas e Funções; sem Sistema da equipe, Saúde, Serviços, Agências e Super admin (' + cfg.join(',') + ')');
   await secoesCfg(pg, 'conta');
   ok(await pg.$eval('[data-painel="conta"]', e => !e.hidden).catch(() => false), 'Configurações → Você abre');
-  await secoesCfg(pg, 'equipe');
-  ok(!(await pg.$('[data-eq-2fa]')) && !(await pg.$('[data-recado]')), 'sem a regra de 2 etapas e o recado da equipe (são da B7 inteira)');
+  ok(!cfg.includes('equipe') && !cfg.includes('agenda-equipe'), 'sem o módulo "equipe": sem Equipe e Ausências nas Configurações');
+  ok(await pg.evaluate(() => B7.Auth.superadmin() === null), 'B7.Auth.superadmin() é nulo para a parceira');
+  ok(await pg.evaluate(() => ['', 'tv', 'arquivados', 'diaria', 'previa', 'pedidos', 'gestao', 'super'].every(r => !B7.Perm.podeRota(r)) &&
+    ['config', 'usuarios', 'suporte', 'conversa', 'cliente', 'ajuda'].every(r => B7.Perm.podeRota(r))), 'rotas da agência inteira fechadas; equipe, suporte e conversas abertas');
+  ok(!(await itensMenu(pg)).some(m => ['central', 'arquivados'].includes(m)), 'o menu não tem Panorama nem Arquivados');
+  await pg.evaluate(() => { location.hash = '#/'; }); await pg.waitForTimeout(1200);
+  ok((await pg.evaluate(() => location.hash)) === '#/config?s=conta' && await pg.$eval('[data-painel="conta"]', e => !e.hidden).catch(() => false), 'a casa dela é Configurações → Você ("#/" leva para lá)');
+  ok(!(await temNovidadeAgencias(pg)), 'a novidade "Agências parceiras" não aparece para a parceira');
   ok(erros.length === 0 && await pg.evaluate(() => window.__saiu) === 0, 'e continua sem erro e logada depois de andar pelas telas');
   await print(pg, 'agencias-parceira-config');
+  await ctx.close(); }
+
+/* ------------------------------------------------------------ parceira com o módulo "equipe" */
+{ const { ctx, pg, erros } = await abrir({ sessao: sessaoParc, agencia: Object.assign({}, PARC, { modulos: ['equipe'] }), recusar: true });
+  const cfg = await secoesCfg(pg);
+  ok(cfg.includes('equipe') && cfg.includes('agenda-equipe'), 'com o módulo "equipe": Equipe e Ausências aparecem');
+  await secoesCfg(pg, 'equipe');
+  ok(!(await pg.$('[data-eq-2fa]')) && !(await pg.$('[data-recado]')), 'sem a regra de 2 etapas e o recado da equipe (são da B7 inteira)');
+  ok(erros.length === 0 && await pg.evaluate(() => window.__saiu) === 0, 'sem erro e logada');
   await ctx.close(); }
 
 /* ------------------------------------------------------------ parceira com Clientes liberado */
 { const { ctx, pg } = await abrir({ sessao: sessaoParc, agencia: Object.assign({}, PARC, { modulos: ['clientes'] }) });
   const menu = await itensMenu(pg);
   ok(menu.includes('clientes') && !menu.some(m => m !== 'clientes' && NAV_MODULOS.includes(m)), 'com Clientes liberado, Clientes aparece no menu (e só ele) (' + menu.join(',') + ')');
+  ok(menu.includes('central') && await pg.evaluate(() => B7.Perm.podeRota('') && B7.Perm.podeRota('previa') && B7.Perm.inicio() === '#/'), 'e o Panorama volta a ser a casa dela');
+  ok(!(await temNovidadeAgencias(pg)), 'a novidade "Agências parceiras" também não aparece aqui');
   await print(pg, 'agencias-parceira-menu');
   await ctx.close(); }
 

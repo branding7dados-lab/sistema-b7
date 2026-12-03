@@ -82,7 +82,7 @@ B7.Auth = (function () {
   const ehAdminReal = () => !!(sessao && sessao.papel === 'admin');
   const ehFinanceiro = () => !!(sessao && sessao.papel === 'admin' && sessao.financeiro);
   /* zzz225: super admin ('super' | 'supremo' | null) — da sessão de verdade, nunca da prévia */
-  const superadmin = () => (sessao && sessao.eh_admin && (sessao.superadmin === 'super' || sessao.superadmin === 'supremo') ? sessao.superadmin : null);
+  const superadmin = () => (sessao && sessao.eh_admin && !ehParceira() && (sessao.superadmin === 'super' || sessao.superadmin === 'supremo') ? sessao.superadmin : null);
   /* zzz68: a prévia também carrega a função e os módulos efetivos da
      pessoa (alvo.funcao / alvo.modulos); sem eles, deriva do papel. */
   function simularPapel(papelAlvo, funcoesExtraAlvo, alvo) {

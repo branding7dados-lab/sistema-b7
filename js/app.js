@@ -107,6 +107,8 @@ B7.Rota = (function () {
         location.replace(B7.Perm.inicio());
         return;
       }
+      /* 5.24.0: a casa "#/" fechada (agência parceira sem o módulo) leva ao início dela, sem aviso */
+      if (!partes[0] && B7.Perm.inicio() !== '#/') { location.replace(B7.Perm.inicio()); return; }
       mostrar('tela-dashboard');
       return B7.Dashboard.semPermissao(partes[0] || '');
     }

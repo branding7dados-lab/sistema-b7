@@ -87,7 +87,7 @@ B7.Nav = (function () {
        só aparece para quem tem o módulo Clientes */
     central:     { rota: '#/', rotulo: 'Panorama', curto: 'Panorama', base: [''],
                    pode: () => pode('') && !(papel() === 'videomaker' && perm().painelElegivel()) &&
-                     (ehAdmin() || papel() === 'designer' || !perm().temModulo || perm().temModulo('clientes')) },
+                     (adminB7() || papel() === 'designer' || !perm().temModulo || perm().temModulo('clientes')) },
     clientes:    { rota: '#/clientes', rotulo: 'Clientes', curto: 'Clientes', base: ['clientes', 'cliente'], pode: () => pode('clientes') },
     /* zzz274: projetos avulsos (js/projetos.js) — só aparece quando existe algum */
     projetos:    { rota: '#/projetos', rotulo: 'Projetos avulsos', curto: 'Projetos', id: 'nav-projetos', base: ['projetos'],

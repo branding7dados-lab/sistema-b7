@@ -369,6 +369,7 @@ B7.Novidades = (function () {
     const A = B7.Auth || {}, P = B7.Perm || {};
     const admin = !!(A.ehAdminReal && A.ehAdminReal());
     if (n.para === 'admin' && !admin) return false;
+    if (n.so_b7 && A.ehParceira && A.ehParceira()) return false;   /* 5.24.0: novidade só da B7 não vai para agência parceira */
     if (n.funcao && !admin && !(A.funcao && A.funcao() === n.funcao)) return false;
     if (n.rota && !(P.podeRota && P.podeRota(n.rota))) return false;
     if (n.recurso && B7.Recursos && !B7.Recursos.ligado(n.recurso)) return false;
