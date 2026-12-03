@@ -25,6 +25,9 @@
 window.B7 = window.B7 || {};
 
 B7.NOVIDADES_VERSOES = [
+  { id: 'v-5.24.0', versao: '5.24.0', em: '2026-12-03T15:00:00-03:00', rota: 'config', funcao: 'admin',
+    titulo: 'Agências parceiras',
+    itens: ['Agências parceiras: cadastre uma agência que usa o sistema com a marca de vocês, sem ver os seus clientes.'] },
   { id: 'v-5.23.9', versao: '5.23.9', em: '2026-12-01T15:00:00-03:00', rota: 'linhas',
     titulo: 'Direção visual em cada slide do carrossel',
     itens: ['Na linha editorial, cada slide do carrossel agora tem o campo Direção visual, além de Título e Texto.'] },

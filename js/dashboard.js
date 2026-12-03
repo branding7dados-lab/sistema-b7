@@ -1927,6 +1927,8 @@ B7.Dashboard = (function () {
     limites: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
     grafico: '<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>',
     estrela: '<path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.6-5.1-2.7-5.1 2.7 1-5.6-4.1-4 5.7-.8z"/>',
+    /* 5.24.0: Agências parceiras */
+    predio: '<path d="M4.5 20.5V5.5L12.5 3v17.5M12.5 8.5h7v12M2.5 20.5h19M7.5 8.5h2M7.5 12.5h2M7.5 16.5h2M15.5 12.5h1.5M15.5 16.5h1.5"/>',
     lixo: '<path d="M5 7h14M10 7V5h4v2M6.5 7l.8 12.2a1.5 1.5 0 0 0 1.5 1.3h6.4a1.5 1.5 0 0 0 1.5-1.3L17.5 7"/>'
   });
   const svgF = k => '<svg viewBox="0 0 24 24" aria-hidden="true">' + (ICF[k] || '') + '</svg>';
@@ -2093,8 +2095,10 @@ B7.Dashboard = (function () {
            aparelho volta para o menu).
        As seções de administração viram um mosaico de atalhos.
        ================================================================= */
-    const ehSuper = !!(B7.Auth && B7.Auth.superadmin && B7.Auth.superadmin());
-    const ehSupremo = !!(B7.Auth && B7.Auth.superadmin && B7.Auth.superadmin() === 'supremo');
+    /* 5.24.0: agência parceira — sem Super admin e sem o que vale para a B7 inteira */
+    const ehParc = !!(B7.Auth && B7.Auth.ehParceira && B7.Auth.ehParceira());
+    const ehSuper = !ehParc && !!(B7.Auth && B7.Auth.superadmin && B7.Auth.superadmin());
+    const ehSupremo = ehSuper && B7.Auth.superadmin() === 'supremo';
     const SUPER_AREAS = [
       ['painel', 'Painel do super admin', 'painel', 'violeta', 'alertas, pedidos e o que a equipe fez hoje'],
       ['aprovacoes', 'Pedidos para aprovar', 'caixa', 'rosa', 'o que precisa do seu aval antes de valer'],
@@ -2227,12 +2231,12 @@ B7.Dashboard = (function () {
     /* zzz247: tudo o que o admin ajusta da equipe, num lugar só */
     const finAdm = !!(B7.Auth && B7.Auth.ehFinanceiro && B7.Auth.ehFinanceiro());
     const secEquipe = !ehAdm ? '' :
-      (B7.Equipe || B7.Comunicado ? grupo('Recado e comunicado', 'O recado fica fixo no alto da tela de todo mundo até a data escolhida; o comunicado chega na conversa de cada pessoa.',
-        (B7.Equipe ? L({ ic: 'sino', tom: 'violeta', t: 'Recado fixo para a equipe', d: '<span data-recado-d>verificando…</span>', botao: true, acao: 'Escrever', attrs: ' data-recado' }) : '') +
+      (B7.Equipe && !ehParc || B7.Comunicado ? grupo('Recado e comunicado', 'O recado fica fixo no alto da tela de todo mundo até a data escolhida; o comunicado chega na conversa de cada pessoa.',
+        (B7.Equipe && !ehParc ? L({ ic: 'sino', tom: 'violeta', t: 'Recado fixo para a equipe', d: '<span data-recado-d>verificando…</span>', botao: true, acao: 'Escrever', attrs: ' data-recado' }) : '') +
         (B7.Comunicado ? L({ ic: 'sino', tom: 'rosa', t: 'Enviar comunicado', d: 'para toda a equipe ou só para algumas pessoas', botao: true, acao: 'Enviar', attrs: ' data-comunicado' }) : '')) : '') +
       grupo('Segurança da equipe', 'Vale para todas as contas da equipe. O banco confere de novo em cada ação.',
         /* 4.86.0: 2 etapas da equipe e sessões são Pessoas e acessos — não aparecem para o Financeiro */
-        (finAdm ? '' : L({ ic: 'escudo', tom: 'verde', t: 'Verificação em 2 etapas', d: 'quem precisa ligar ao entrar',
+        (finAdm || ehParc ? '' : L({ ic: 'escudo', tom: 'verde', t: 'Verificação em 2 etapas', d: 'quem precisa ligar ao entrar',
             dir: '<select class="cfg-sel" data-eq-2fa aria-label="Verificação em 2 etapas para a equipe" disabled><option value="">verificando…</option></select>' })) +
         (B7.Sessoes && !finAdm ? L({ ic: 'celular', tom: 'azul', t: 'Sessões ativas', d: 'em quais aparelhos cada conta está aberta; encerre uma sessão', botao: true, acao: 'Ver', attrs: ' data-sessoes' }) : '') +
         (B7.Equipe ? L({ ic: 'exportar', tom: 'violeta', t: 'Exportar lista da equipe', d: 'planilha com nome, função, situação, último acesso, aniversário e ausência', botao: true, acao: 'Exportar', attrs: ' data-eq-csv' }) : '')) +
@@ -2262,7 +2266,7 @@ B7.Dashboard = (function () {
           attrs: ' data-modulo="' + m.id + '"', dir: chave('mod_' + m.id, ligado, (ligado ? 'Desligar ' : 'Religar ') + m.rotulo) });
       }).join('');
     }
-    const secSisEquipe = !ehAdm ? '' :
+    const secSisEquipe = !ehAdm || ehParc ? '' :
       (ehAdm && B7.Aparencia ? grupo('Aparência do sistema', 'Vale para toda a equipe (é o padrão de quem não escolheu a sua).',
         L({ ic: 'tema', tom: 'rosa', t: 'Paleta da equipe', d: '<span data-ap-d>' + esc(B7.Aparencia.resumo()) + '</span>', botao: true, attrs: ' data-aparencia' }) +
         /* zzz231: a abertura de todo mundo ou de uma pessoa só */
@@ -2295,7 +2299,7 @@ B7.Dashboard = (function () {
         '<div id="cfg-google">' + L({ ic: 'google', tom: 'azul', t: 'Google Agenda', d: 'verificando…',
             dir: '<span class="cfg-ponto pulsa"></span>' }) + '</div>') : '');
 
-    const secSaude = !ehAdm ? '' :
+    const secSaude = !ehAdm || ehParc ? '' :
       (ehAdm && B7.Manutencao ? grupo('Manutenção', 'Administradores continuam usando normalmente. É uma trava de tela: não altera regra de acesso.',
         L({ ic: 'acesso', tom: 'laranja', t: 'Modo manutenção', d: '<span data-mn-d>' + esc(B7.Manutencao.descricao()) + '</span>', botao: true, attrs: ' data-manutencao',
             dir: '<span class="cfg-valor' + (B7.Manutencao.fase() === 'nenhuma' ? '' : ' erro') + '" data-mn-v>' +
@@ -2334,12 +2338,15 @@ B7.Dashboard = (function () {
       ['pessoas', 'Pessoas e acessos', 'usuarios', 'azul', 'Contas, senhas, funções e módulos', 'adm', ehAdm && pode('usuarios') && B7.Usuarios ? hospede('usuarios') : '', true],
       ['funcoes', 'Funções e permissões', 'escudo', 'violeta', 'O que cada função e cada pessoa pode fazer', 'adm', ehAdm && pode('usuarios') && B7.Usuarios && B7.Usuarios.montarMatriz ? hospede('matriz') : '', true],
       ['pacotes', 'Serviços contratados', 'pacote', 'verde', 'O que cada cliente contrata por mês', 'adm',
-        B7.Pacotes && B7.Perm && B7.Perm.podeNivel('linhas', 'ver') ? '<div data-pacotes></div>' : '', true],
+        B7.Pacotes && B7.Perm && B7.Perm.podeNivel('linhas', 'ver') && !ehParc ? '<div data-pacotes></div>' : '', true],
       ['equipe', 'Equipe', 'usuarios', 'azul', 'Recado, segurança, carga e o que a equipe vê', 'adm', secEquipe, true],
       ['agenda-equipe', 'Ausências e aniversários', 'calendario', 'rosa', 'Férias, folgas e os aniversários da equipe', 'adm',
         (ehAdm || (B7.Perm && B7.Perm.podeNivel('equipe', 'editar'))) && B7.Equipe ? '<div class="cfg-eq-agenda" data-eq-agenda></div>' : '', true],
       ['sis-equipe', 'Sistema da equipe', 'tema', 'rosa', 'Módulos, aparência, recursos, IA e textos para todos', 'adm', secSisEquipe, true],
-      ['saude', 'Saúde e manutenção', 'raio', 'verde', 'Manutenção, diagnóstico, uso da IA e servidor', 'adm', secSaude, true]
+      ['saude', 'Saúde e manutenção', 'raio', 'verde', 'Manutenção, diagnóstico, uso da IA e servidor', 'adm', secSaude, true],
+      /* 5.24.0: só o administrador pleno da B7 (o banco confere de novo em agencias_listar/agencia_salvar) */
+      ['agencias', 'Agências parceiras', 'predio', 'violeta', 'Agências que usam o sistema, os módulos de cada uma e a suspensão', 'adm',
+        ehAdm && pode('usuarios') && !ehParc && B7.Agencias ? '<div data-agencias></div>' : '', true]
     ].concat(ehSuper && B7.Super ? SUPER_AREAS.map(([k, r, icone, tom, d]) =>
       ['super-' + k, r, icone, tom, d.charAt(0).toUpperCase() + d.slice(1), 'super', hospede('super:' + k) + (k === 'uso' ? secBackup : ''), true]) : [])
       .filter(x => x[6]);
@@ -2384,6 +2391,7 @@ B7.Dashboard = (function () {
     const p = painel();
     p.querySelectorAll('[data-abrir-perfil]').forEach(b => b.onclick = () => irSecao('conta'));
     if (B7.Pacotes) p.querySelectorAll('[data-pacotes]').forEach(el => B7.Pacotes.montar(el));
+    if (B7.Agencias) p.querySelectorAll('[data-agencias]').forEach(el => B7.Agencias.montar(el));
     if (B7.Perfil && B7.Perfil.montar) p.querySelectorAll('[data-perfil]').forEach(el => B7.Perfil.montar(el, el.dataset.perfil));
     /* zzz247: equipe — agenda, recado, exportar e a regra de 2 etapas */
     if (B7.Equipe) {

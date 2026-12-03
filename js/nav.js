@@ -72,10 +72,12 @@ B7.Nav = (function () {
   const pode = r => !!(perm() && perm().podeRota(r));
   const papel = () => (B7.Auth && B7.Auth.papel && B7.Auth.papel()) || null;
   const ehAdmin = () => papel() === 'admin';
+  /* 5.24.0: administrador de agência parceira não ganha os itens que o administrador da B7 tem sem módulo */
+  const adminB7 = () => ehAdmin() && !(B7.Auth && B7.Auth.ehParceira && B7.Auth.ehParceira());
 
   const ITENS = {
     /* zzz266: Gestão — painel do dono, saúde dos clientes e pedidos (só admin) */
-    gestao:      { rota: '#/gestao', rotulo: 'Gestão', curto: 'Gestão', id: 'nav-gestao', base: ['gestao'], pode: () => ehAdmin() },
+    gestao:      { rota: '#/gestao', rotulo: 'Gestão', curto: 'Gestão', id: 'nav-gestao', base: ['gestao'], pode: () => adminB7() },
     painel:      { rota: '#/painel', rotulo: 'Painel', curto: 'Painel', id: 'nav-painel', base: ['painel'],
                    pode: () => !!(perm() && perm().painelElegivel()) },
     /* Central: para o Designer (papel) a rota "#/" é a Central de Design;
@@ -112,7 +114,7 @@ B7.Nav = (function () {
     /* 4.38.0: dash de operações (js/operacoes.js) — equipe interna */
     operacoes:   { rota: '#/operacoes', rotulo: 'Operações', curto: 'Operações', base: ['operacoes'], pode: () => !!(B7.Auth && B7.Auth.usuario() && !B7.Auth.ehCliente()) && pode('operacoes') },
     /* 4.36.0: painel do site da agência (js/site-painel.js) — só admin */
-    site:        { rota: '#/site', rotulo: 'Site', curto: 'Site', base: ['site'], pode: () => ehAdmin() || pode('site') },
+    site:        { rota: '#/site', rotulo: 'Site', curto: 'Site', base: ['site'], pode: () => adminB7() || pode('site') },
     lixeira:     { rota: '#/lixeira', rotulo: 'Lixeira', curto: 'Lixeira', base: ['lixeira'], pode: () => pode('lixeira') },
     usuarios:    { rota: '#/usuarios', rotulo: 'Usuários e acessos', curto: 'Usuários', base: ['usuarios'], pode: () => pode('usuarios') },
     /* Configurações na lateral só para o admin (as preferências de todo

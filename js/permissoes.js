@@ -156,11 +156,16 @@ B7.Perm = (function () {
   /* 4.86.0: Financeiro = administrador sem WhatsApp e sem Pessoas e acessos */
   const souFinanceiro = () => !!(B7.Auth && B7.Auth.ehFinanceiro && B7.Auth.ehFinanceiro());
   const SEM_FINANCEIRO = ['whatsapp', 'usuarios'];
+  /* 5.24.0: AGÊNCIA PARCEIRA — só os módulos que a B7 liberou para a agência, administrador dela inclusive.
+     Rotas sem módulo que são só da B7 (Gestão, Super admin) não abrem para ela. */
+  const parceira = () => !!(B7.Auth && B7.Auth.ehParceira && B7.Auth.ehParceira());
+  const daAgencia = id => { if (!parceira()) return true; const a = B7.Auth.agencia && B7.Auth.agencia(); return !!(a && Array.isArray(a.modulos) && a.modulos.includes(id)); };
+  const SO_B7 = ['gestao', 'super'];
   function modulosEfetivos() {
     if (semSessao() || papel() === 'cliente') return [];
-    if (souAdmin()) return MODULOS.map(m => m.id).filter(id => !(souFinanceiro() && SEM_FINANCEIRO.includes(id)) && !desligado(id));
+    if (souAdmin()) return MODULOS.map(m => m.id).filter(id => !(souFinanceiro() && SEM_FINANCEIRO.includes(id)) && !desligado(id) && daAgencia(id));
     const doBanco = B7.Auth && B7.Auth.modulos ? B7.Auth.modulos() : null;
-    return (doBanco || PADRAO_FUNCAO[funcao()] || []).filter(id => !desligado(id));
+    return (doBanco || PADRAO_FUNCAO[funcao()] || []).filter(id => !desligado(id) && daAgencia(id));
   }
   const temModulo = id => modulosEfetivos().includes(id);
   /* zzz215: nível dentro do módulo — 'sem' | 'ver' | 'editar' | 'total'.
@@ -313,6 +318,7 @@ B7.Perm = (function () {
     if (base === 'painel') return painelElegivel();
     if (desligado(ROTA_MODULO[base])) return false;   /* 4.92.0: desligado para a agência, admin inclusive */
     if (souAdmin() && souFinanceiro() && SEM_FINANCEIRO.includes(base)) return false;
+    if (parceira() && (SO_B7.includes(base) || (ROTA_MODULO[base] && !temModulo(ROTA_MODULO[base])))) return false;
     if (souAdmin()) return true;
     if (ROTAS_INTERNAS.includes(base)) return true;
     /* Arquivados é ferramenta de gestão (restaura gravações): equipe */

@@ -411,6 +411,8 @@ B7.Topo = (function () {
       (m === v ? ' on' : '') + '" data-tema-modo="' + v + '">' + ic + '<span>' + tx + '</span></button>';
     const cliente = B7.Auth.ehCliente && B7.Auth.ehCliente();
     const naContaDeOutro = !!(B7.Auth.naContaDeOutro && B7.Auth.naContaDeOutro());
+    /* 5.24.0: Super admin é da B7 — nunca aparece para agência parceira */
+    const sup = !(B7.Auth.ehParceira && B7.Auth.ehParceira()) && B7.Auth.superadmin ? B7.Auth.superadmin() : null;
     const papeis = funcoesDoUsuario(u).split(' · ').filter(Boolean);
     const animOn = !(B7.Desempenho && B7.Desempenho.animacoesLigadas) || B7.Desempenho.animacoesLigadas();
     return '<div class="tc">' +
@@ -419,8 +421,8 @@ B7.Topo = (function () {
         '<span class="tc-av"><span class="tp-conta-av av-pessoa' + (u.avatar_url ? ' com-foto' : tom) + '">' + foto + '</span></span>' +
         '<span class="tc-id"><b>' + esc(u.nome || u.username) + '</b>' +
           '<small>@' + esc(u.username || '') + '</small>' +
-          '<span class="tc-papeis">' + (B7.Auth.superadmin && B7.Auth.superadmin() && !naContaDeOutro
-            ? '<i class="tc-super' + (B7.Auth.superadmin() === 'supremo' ? ' supremo' : '') + '">' + (B7.Auth.superadmin() === 'supremo' ? 'Programador' : 'Super admin') + '</i>' : '') +
+          '<span class="tc-papeis">' + (sup && !naContaDeOutro
+            ? '<i class="tc-super' + (sup === 'supremo' ? ' supremo' : '') + '">' + (sup === 'supremo' ? 'Programador' : 'Super admin') + '</i>' : '') +
             papeis.map(x => '<i>' + esc(x) + '</i>').join('') + '</span></span>' +
       '</div>' +
       '<div class="tc-lista">' +
@@ -433,7 +435,7 @@ B7.Topo = (function () {
         (!cliente && B7.CentralN7 && B7.CentralN7.temCentral() ? item('data-conta="central"', B7.CentralN7.ICONE, 'laranja', 'Central dos sistemas', 'ir para os outros sistemas da casa') : '') +
         item('data-conta="perfil"', IC.perfil, 'violeta', 'Meu perfil', 'foto, nome, senha e notificações') +
         (!cliente && B7.Perm && B7.Perm.podeRota('config') ? item('data-conta="config"', IC.config, 'azul', 'Preferências e configurações', 'tema, tela inicial e ajustes do aparelho') : '') +
-        (B7.Auth && B7.Auth.superadmin && B7.Auth.superadmin() ? item('data-conta="super"', IC.coroa, 'roxo', B7.Auth.superadmin() === 'supremo' ? 'Super admin · programador' : 'Super admin', 'administradores, aprovações, segurança e o sistema todo') : '') +
+        (sup ? item('data-conta="super"', IC.coroa, 'roxo', sup === 'supremo' ? 'Super admin · programador' : 'Super admin', 'administradores, aprovações, segurança e o sistema todo') : '') +
         (B7.Perm && B7.Perm.podeConfig('usuarios') && !cliente ? item('data-conta="usuarios"', IC.usuarios, 'verde', 'Usuários e acessos', 'contas da equipe e dos clientes') : '') +
         (!cliente ? item('data-conta="ajuda"', IC.ajuda, 'ciano', 'Ajuda e tutoriais', 'um passo a passo para cada parte do sistema') : '') +
         item('data-conta="suporte"', IC.suporte, 'rosa', cliente ? 'Suporte' : 'Suporte e feedback', cliente ? 'tirar uma dúvida ou relatar um problema' : 'relatar um problema, mandar uma ideia ou tirar uma dúvida') +
