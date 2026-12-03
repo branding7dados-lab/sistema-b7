@@ -45,6 +45,7 @@
 
 import webpush from 'npm:web-push@3.6.7';
 import { comCors, iguais } from '../_shared/cors.ts';
+import { agenciaDe, recusaParceira } from '../_shared/agencia.ts';
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
 const VERSAO = '2026-10-29-zzz299';
@@ -333,6 +334,7 @@ Deno.serve(comCors(async (req: Request) => {
 
     const { data: perfil } = await sb.from('perfis').select('id, estado').eq('id', user.id).maybeSingle();
     if (!perfil || perfil.estado !== 'ativa') return json({ ok: false, motivo: 'perfil_inativo', versao: VERSAO }, 403);
+    const recusa = recusaParceira(await agenciaDe(sb, user.id)); if (recusa) return recusa;
 
     const endpoint = typeof corpo.endpoint === 'string' ? corpo.endpoint : '';
     const { data: insc } = await sb.from('push_subscricoes')

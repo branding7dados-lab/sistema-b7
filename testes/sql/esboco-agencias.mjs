@@ -40,7 +40,9 @@ const argsOk = (args) => {
     else if (args[i] === ',' && prof === 0) { partes.push(args.slice(ini, i).trim()); ini = i + 1; }
   }
   partes.push(args.slice(ini).trim());
-  return partes.every((a) => TIPO_BASE.test(a) || TIPO_BASE.test(a.replace(/^\S+\s+/, '')));
+  const tipoTab = (t) => { const m = /^(?:public\.)?"?([A-Za-z0-9_]+)"?$/.exec(t); return !!m && nomesTab.has(m[1]); };
+  const tipoOk = (t) => TIPO_BASE.test(t) || tipoTab(t);
+  return partes.every((a) => tipoOk(a) || tipoOk(a.replace(/^\S+\s+/, '')));
 };
 
 const out = [];
@@ -81,9 +83,27 @@ for (const t of tabelas) {
 }
 L();
 
-L('-- Funções que aparecem em políticas (stubs: booleanas retornam true; corpos reais não são copiados)');
-for (const f of funcoes.filter((x) => x.em_politica)) {
+L('-- Funções do inventário (stubs: booleanas retornam true; corpos reais não são copiados)');
+for (const f of funcoes) {
   const ret = f.retorno || '';
+  const sof = /^setof\s+(?:public\.)?"?([A-Za-z0-9_]+)"?$/i.exec(ret);
+  if (sof && nomesTab.has(sof[1]) && argsOk(f.args) && !/(^|, )(out|inout|variadic) /i.test(f.args || '')) {
+    L(`create or replace function public.${id(f.nome)}(${f.args || ''}) returns setof public.${id(sof[1])} language sql stable as $$ select * from public.${id(sof[1])} where false $$;`);
+    L(`grant execute on function public.${id(f.nome)}(${f.args || ''}) to authenticated, anon;`);
+    continue;
+  }
+  const tab = /^table\((.*)\)$/is.exec(ret);
+  if (tab && argsOk(f.args) && !/(^|, )(out|inout|variadic) /i.test(f.args || '')) {
+    const cols = []; let prof = 0, ini = 0; const T = tab[1];
+    for (let i = 0; i <= T.length; i++) {
+      if (T[i] === '(') prof++; else if (T[i] === ')') prof--;
+      else if ((T[i] === ',' && prof === 0) || i === T.length) { cols.push(T.slice(ini, i).trim()); ini = i + 1; }
+    }
+    const def = cols.map((c) => { const m = /^(\S+)\s+(.+)$/s.exec(c); return { n: m[1], t: tipo(m[2]) }; });
+    L(`create or replace function public.${id(f.nome)}(${f.args || ''}) returns table(${def.map((c) => `${c.n} ${c.t}`).join(', ')}) language sql stable as $$ select ${def.map((c) => `null::${c.t}`).join(', ')} where false $$;`);
+    L(`grant execute on function public.${id(f.nome)}(${f.args || ''}) to authenticated, anon;`);
+    continue;
+  }
   if (/^(setof|table|trigger|record)/i.test(ret) || /(^|, )(out|inout|variadic) /i.test(f.args || '') || !argsOk(f.args)) {
     L(`-- ignorada (assinatura não suportada no esboço): ${f.nome}(${f.args}) returns ${ret}`);
     continue;
@@ -113,7 +133,7 @@ L();
 
 L('-- Views (cada uma carregada com tolerância a falha; o .sh confere quantas carregaram)');
 if (views.length) {
-  L('create temp table _views_pend (nome text primary key, ddl text not null, ok boolean not null default false);');
+  L('create temp table _views_pend (nome text primary key, ddl text not null, ok boolean not null default false, erro text);');
   for (const v of views) {
     const opc = v.invoker ? ' with (security_invoker = true)' : '';
     let corpo;
@@ -134,12 +154,12 @@ begin
         update _views_pend set ok = true where nome = r.nome;
         progresso := true;
       exception when others then
-        null; -- tenta de novo na próxima passada (dependência de outra view)
+        update _views_pend set erro = sqlerrm where nome = r.nome; -- tenta de novo na próxima passada (dependência de outra view)
       end;
     end loop;
   end loop;
-  for r in select nome from _views_pend where not ok order by nome loop
-    raise warning 'view % não carregou no esboço', r.nome;
+  for r in select nome, erro from _views_pend where not ok order by nome loop
+    raise warning 'view % não carregou no esboço: %', r.nome, r.erro;
   end loop;
   for r in select nome from _views_pend where ok order by nome loop
     execute format('grant select on public.%I to authenticated', r.nome);

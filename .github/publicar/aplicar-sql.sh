@@ -4,6 +4,9 @@
 #   • aplica pela API de gestão do Supabase (SUPABASE_ACCESS_TOKEN + PROJETO);
 #   • registra; no primeiro erro, para e falha (as seguintes não rodam).
 # Uso: aplicar-sql.sh arquivo1.sql arquivo2.sql …   (o sql.yml passa os arquivos NOVOS do merge)
+#      aplicar-sql.sh --verificar   roda public.agencias_verificar() (zzz401) e falha se o json não tiver "ok": true
+#                                   ou tiver "erro" (lido com python3; a resposta só traz nomes de objetos e contagens)
+# Falha da API: imprime só o código HTTP e a 1ª linha da mensagem (até 200 caracteres), nunca a resposta crua.
 # Teste local: B7_SQL_LOCAL="<conexão psql>" (testes/sql/aplicar.sh)
 set -euo pipefail
 VERSAO="${GITHUB_SHA:-local}"
@@ -18,10 +21,48 @@ consulta() {   # $1 = arquivo com o SQL; imprime a resposta
   python3 -c "import json,sys; print(json.dumps({'query': open(sys.argv[1]).read()}))" "$1" > "$corpo"
   codigo=$(curl -sS -o "$resp" -w '%{http_code}' -X POST "https://api.supabase.com/v1/projects/$PROJETO/database/query" \
     -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data @"$corpo")
-  cat "$resp"
-  case "$codigo" in 2*) ;; *) echo; echo "HTTP $codigo" >&2; return 1;; esac
+  case "$codigo" in
+    2*) cat "$resp" ;;
+    *)  # falha da API: só o código e a 1ª linha da mensagem (até 200 caracteres) — nunca a resposta crua
+        echo "HTTP $codigo" >&2
+        python3 - "$resp" >&2 <<'PY' || true
+import json, sys
+try:
+    d = json.load(open(sys.argv[1], encoding='utf-8'))
+    m = d.get('message', '') if isinstance(d, dict) else ''
+except Exception:
+    m = ''
+print((str(m).splitlines() or [''])[0][:200])
+PY
+        return 1 ;;
+  esac
 }
 sql() { local f; f=$(mktemp); printf '%s' "$1" > "$f"; consulta "$f"; }
+
+if [ "${1:-}" = "--verificar" ]; then
+  if ! r=$(sql "select public.agencias_verificar() as verificacao;"); then
+    echo "::error::não consegui rodar a verificação de isolamento das agências"; exit 1
+  fi
+  echo "$r"
+  # json: {"ok": true, …} (psql local) ou [{"verificacao": {…}}] (API); passa só com ok == true e sem "erro"
+  if ! printf '%s' "$r" | python3 -c '
+import json, sys
+try:
+    d = json.loads(sys.stdin.read())
+except Exception:
+    sys.exit(1)
+if isinstance(d, list):
+    d = d[0] if d else {}
+if isinstance(d, dict) and "verificacao" in d:
+    d = d["verificacao"]
+if isinstance(d, str):
+    d = json.loads(d)
+sys.exit(0 if isinstance(d, dict) and d.get("ok") is True and "erro" not in d else 1)
+'; then
+    echo "::error::verificação de isolamento das agências falhou — veja a lista acima"; exit 1
+  fi
+  echo "✓ isolamento das agências conferido"; exit 0
+fi
 
 # só nomes no padrão (o nome entra numa consulta), em ordem de número
 lista=()

@@ -391,6 +391,7 @@ descreva a falha num lugar público.
 | `docs/IA.md` | como a IA é usada e os limites dela |
 | `docs/BRAND.md` | identidade visual |
 | `docs/CHECKLIST_TESTES.md` | roteiro de teste manual |
+| `supabase/sql/AGENCIAS.md` | agências parceiras: regras para toda migração nova, ensaio, runbook e destrava de emergência |
 | `docs/relatorios/RELATORIO_HISTORICO_COMPLETO.md` | a história do sistema |
 
 ---
