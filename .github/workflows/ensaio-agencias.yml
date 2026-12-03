@@ -23,7 +23,7 @@ jobs:
       PROJETO: rartcafydsaocdzshqcx
     steps:
       - uses: actions/checkout@v4
-      - name: Ensaiar zzz396..zzz401 (aborta no fim)
+      - name: Ensaiar zzz396..zzz403 (aborta no fim)
         run: |
           if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then echo "::error::SUPABASE_ACCESS_TOKEN não configurado"; exit 1; fi
           sqlf=$(mktemp); corpo=$(mktemp); resp=$(mktemp)

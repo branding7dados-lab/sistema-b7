@@ -14,6 +14,8 @@ quando uma delas é quebrada.
 | `zzz399_agencias_rpcs.sql` | linha de guarda nas funções `security definer` que `authenticated` executa |
 | `zzz400_agencias_storage.sql` | `agencia_camada` em `storage.objects` |
 | `zzz401_agencias_verificacao.sql` | `agencias_verificar()` e a lista `agencias_funcoes_sem_guarda` |
+| `zzz402_agencias_etapa2.sql` | `agencias_exigir_isolamento()`, cadastro (`agencias_listar`, `agencia_salvar`, `minha_agencia_info`), módulos por agência (`_<nome>_base` + embrulho em `modulos_efetivos`/`modulos_niveis`/`tem_acesso_modulo`/`nivel_modulo`), chaves liberadas de `sistema_config`, guarda fora das RPCs de inicialização sem dado de cliente, perfil novo só em agência ativa |
+| `zzz403_encerrar_sessoes.sql` | `auth_encerrar_sessoes(uuid[])`: apaga `auth.sessions` e `auth.refresh_tokens` das pessoas dadas (só `service_role`; usada pelo `b7-auth`, que antes chamava `signOut` com o id e não derrubava nada) |
 
 ---
 
@@ -181,3 +183,19 @@ ajudantes, em `sou_admin_pleno` nem na `agencias_verificar()`. Se houver agênci
 ele para (a parceira passaria a ver dados da B7) — só com decisão explícita descomente a linha
 `set local agencias.emergencia_com_parceiras = 'sim';`. Depois dele a verificação fica vermelha até
 uma migração nova (número novo) repor a camada. Teste: `bash testes/sql/agencias.sh`.
+
+---
+
+## Regra para migrações novas (zzz402 em diante)
+
+**Da zzz402 em diante, sem `begin`/`commit` próprios; o aplicador envolve e verifica na mesma
+transação.** O `aplicar-sql.sh` manda `begin; <arquivo>; <agencias_exigir_isolamento() se a função
+existir>; commit;` numa consulta só — a existência é conferida depois do arquivo, então a própria `zzz402`
+(que cria a função) já é verificada. Se a verificação falhar,
+a migração inteira volta — nada vaza e nada fica registrado em `b7_migracoes`. É recusado antes de
+rodar (`::error::`) o arquivo com `begin;`, `commit;`, `rollback;` ou `start transaction;` sozinho na
+linha (com `;`, sem diferenciar maiúsculas), ou com `; commit;`/`; rollback;` na mesma linha. O `begin`
+de função plpgsql (sem `;`) e o `end;` do corpo da função são normais e passam. A `zzz401` e anteriores continuam como eram.
+
+**Rodar de novo a `zzz397` ou a `zzz401` à mão desfaz o que a `zzz402` mudou nelas** (a `agencia_camada` de
+`sistema_config` com as chaves liberadas e a contagem da parceira em `agencias_verificar()`): rode a `zzz402` de novo logo depois.

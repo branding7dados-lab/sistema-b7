@@ -9,6 +9,7 @@
 # Falha da API: imprime só o código HTTP e a 1ª linha da mensagem (até 200 caracteres), nunca a resposta crua.
 # Teste local: B7_SQL_LOCAL="<conexão psql>" (testes/sql/aplicar.sh)
 set -euo pipefail
+tmps=(); trap 'rm -f "${tmps[@]}"' EXIT
 VERSAO="${GITHUB_SHA:-local}"
 
 consulta() {   # $1 = arquivo com o SQL; imprime a resposta
@@ -17,7 +18,7 @@ consulta() {   # $1 = arquivo com o SQL; imprime a resposta
     return
   fi
   local corpo resp codigo
-  corpo=$(mktemp); resp=$(mktemp)
+  corpo=$(mktemp); resp=$(mktemp); tmps+=("$corpo" "$resp")
   python3 -c "import json,sys; print(json.dumps({'query': open(sys.argv[1]).read()}))" "$1" > "$corpo"
   codigo=$(curl -sS -o "$resp" -w '%{http_code}' -X POST "https://api.supabase.com/v1/projects/$PROJETO/database/query" \
     -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data @"$corpo")
@@ -37,7 +38,7 @@ PY
         return 1 ;;
   esac
 }
-sql() { local f; f=$(mktemp); printf '%s' "$1" > "$f"; consulta "$f"; }
+sql() { local f; f=$(mktemp); tmps+=("$f"); printf '%s' "$1" > "$f"; consulta "$f"; }
 
 if [ "${1:-}" = "--verificar" ]; then
   if ! r=$(sql "select public.agencias_verificar() as verificacao;"); then
@@ -82,8 +83,23 @@ for a in "${lista[@]}"; do
   if printf '%s' "$tem" | grep -Eq '(^|[^0-9])1([^0-9]|$)'; then ja=$(sql "select count(*) as n from public.b7_migracoes where arquivo = '$nome';" || echo ERRO); fi
   if printf '%s' "$ja" | grep -Eq '(^|[^0-9])1([^0-9]|$)'; then echo "↷ $nome já aplicada — pulando"; continue; fi
   if printf '%s' "$ja" | grep -q ERRO; then echo "::error::não consegui conferir $nome no banco"; exit 1; fi
+  num=$((10#$(printf '%s' "$nome" | sed -E 's/^zzz([0-9]+)_.*/\1/')))
+  alvo="$a"
+  if [ "$num" -ge 402 ]; then
+    # zzz402 em diante: o aplicador embrulha em begin/commit e confere o isolamento das agências na MESMA transação
+    # (se a verificação falhar, tudo volta). Por isso o arquivo não pode ter begin/commit/rollback próprios.
+    if grep -Eiq '^[[:space:]]*(begin|start[[:space:]]+transaction|commit|rollback)([[:space:]]+(work|transaction))?[[:space:]]*;[[:space:]]*(--.*)?$' "$a" \
+      || grep -Eiq ';[[:space:]]*(commit|rollback)([[:space:]]+(work|transaction))?[[:space:]]*;' "$a"; then
+      echo "::error::$nome tem begin/commit/rollback próprio — da zzz402 em diante o aplicador envolve a transação; tire essas linhas"; exit 1
+    fi
+    alvo=$(mktemp); tmps+=("$alvo")
+    # a existência da função é decidida DEPOIS do arquivo, na mesma transação: a migração que a cria (zzz402) também é conferida
+    { printf 'begin;\n'; cat "$a"; printf '\n;\n'
+      printf 'do $$ begin if to_regprocedure($f$public.agencias_exigir_isolamento()$f$) is not null then perform public.agencias_exigir_isolamento(); end if; end $$;\n'
+      printf 'commit;\n'; } > "$alvo"
+  fi
   echo "▶ aplicando $nome"
-  if ! consulta "$a"; then echo "::error::$nome falhou — as migrações seguintes não foram aplicadas"; exit 1; fi
+  if ! consulta "$alvo"; then echo "::error::$nome falhou — as migrações seguintes não foram aplicadas"; exit 1; fi
   sql "insert into public.b7_migracoes (arquivo, versao) values ('$nome', '${VERSAO:0:40}') on conflict (arquivo) do nothing;" >/dev/null
   echo "✓ $nome"
 done

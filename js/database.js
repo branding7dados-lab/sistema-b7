@@ -966,6 +966,15 @@ B7.DB = (function () {
       return linhas[0] || null;
     },
 
+    /* 5.24.0: AGÊNCIAS PARCEIRAS (zzz402). minhaAgencia: a agência de quem está logado
+       ({ id, nome, parceira, modulos, recursos, ativa }); a lista e o cadastro são só do administrador da B7. */
+    minhaAgencia() { return this.rpc('minha_agencia_info'); },
+    async agenciasListar() { return (await this.rpc('agencias_listar')) || []; },
+    agenciaSalvar(d) {
+      return this.rpc('agencia_salvar', { p_id: d.id || null, p_nome: d.nome, p_modulos: d.modulos || [],
+        p_recursos: d.recursos === undefined ? null : d.recursos, p_ativa: d.ativa === undefined ? null : d.ativa });
+    },
+
     /* Chama a função de autenticação. Erros de rede e função ausente são
        distinguidos de erros de credencial: o primeiro não deve virar
        "senha inválida" na tela. */

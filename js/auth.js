@@ -24,7 +24,7 @@ B7.Auth = (function () {
        3.0.0 → 3.0.1  correção ou ajuste
      A mesma versão vai no CACHE do sw.js ('b7-v3.0.0'), no app Android e no
      programa do Windows. O aviso de atualização só compara se mudou. */
-  const VERSAO = '5.23.10';
+  const VERSAO = '5.24.0';
   /* A versão aparece só em Configurações → Sistema, para o administrador
      (não fica mais no rodapé da barra lateral nem na tela de login). */
 
@@ -49,6 +49,7 @@ B7.Auth = (function () {
   }
 
   let sessao = null;      /* { id, username, nome, papel, estado, empresas } */
+  let agenciaInfo = null; /* 5.24.0: minha_agencia_info() — { id, nome, parceira, modulos, recursos, ativa } */
 
   const sb = () => B7.DB.cliente_supabase ? B7.DB.cliente_supabase() : null;
 
@@ -65,6 +66,9 @@ B7.Auth = (function () {
 
   /* ---------------------------------------------------------- estado */
   const usuario = () => sessao;
+  /* 5.24.0: agência parceira — o administrador dela administra só a própria agência (B7: parceira = false, tudo como antes) */
+  const agencia = () => (sessao ? agenciaInfo : null);
+  const ehParceira = () => !!(sessao && agenciaInfo && agenciaInfo.parceira === true);
 
   /* Prévia de usuário (js/previa-usuario.js): o administrador continua
      logado como ele mesmo — nenhuma sessão nova, nenhuma senha — mas
@@ -78,7 +82,7 @@ B7.Auth = (function () {
   const ehAdminReal = () => !!(sessao && sessao.papel === 'admin');
   const ehFinanceiro = () => !!(sessao && sessao.papel === 'admin' && sessao.financeiro);
   /* zzz225: super admin ('super' | 'supremo' | null) — da sessão de verdade, nunca da prévia */
-  const superadmin = () => (sessao && sessao.eh_admin && (sessao.superadmin === 'super' || sessao.superadmin === 'supremo') ? sessao.superadmin : null);
+  const superadmin = () => (sessao && sessao.eh_admin && !ehParceira() && (sessao.superadmin === 'super' || sessao.superadmin === 'supremo') ? sessao.superadmin : null);
   /* zzz68: a prévia também carrega a função e os módulos efetivos da
      pessoa (alvo.funcao / alvo.modulos); sem eles, deriva do papel. */
   function simularPapel(papelAlvo, funcoesExtraAlvo, alvo) {
@@ -168,7 +172,9 @@ B7.Auth = (function () {
     anotar('carregar', 'token presente');
 
     try {
-      const linhas = await B7.DB.minhaSessao();
+      /* 5.24.0: a agência (minha_agencia_info) vem junto com a sessão. Sem resposta, vale a B7 (o banco decide do mesmo jeito) */
+      const [linhas, ag] = await Promise.all([B7.DB.minhaSessao(), B7.DB.minhaAgencia().catch(e => { anotar('agencia', 'falhou: ' + ((e && e.message) || e)); return null; })]);
+      agenciaInfo = ag && typeof ag === 'object' ? ag : null;
       sessao = linhas || null;
       /* 4.86.0: Financeiro — administrador sem WhatsApp e sem Pessoas e acessos (perfis.financeiro) */
       if (sessao && sessao.papel === 'admin') { try { const rf = await B7.sb.rpc('sou_financeiro'); sessao.financeiro = !rf.error && !!rf.data; } catch (e) { sessao.financeiro = false; } }
@@ -800,6 +806,6 @@ B7.Auth = (function () {
 
   return { VERSAO, anotar, rastro, iniciar, abrirPerfil, entrar, concluirLogin, sair, carregar, telaLogin, sessaoPersiste,
            usuario, papel, empresas, ehEquipe, ehAdmin, ehCliente, funcoesExtra, souVideomakerElegivel, funcao, modulos, niveis, acoes, atualizarAcesso,
-           ehAdminReal, ehFinanceiro, superadmin, simularPapel, simularAcoes, encerrarSimulacao, emSimulacao,
+           ehAdminReal, ehFinanceiro, superadmin, agencia, ehParceira, simularPapel, simularAcoes, encerrarSimulacao, emSimulacao,
            entrarComo, voltarParaMinhaConta, naContaDeOutro, contaDeOrigem };
 })();

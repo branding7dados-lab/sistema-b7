@@ -3,7 +3,7 @@
 -- atrapalhando a B7 ou o portal e não der para esperar uma correção. Ver supabase/sql/AGENCIAS.md (Runbook).
 --
 -- O que faz (numa transação; qualquer erro desfaz tudo):
---   1) tira a política restritiva agencia_camada de toda tabela de public e de storage.objects;
+--   1) tira a política restritiva agencia_camada (e as agencia_camada_*) de toda tabela de public e de storage.objects;
 --      agencia_legado (permissiva "true" que a zzz397 pôs junto com o RLS em tabela que não tinha RLS) sai só
 --      onde é a ÚNICA política que sobrou — aí o RLS é desligado de novo, como era antes. Onde alguém já
 --      acrescentou outra política, ela fica (com camada fora, "true" para todos = mesmo efeito de sem RLS);
@@ -44,10 +44,12 @@ begin
   end if;
 
   -- 1) políticas
-  for r in select n.nspname, c.relname from pg_policy p join pg_class c on c.oid = p.polrelid
+  -- (agencia_camada e as complementares agencia_camada_*, ex.: agencia_camada_apagar da zzz402 em sistema_config)
+  for r in select n.nspname, c.relname, p.polname from pg_policy p join pg_class c on c.oid = p.polrelid
              join pg_namespace n on n.oid = c.relnamespace
-            where p.polname = 'agencia_camada' and n.nspname in ('public', 'storage') order by 1, 2 loop
-    execute format('drop policy agencia_camada on %I.%I', r.nspname, r.relname);
+            where (p.polname = 'agencia_camada' or p.polname like 'agencia\_camada\_%') and n.nspname in ('public', 'storage')
+            order by 1, 2, 3 loop
+    execute format('drop policy %I on %I.%I', r.polname, r.nspname, r.relname);
     n_camada := n_camada + 1;
   end loop;
   for r in select c.relname from pg_class c join pg_policy p on p.polrelid = c.oid

@@ -433,6 +433,8 @@ B7.Usuarios = (function () {
       const bt = m.querySelector('#fa-salvar');
       bt.disabled = !mudou(atual);
       bt.textContent = atual === NOVA ? 'Criar função' : 'Salvar ' + (ehPers(atual) ? 'função' : 'padrão de ' + rotuloFuncao(atual));
+      /* 5.24.0: o padrão das três funções vale para a B7 inteira — a agência parceira não muda (b7-auth recusa) */
+      bt.hidden = !ehPers(atual) && !!(B7.Auth.ehParceira && B7.Auth.ehParceira());
       pintarAbas();
     }
     function pintar() {

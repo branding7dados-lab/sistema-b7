@@ -156,11 +156,20 @@ B7.Perm = (function () {
   /* 4.86.0: Financeiro = administrador sem WhatsApp e sem Pessoas e acessos */
   const souFinanceiro = () => !!(B7.Auth && B7.Auth.ehFinanceiro && B7.Auth.ehFinanceiro());
   const SEM_FINANCEIRO = ['whatsapp', 'usuarios'];
+  /* 5.24.0: AGÊNCIA PARCEIRA — só os módulos que a B7 liberou para a agência, administrador dela inclusive.
+     Rotas sem módulo que são só da B7 (Gestão, Super admin) não abrem para ela. */
+  const parceira = () => !!(B7.Auth && B7.Auth.ehParceira && B7.Auth.ehParceira());
+  const daAgencia = id => { if (!parceira()) return true; const a = B7.Auth.agencia && B7.Auth.agencia(); return !!(a && Array.isArray(a.modulos) && a.modulos.includes(id)); };
+  /* rotas sem módulo que mostram dados da agência inteira: fechadas para a parceira nesta etapa, ou só com o módulo ligado */
+  const SO_B7 = ['gestao', 'super', 'tv', 'arquivados', 'pedidos'];
+  const CONTEXTO_PARCEIRA = { diaria: 'gravacoes', previa: 'clientes' };
+  /* a casa "#/" (Panorama; Central de Design para o designer) só com o módulo dela */
+  const moduloDaCasa = () => (papel() === 'designer' ? 'design' : 'clientes');
   function modulosEfetivos() {
     if (semSessao() || papel() === 'cliente') return [];
-    if (souAdmin()) return MODULOS.map(m => m.id).filter(id => !(souFinanceiro() && SEM_FINANCEIRO.includes(id)) && !desligado(id));
+    if (souAdmin()) return MODULOS.map(m => m.id).filter(id => !(souFinanceiro() && SEM_FINANCEIRO.includes(id)) && !desligado(id) && daAgencia(id));
     const doBanco = B7.Auth && B7.Auth.modulos ? B7.Auth.modulos() : null;
-    return (doBanco || PADRAO_FUNCAO[funcao()] || []).filter(id => !desligado(id));
+    return (doBanco || PADRAO_FUNCAO[funcao()] || []).filter(id => !desligado(id) && daAgencia(id));
   }
   const temModulo = id => modulosEfetivos().includes(id);
   /* zzz215: nível dentro do módulo — 'sem' | 'ver' | 'editar' | 'total'.
@@ -313,6 +322,11 @@ B7.Perm = (function () {
     if (base === 'painel') return painelElegivel();
     if (desligado(ROTA_MODULO[base])) return false;   /* 4.92.0: desligado para a agência, admin inclusive */
     if (souAdmin() && souFinanceiro() && SEM_FINANCEIRO.includes(base)) return false;
+    if (parceira()) {
+      if (SO_B7.includes(base)) return false;
+      const m = ROTA_MODULO[base] || CONTEXTO_PARCEIRA[base] || (base === '' ? moduloDaCasa() : null);
+      if (m && !temModulo(m)) return false;
+    }
     if (souAdmin()) return true;
     if (ROTAS_INTERNAS.includes(base)) return true;
     /* Arquivados é ferramenta de gestão (restaura gravações): equipe */
@@ -331,7 +345,10 @@ B7.Perm = (function () {
   /* Para onde mandar quem tentou uma rota que não pode abrir. O cliente
      é REDIRECIONADO (app.js troca o endereço), não só avisado: uma
      rota interna digitada à mão não pode nem ficar na barra. */
-  function inicio() { return souAdmin() && souFinanceiro() ? '#/gestao' : '#/'; }
+  function inicio() {
+    if (!semSessao() && parceira() && !podeRota('')) return painelElegivel() ? '#/painel' : '#/config?s=conta';   /* 5.24.0: parceira sem a casa abre em Configurações → Você */
+    return souAdmin() && souFinanceiro() ? '#/gestao' : '#/';
+  }
   function redirecionaSeNegado() { return papel() === 'cliente'; }
 
   /* Esconde o que o papel não alcança. Some do DOM em vez de ficar

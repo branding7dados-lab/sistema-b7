@@ -24,6 +24,8 @@ import { comCors, iguais } from '../_shared/cors.ts';
 import * as DF from './dois_fatores.ts';
 import * as EM from './email_modelo.ts';
 import * as PONTE from '../_shared/ponte.ts';
+import { AGENCIA_B7, AGENCIA_DESCONHECIDA, agenciaDe, recusaParceira, recusaCruzada, limiteParaAgencia, recusaSuspensa,
+  podeGerenciarAgencias, validarAgenciaAlvo, recusaVinculos, type LimiteAgencia } from '../_shared/agencia.ts';
 
 /* Aparece na resposta do ping: dá para conferir qual versão está no ar
    sem precisar abrir o código publicado. */
@@ -299,7 +301,7 @@ async function quemChamou(req: Request) {
   const { data, error } = await sb.auth.getUser(token);
   if (error || !data.user) return null;
   const { data: perfil } = await sb.from('perfis')
-    .select('id, username, nome, papel, estado, financeiro').eq('id', data.user.id).maybeSingle();
+    .select('id, username, nome, papel, estado, financeiro, eh_admin').eq('id', data.user.id).maybeSingle();
   if (!perfil || perfil.estado !== 'ativa') return null;
   return perfil;
 }
@@ -385,6 +387,29 @@ async function mudaAcesso(sb: any, corpo: any): Promise<boolean> {
   return false;
 }
 
+/* Encerra de verdade as sessões e refresh tokens (zzz403). auth.admin.signOut() pede o JWT da sessão,
+   não o id da pessoa — passar o id falhava em silêncio. Cliente próprio: o `sb` do pedido pode estar
+   falando como a pessoa depois de um signInWithPassword. Devolve quantas sessões caíram, ou null se falhou. */
+async function encerrarSessoes(ids: string[]): Promise<number | null> {
+  if (!ids.length) return 0;
+  const { data, error } = await admin().rpc('auth_encerrar_sessoes', { p_ids: ids });
+  if (error) { console.error('b7-auth: auth_encerrar_sessoes', error.message); return null; }
+  return typeof data === 'number' ? data : 0;
+}
+
+/* etapa 2 (agências): agência suspensa não entra (login, ponte, 2 etapas). B7 nem lê agencias. */
+/* agLida: a agência já lida de perfilId (agenciaDe), para não ler perfis de novo */
+// deno-lint-ignore no-explicit-any
+async function agenciaSuspensa(sb: any, perfilId: string, agLida?: string | null): Promise<Response | null> {
+  const ag = agLida === undefined ? await agenciaDe(sb, perfilId) : agLida;
+  let ativa: boolean | null = null;
+  if (ag && ag !== AGENCIA_B7 && ag !== AGENCIA_DESCONHECIDA) {
+    const { data, error } = await sb.from('agencias').select('ativa').eq('id', ag).maybeSingle();
+    ativa = !error && data && typeof data.ativa === 'boolean' ? data.ativa : null;
+  }
+  return recusaSuspensa(ag, ativa);
+}
+
 async function auditar(sb: any, autor: any, acao: string, alvo: any, detalhe: any = {}) {
   await sb.from('auditoria').insert([{
     autor_id: autor?.id || null,
@@ -414,9 +439,10 @@ Deno.serve(comCors(async (req) => {
     // nenhum: só se as peças existem, nunca os valores.
     // =================================================================
     if (acao === 'ping') {
+      /* etapa 2: só a B7 conta (nada das parceiras vaza para quem não entrou) */
       const { count } = await sb.from('perfis')
         .select('id', { count: 'exact', head: true })
-        .eq('papel', 'admin').eq('estado', 'ativa');
+        .eq('papel', 'admin').eq('estado', 'ativa').eq('agencia_id', AGENCIA_B7);
       return json({
         ok: true,
         versao: VERSAO,
@@ -487,7 +513,7 @@ Deno.serve(comCors(async (req) => {
       tentativas.delete(chave); tentativas.delete(username.toLowerCase());
       /* a pessoa escolheu a senha: deixa de ser provisória; quem estava logado entra de novo */
       await sb.from('perfis').update({ senha_provisoria: false }).eq('id', perfil.perfil_id);
-      await sb.auth.admin.signOut(perfil.perfil_id, 'global').catch(() => {});
+      await encerrarSessoes([perfil.perfil_id]);
       const { data: quem } = await sb.from('perfis').select('nome, username').eq('id', perfil.perfil_id).maybeSingle();
       await auditar(sb, { id: perfil.perfil_id, username: quem && quem.username }, 'senha_esqueci',
         { tipo: 'perfil', id: perfil.perfil_id, descricao: (quem && quem.username) || username });
@@ -510,6 +536,8 @@ Deno.serve(comCors(async (req) => {
       if (!p) return json({ erro: PONTE.MOTIVO.sem_conta, motivo: 'sem_conta' }, 404);
       if (p.papel === 'cliente') return json({ erro: PONTE.MOTIVO.cliente, motivo: 'cliente' }, 403);
       if (p.estado !== 'ativa') return json({ erro: PONTE.MOTIVO.inativa, motivo: 'inativa' }, 403);
+      const suspensa = await agenciaSuspensa(sb, p.id);
+      if (suspensa) return suspensa;
       /* uma vez só: quem chegar depois com o mesmo bilhete é recusado */
       const { data: novo, error: erroUso } = await sb.rpc('ponte_usar', { p_jti: c.bilhete.j, p_perfil: p.id });
       if (erroUso) { console.error('b7-auth ponte: ponte_usar', erroUso.message); return json({ erro: 'Não foi possível entrar agora. Tente de novo.' }, 503); }
@@ -577,8 +605,18 @@ Deno.serve(comCors(async (req) => {
         password: senha
       });
       if (error || !sessao.session) {
+        /* conta banida (agência suspensa, agencia_derrubar) cai aqui também, com a resposta genérica:
+           o GoTrue pode acusar o banimento antes de conferir a senha, e o motivo não sai sem ela */
         registrarFalha(chave);
         return json({ erro: ACESSO_NEGADO }, 401);
+      }
+      /* etapa 2: agência suspensa (403) ou não confirmada (503) não entra; só a sessão recém-aberta
+         cai (escopo local, pelo token dela) — as outras sessões da pessoa não são tocadas aqui.
+         admin(): depois do signInWithPassword o `sb` fala como a pessoa (e ela não lê agencias). */
+      const suspensa = await agenciaSuspensa(admin(), perfil.perfil_id);
+      if (suspensa) {
+        await sb.auth.admin.signOut(sessao.session.access_token, 'local').catch(() => {});
+        return suspensa;
       }
 
       tentativas.delete(chave);
@@ -630,9 +668,11 @@ Deno.serve(comCors(async (req) => {
         return json({ erro: 'Token de bootstrap inválido.' }, 403);
       }
 
-      const { count } = await sb.from('perfis')
+      const { count, error: erroConta } = await sb.from('perfis')
         .select('id', { count: 'exact', head: true })
-        .eq('papel', 'admin').eq('estado', 'ativa');
+        .eq('papel', 'admin').eq('estado', 'ativa').eq('agencia_id', AGENCIA_B7);
+      /* sem conseguir contar, não abre o bootstrap */
+      if (erroConta) return json({ erro: 'Não foi possível conferir os administradores. Tente de novo.' }, 503);
       if ((count || 0) > 0) {
         return json({ erro: 'Já existe um administrador. O bootstrap está encerrado.' }, 409);
       }
@@ -646,7 +686,7 @@ Deno.serve(comCors(async (req) => {
       const fraca = senhaFraca(senha);
       if (fraca) return json({ erro: fraca }, 400);
 
-      const criado = await criarConta(sb, { username, nome, senha, papel: 'admin' });
+      const criado = await criarConta(sb, { username, nome, senha, papel: 'admin', agenciaId: AGENCIA_B7 });
       if (criado.erro) return json({ erro: criado.erro }, 400);
 
       await auditar(sb, { id: criado.id, username }, 'bootstrap_admin',
@@ -678,7 +718,7 @@ Deno.serve(comCors(async (req) => {
 
       const { data: admins } = await sb.from('perfis')
         .select('id, username, nome, ultimo_acesso')
-        .eq('papel', 'admin').eq('estado', 'ativa');
+        .eq('papel', 'admin').eq('estado', 'ativa').eq('agencia_id', AGENCIA_B7);   /* etapa 2: só admins da B7 */
 
       if (!admins || !admins.length) {
         return json({ erro: 'Nenhum administrador ativo. Use a ação bootstrap.' }, 404);
@@ -706,7 +746,7 @@ Deno.serve(comCors(async (req) => {
       if (error) return json({ erro: 'Não foi possível redefinir a senha.' }, 500);
 
       /* qualquer sessão anterior deixa de valer */
-      await sb.auth.admin.signOut(alvo.id, 'global').catch(() => {});
+      await encerrarSessoes([alvo.id]);
 
       await auditar(sb, { id: alvo.id, username: alvo.username }, 'recuperar_admin',
         { tipo: 'perfil', id: alvo.id, descricao: alvo.username },
@@ -745,6 +785,9 @@ Deno.serve(comCors(async (req) => {
       const { data: achados } = await sb.rpc('resolver_login', { p_username: username });
       const alvo = achados && achados[0];
       if (!alvo) return json({ erro: 'Conta não encontrada.' }, 404);
+      /* etapa 2: o token de bootstrap só mexe em conta da B7 */
+      const recusaAg = recusaCruzada(AGENCIA_B7, await agenciaDe(sb, alvo.perfil_id));
+      if (recusaAg) return recusaAg;
 
       /* a autoria em auditoria e histórico não some junto: o vínculo é
          por id, e o registro permanece mesmo sem a conta */
@@ -760,7 +803,7 @@ Deno.serve(comCors(async (req) => {
 
       const { count } = await sb.from('perfis')
         .select('id', { count: 'exact', head: true })
-        .eq('papel', 'admin').eq('estado', 'ativa');
+        .eq('papel', 'admin').eq('estado', 'ativa').eq('agencia_id', AGENCIA_B7);
 
       return json({
         ok: true, removido: username,
@@ -785,12 +828,21 @@ Deno.serve(comCors(async (req) => {
       catch (e) { return json({ erro: (e as Error).message || 'Falha ao confirmar.' }, 503); }
     }
     if (acao === 'login_2fa' || acao === 'login_2fa_reenviar' || acao === 'login_2fa_status') {
+      /* etapa 2: agência suspensa não conclui a entrada. Desafio com formato inválido segue para o DF
+         (que responde "expirou"); com formato válido, falha na leitura ou desafio sumido => 503 (fecha) */
+      if (typeof corpo.desafio === 'string' && /^[0-9a-f-]{36}$/i.test(corpo.desafio)) {
+        const { data: des, error: erroDes } = await sb.from('seguranca_codigos').select('perfil_id').eq('id', corpo.desafio).eq('finalidade', 'login').maybeSingle();
+        const suspensa = erroDes || !des ? recusaCruzada(AGENCIA_DESCONHECIDA, AGENCIA_DESCONHECIDA) : await agenciaSuspensa(sb, des.perfil_id);
+        if (suspensa) return suspensa;
+      }
       try { const r = await DF.acaoLogin(admin(), acao, corpo); return json(r.corpo, r.status); }
       catch (e) { return json({ erro: (e as Error).message || 'Falha na verificação.' }, 503); }
     }
     if (DF.ACOES_SEG.includes(acao)) {
       const eu = await quemChamou(req);
       if (!eu) return json({ erro: 'Sessão inválida ou expirada.' }, 401);
+      const suspensaEu = await agenciaSuspensa(admin(), eu.id);   /* etapa 2: agência suspensa não usa nada daqui */
+      if (suspensaEu) return suspensaEu;
       /* conferir a senha num cliente descartável (signIn troca a identidade do cliente) */
       const confere = async (senha: string) => {
         if (!senha) return false;
@@ -809,10 +861,21 @@ Deno.serve(comCors(async (req) => {
     if (DF.ACOES_SEG_ADMIN.includes(acao)) {
       const eu = await quemChamou(req);
       if (!eu || eu.papel !== 'admin') return json({ erro: 'Só o administrador pode fazer isso.' }, 403);
+      const suspensaEu = await agenciaSuspensa(admin(), eu.id);   /* etapa 2: agência suspensa não usa nada daqui */
+      if (suspensaEu) return suspensaEu;
       /* 4.86.0: verificação em 2 etapas de outras pessoas é Pessoas e acessos — não é do Financeiro */
       if (eu.financeiro) return json({ erro: 'Pessoas e acessos é só do administrador.' }, 403);
+      const euAg = await agenciaDe(admin(), eu.id);
+      if (acao === 'seg_resetar') {
+        /* etapa 2: só a 2 etapas de alguém da mesma agência */
+        const recusa = recusaCruzada(euAg, await agenciaDe(admin(), String(corpo.perfil_id || '')));
+        if (recusa) return recusa;
+      }
       if (acao === 'seg_politica') {
-        const lim = await limiteDe(admin(), eu.id, 'seguranca');
+        /* etapa 2: sistema_config.seguranca é global (vale para todas as agências): só a B7 */
+        const recusa = recusaParceira(euAg);
+        if (recusa) return recusa;
+        const lim = limiteParaAgencia(euAg, await limiteDe(admin(), eu.id, 'seguranca') as LimiteAgencia);
         if (lim === 'bloqueado') return json({ erro: 'A política de segurança está liberada só para super admin.' }, 403);
         if (lim === 'aprovacao') return await pedirAprovacao(admin(), eu, 'seguranca', corpo, { tipo: 'config', id: null, desc: 'Verificação em 2 etapas' },
           'Mudar a verificação em 2 etapas para: ' + ({ ninguem: 'opcional', gestao: 'obrigatória para a gestão', todos: 'obrigatória para todos' } as Record<string, string>)[String(corpo.exigir_2fa)] );
@@ -832,6 +895,8 @@ Deno.serve(comCors(async (req) => {
     if (acao === 'meu_perfil' || acao === 'minha_senha') {
       const eu = await quemChamou(req);
       if (!eu) return json({ erro: 'Sessão inválida ou expirada.' }, 401);
+      const suspensaEu = await agenciaSuspensa(admin(), eu.id);   /* etapa 2: agência suspensa não usa nada daqui */
+      if (suspensaEu) return suspensaEu;
 
       if (acao === 'meu_perfil') {
         const nome = String(corpo.nome || '').trim();
@@ -861,8 +926,10 @@ Deno.serve(comCors(async (req) => {
       if (error) return json({ erro: 'Não foi possível trocar a senha.' }, 500);
       await sb.from('perfis').update({ senha_provisoria: false }).eq('id', eu.id);
 
-      /* derruba as outras sessões; a atual segue com o token que já tem */
-      await sb.auth.admin.signOut(eu.id, 'others').catch(() => {});
+      /* derruba as outras sessões; a atual segue com o token que já tem (signOut pede o JWT, não o id) */
+      const meuToken = (req.headers.get('authorization') || '').replace(/^Bearer /, '');
+      const { error: erroOutras } = await sb.auth.admin.signOut(meuToken, 'others');
+      if (erroOutras) console.error('b7-auth: minha_senha signOut others', erroOutras.message);
 
       await auditar(sb, eu, 'trocar_propria_senha',
         { tipo: 'perfil', id: eu.id, descricao: eu.username });
@@ -874,7 +941,9 @@ Deno.serve(comCors(async (req) => {
                          'avatar_de', 'entrar_como', 'salvar_preset',
                          /* zzz225: só super admin (conferido abaixo) */
                          'super_derrubar_todos', 'super_derrubar', 'super_brevo', 'super_emergencia', 'super_rebaixar',
-                         'super_transferir_iniciar', 'super_transferir_confirmar'];
+                         'super_transferir_iniciar', 'super_transferir_confirmar',
+                         /* etapa 2: só administrador pleno da B7 (conferido abaixo) */
+                         'agencia_primeiro_admin', 'agencia_derrubar', 'agencia_religar'];
     /* qualquer pessoa autenticada edita a própria conta */
     const ACOES_PROPRIAS = ['meu_perfil', 'meu_avatar'];
     /* zzz261: o dono da empresa cuida das pessoas dela (conferido abaixo) */
@@ -904,52 +973,11 @@ Deno.serve(comCors(async (req) => {
         codigo: temToken ? 'sessao_invalida' : 'sem_sessao'
       }, 401);
     }
-    // =================================================================
-    // MINHA CONTA — nome e senha da própria pessoa
-    //
-    // O id vem sempre da sessão, nunca do corpo: assim ninguém edita a
-    // conta de outra pessoa mandando outro id. Papel, estado e empresas
-    // não entram aqui — quem muda isso é o administrador.
-    // =================================================================
-    if (acao === 'meu_perfil') {
-      const patch: Record<string, unknown> = {};
-      if (typeof corpo.nome === 'string' && corpo.nome.trim()) {
-        patch.nome = corpo.nome.trim();
-      }
-
-      if (corpo.senha) {
-        const fraca = senhaFraca(String(corpo.senha));
-        if (fraca) return json({ erro: fraca }, 400);
-
-        /* trocar a própria senha exige provar que sabe a atual: sem isso,
-           quem pegasse a máquina destravada trocaria a senha e tomaria a
-           conta */
-        if (!corpo.senha_atual) {
-          return json({ erro: 'Informe a senha atual para definir uma nova.' }, 400);
-        }
-        const conferir = await sb.auth.signInWithPassword({
-          email: identidadeTecnica(autor.id),
-          password: String(corpo.senha_atual)
-        });
-        if (conferir.error) return json({ erro: 'A senha atual não confere.' }, 403);
-
-        const { error } = await sb.auth.admin
-          .updateUserById(autor.id, { password: String(corpo.senha) });
-        if (error) return json({ erro: 'Não foi possível alterar a senha.' }, 500);
-        patch.senha_provisoria = false;
-      }
-
-      if (Object.keys(patch).length) {
-        await sb.from('perfis').update(patch).eq('id', autor.id);
-      }
-
-      await auditar(sb, autor, 'meu_perfil',
-        { tipo: 'perfil', id: autor.id, descricao: autor.username },
-        { alterou_senha: !!corpo.senha, alterou_nome: !!patch.nome });
-
-      return json({ ok: true });
-    }
-
+    /* etapa 2: agência de quem chamou, lida do banco (service role); '?' recusa (503) o que mexe em outra conta */
+    const autorAg = await agenciaDe(sb, autor.id);
+    /* agência suspensa não usa nada daqui, nem a própria conta (B7 nunca fica inativa: agencia_salvar recusa) */
+    const suspensaAutor = await agenciaSuspensa(admin(), autor.id, autorAg);
+    if (suspensaAutor) return suspensaAutor;
     // =================================================================
     // MINHA FOTO
     // O id vem da sessão. Mandar outro id no corpo não muda nada — é
@@ -982,7 +1010,7 @@ Deno.serve(comCors(async (req) => {
     // =================================================================
     if (ACOES_DONO.includes(acao)) {
       const clientId = String(corpo.client_id || '');
-      const { data: cli } = await sb.from('clientes').select('id, nome, servico').eq('id', clientId).maybeSingle();
+      const { data: cli } = await sb.from('clientes').select('id, nome, servico, agencia_id').eq('id', clientId).maybeSingle();
       if (!cli) return json({ erro: 'Empresa não encontrada.' }, 404);
       /* 4.86.0: o Financeiro convida pessoas para o portal (decisão do Yury); nova senha (daria para entrar como o cliente)
          e remover conta continuam só com o administrador */
@@ -1003,6 +1031,9 @@ Deno.serve(comCors(async (req) => {
       const PAPEL_NOME: Record<string, string> = { dono: 'Dono', gestor: 'Gestor', equipe: 'Equipe' };
 
       if (acao === 'cliente_convidar') {
+        /* etapa 2: só empresa da agência de quem convida; a conta nova nasce nela */
+        const recusa = recusaCruzada(autorAg, cli.agencia_id);
+        if (recusa) return recusa;
         const nome = String(corpo.nome || '').trim().slice(0, 80);
         const papelEmp = String(corpo.papel || 'equipe');
         if (!nome) return json({ erro: 'Informe o nome da pessoa.' }, 400);
@@ -1010,7 +1041,7 @@ Deno.serve(comCors(async (req) => {
         const username = await usernameLivre(sb, nome);
         const senha = senhaProvisoria();
         const criado = await criarConta(sb, { username, nome, senha, papel: 'cliente',
-          empresas: [{ client_id: clientId, papel: papelEmp }], criadoPor: autor.id, convidadoPor: autor.id });
+          empresas: [{ client_id: clientId, papel: papelEmp }], criadoPor: autor.id, convidadoPor: autor.id, agenciaId: autorAg as string });
         if (criado.erro) return json({ erro: criado.erro }, 400);
         await auditar(sb, autor, 'cliente_convidar', { tipo: 'perfil', id: criado.id, descricao: username },
           { client_id: clientId, papel: papelEmp });
@@ -1024,6 +1055,11 @@ Deno.serve(comCors(async (req) => {
       const { data: vAlvo } = await sb.from('perfil_clientes').select('papel')
         .eq('perfil_id', perfilId).eq('client_id', clientId).maybeSingle();
       if (!alvo || !vAlvo || alvo.papel !== 'cliente') return json({ erro: 'Essa pessoa não é desta empresa.' }, 404);
+      if (acao === 'cliente_nova_senha' || acao === 'cliente_remover') {
+        /* etapa 2: empresa e pessoa de outra agência não se mexem daqui */
+        const recusa = recusaCruzada(autorAg, cli.agencia_id) || recusaCruzada(autorAg, await agenciaDe(sb, perfilId));
+        if (recusa) return recusa;
+      }
 
       if (acao === 'cliente_nova_senha') {
         if (perfilId === autor.id) return json({ erro: 'Para trocar a sua senha, use Meu perfil.' }, 400);
@@ -1036,7 +1072,7 @@ Deno.serve(comCors(async (req) => {
         const { error } = await sb.auth.admin.updateUserById(perfilId, { password: senha });
         if (error) return json({ erro: 'Não foi possível gerar a nova senha.' }, 500);
         await sb.from('perfis').update({ senha_provisoria: true, estado: 'ativa' }).eq('id', perfilId);
-        await sb.auth.admin.signOut(perfilId, 'global').catch(() => {});
+        await encerrarSessoes([perfilId]);
         await auditar(sb, autor, 'cliente_nova_senha', { tipo: 'perfil', id: perfilId, descricao: alvo.username }, { client_id: clientId });
         return json({ ok: true, username: alvo.username, senha, nome: alvo.nome });
       }
@@ -1051,7 +1087,7 @@ Deno.serve(comCors(async (req) => {
         const { count: resta } = await sb.from('perfil_clientes').select('client_id', { count: 'exact', head: true }).eq('perfil_id', perfilId);
         if (!resta) {
           await sb.from('perfis').update({ estado: 'desativada' }).eq('id', perfilId).eq('papel', 'cliente');
-          await sb.auth.admin.signOut(perfilId, 'global').catch(() => {});
+          await encerrarSessoes([perfilId]);
         }
         await auditar(sb, autor, 'cliente_remover', { tipo: 'perfil', id: perfilId, descricao: alvo.username },
           { client_id: clientId, papel: vAlvo.papel });
@@ -1066,6 +1102,90 @@ Deno.serve(comCors(async (req) => {
     /* 4.86.0: o Financeiro é administrador, mas Pessoas e acessos fica só com o administrador pleno (decisão do Yury) */
     if (autor.financeiro && ACOES_PESSOAS.includes(acao)) {
       return json({ erro: 'Pessoas e acessos é só do administrador.' }, 403);
+    }
+
+    /* etapa 2 (agências): conta de outra agência não se mexe daqui — antes de limites, aprovação e de qualquer mudança */
+    if (['alterar_conta', 'redefinir_senha', 'excluir_conta', 'entrar_como', 'avatar_de'].includes(acao) && corpo.perfil_id) {
+      const recusa = recusaCruzada(autorAg, await agenciaDe(sb, String(corpo.perfil_id)));
+      if (recusa) return recusa;
+    }
+    if (acao === 'criar_usuario' && autorAg === AGENCIA_DESCONHECIDA) return recusaCruzada(autorAg, autorAg);
+    /* vínculo com empresa só da própria agência */
+    if (['criar_usuario', 'alterar_conta'].includes(acao) && Array.isArray(corpo.empresas)) {
+      const ids = normEmpresas(corpo.empresas).map((e) => e.client_id);
+      let mapa: Record<string, string> = {};
+      if (ids.length) {
+        const { data: cls, error: eCls } = await sb.from('clientes').select('id, agencia_id').in('id', ids);
+        if (eCls) return recusaCruzada(autorAg, AGENCIA_DESCONHECIDA);
+        mapa = Object.fromEntries((cls || []).map((c: { id: string; agencia_id: string }) => [c.id, c.agencia_id]));
+      }
+      const recusa = recusaVinculos(autorAg, ids, mapa);
+      if (recusa) return recusa;
+    }
+    /* funcao_modulos é global (vale para todas as agências): só a B7 muda o padrão */
+    if (acao === 'salvar_preset') {
+      const recusa = recusaParceira(autorAg);
+      if (recusa) return recusa;
+    }
+
+    // =================================================================
+    // AGÊNCIAS PARCEIRAS (etapa 2) — só o administrador pleno da B7.
+    // agencia_primeiro_admin: { agencia_id, nome, username } cria o primeiro
+    // administrador da agência e devolve a senha provisória.
+    // agencia_derrubar: { agencia_id } encerra as sessões de todos os perfis
+    // dela (o front chama ao suspender).
+    // =================================================================
+    if (acao === 'agencia_primeiro_admin' || acao === 'agencia_derrubar' || acao === 'agencia_religar') {
+      if (!podeGerenciarAgencias(autor, autorAg)) return recusaParceira(autorAg) || json({ erro: 'Só o administrador da B7.' }, 403);
+      const agId = String(corpo.agencia_id || '');
+      const { data: agencia, error: erroAg } = /^[0-9a-f-]{36}$/i.test(agId)
+        ? await sb.from('agencias').select('id, nome, ativa').eq('id', agId).maybeSingle() : { data: null, error: null };
+      if (erroAg) return json({ erro: 'Não foi possível conferir a agência. Tente de novo.' }, 503);
+      /* derrubar aceita agência já inativa (é chamada ao suspender); primeiro admin e religar exigem ativa */
+      const problema = validarAgenciaAlvo(agencia, acao !== 'agencia_derrubar');
+      if (problema) return json({ erro: problema.erro }, problema.status);
+
+      if (acao === 'agencia_derrubar' || acao === 'agencia_religar') {
+        const { data: alvos, error: erroAlvos } = await sb.from('perfis').select('id').eq('agencia_id', agId);
+        if (erroAlvos) return json({ erro: 'Não foi possível ler as contas da agência.' }, 500);
+        const ids = (alvos || []).map((a: { id: string }) => a.id);
+        /* derrubar: bane no Auth (senha e refresh direto no GoTrue também falham), depois apaga sessões e
+           refresh tokens; o access token já emitido vale até expirar (~1 h), e o b7-auth já o recusa.
+           religar: tira o banimento (o front chama depois de agencia_salvar(ativa=true)). */
+        const banir = acao === 'agencia_derrubar';
+        let falhas = 0;
+        for (const id of ids) {
+          const { error: eBan } = await sb.auth.admin.updateUserById(id, { ban_duration: banir ? '876000h' : 'none' });
+          if (eBan) { falhas++; console.error('b7-auth: ' + acao + ' ban', id, eBan.message); }
+          if (banir) await sb.from('seguranca_aparelhos').update({ revogado: true }).eq('perfil_id', id);
+        }
+        const sessoes = banir ? await encerrarSessoes(ids) : 0;
+        await auditar(sb, autor, acao, { tipo: 'agencia', id: agId, descricao: agencia!.nome }, { contas: ids.length, sessoes, falhas });
+        if (falhas || sessoes === null) {
+          return json({ erro: 'Não foi possível ' + (banir ? 'bloquear' : 'liberar') + ' todas as contas da agência (' + falhas + ' falha(s)'
+            + (sessoes === null ? ', sessões não encerradas' : '') + '). Tente de novo.', contas: ids.length, falhas }, 500);
+        }
+        return json({ ok: true, contas: ids.length, sessoes });
+      }
+
+      /* mesmo limite de criar_usuario (a B7 continua sujeita aos limites dela; criar conta não vai para aprovação).
+         Pode ser chamada de novo: a agência pode ter mais de um administrador. */
+      const limAg = limiteParaAgencia(autorAg, await limiteDe(sb, autor.id, 'acessos') as LimiteAgencia);
+      if (limAg !== 'livre') return json({ erro: 'Criar contas e mudar acessos está liberado só para super admin.' }, 403);
+      const username = String(corpo.username || '').trim();
+      const nome = String(corpo.nome || '').trim();
+      if (!/^[a-zA-Z0-9._-]{3,32}$/.test(username)) {
+        return json({ erro: 'Username inválido. Use 3 a 32 letras, números, ponto, hífen ou _.' }, 400);
+      }
+      if (!nome) return json({ erro: 'Informe o nome da pessoa.' }, 400);
+      const senha = senhaProvisoria();
+      const criado = await criarConta(sb, { username, nome, senha, papel: 'admin', criadoPor: autor.id, agenciaId: agId });
+      if (criado.erro) return json({ erro: criado.erro }, 400);
+      const { error: eAdm } = await sb.from('perfis').update({ eh_admin: true, senha_provisoria: true }).eq('id', criado.id);
+      if (eAdm) return json({ erro: 'Conta criada, mas não foi possível marcar como administrador: ' + eAdm.message }, 500);
+      await auditar(sb, autor, 'agencia_primeiro_admin', { tipo: 'perfil', id: criado.id, descricao: username },
+        { agencia_id: agId, acesso: { antes: null, depois: await fotoAcesso(sb, criado.id) } });
+      return json({ ok: true, id: criado.id, username, senha, nome });
     }
 
     // =================================================================
@@ -1092,22 +1212,28 @@ Deno.serve(comCors(async (req) => {
     // =================================================================
     /* zzz225: AÇÕES DO SUPER ADMIN */
     if (acao.startsWith('super_')) {
+      /* etapa 2: parceira não tem super admin */
+      const recusaSup = recusaParceira(autorAg);
+      if (recusaSup) return recusaSup;
       const nivel = await nivelSuper(sb, autor.id);
       if (!nivel) return json({ erro: 'Só super admin.' }, 403);
       const soSupremo = ['super_emergencia', 'super_rebaixar', 'super_transferir_iniciar', 'super_transferir_confirmar'].includes(acao);
       if (soSupremo && nivel !== 'supremo') return json({ erro: 'Só o admin supremo.' }, 403);
       if (acao === 'super_derrubar_todos' || acao === 'super_derrubar') {
         /* derruba as sessões (menos a de quem pediu); todos entram de novo com senha */
-        let q = sb.from('perfis').select('id, superadmin').eq('estado', 'ativa').neq('id', autor.id);
+        let q = sb.from('perfis').select('id, superadmin').eq('estado', 'ativa').eq('agencia_id', AGENCIA_B7).neq('id', autor.id);
         if (acao === 'super_derrubar') q = q.eq('id', String(corpo.perfil_id || ''));
         const { data: alvos } = await q;
-        let n = 0;
+        const ids: string[] = [];
         for (const a of (alvos || [])) {
           if (a.superadmin === 'supremo' && nivel !== 'supremo') continue;
-          try { await sb.auth.admin.signOut(a.id, 'global'); n++; } catch (_e) { /* segue */ }
+          ids.push(a.id);
           await sb.from('seguranca_aparelhos').update({ revogado: true }).eq('perfil_id', a.id);
         }
-        await auditar(sb, autor, acao, { tipo: 'sistema', id: acao === 'super_derrubar' ? String(corpo.perfil_id) : null, descricao: n + ' sessões' }, { contas: n });
+        /* n = sessões que caíram de verdade (zzz403) */
+        const n = await encerrarSessoes(ids);
+        if (n === null) return json({ erro: 'Não foi possível encerrar as sessões. Tente de novo.' }, 500);
+        await auditar(sb, autor, acao, { tipo: 'sistema', id: acao === 'super_derrubar' ? String(corpo.perfil_id) : null, descricao: n + ' sessões' }, { contas: ids.length, sessoes: n });
         return json({ ok: true, contas: n });
       }
       if (acao === 'super_brevo') {
@@ -1134,18 +1260,33 @@ Deno.serve(comCors(async (req) => {
         const id = String(corpo.perfil_id || ''), fn = await resolverFuncao(sb, corpo.funcao);
         if (!id || id === autor.id) return json({ erro: 'Escolha outra pessoa.' }, 400);
         if (fn.erro || !fn.funcao) return json({ erro: fn.erro || 'Escolha a função que a pessoa passa a ter.' }, 400);
+        /* etapa 2: super admin só mexe em conta da B7 */
+        const recusa = recusaCruzada(AGENCIA_B7, await agenciaDe(sb, id));
+        if (recusa) return recusa;
         const antes = await fotoAcesso(sb, id);
         const { error } = await sb.from('perfis').update({ superadmin: null, eh_admin: false, funcao: fn.funcao, funcao_personalizada: fn.personalizada }).eq('id', id);
         if (error) return json({ erro: 'Não foi possível: ' + error.message }, 400);
-        await sb.auth.admin.signOut(id, 'global').catch(() => {});
+        await encerrarSessoes([id]);
         await auditar(sb, autor, 'super_rebaixou', { tipo: 'perfil', id }, { acesso: { antes, depois: await fotoAcesso(sb, id) } });
         return json({ ok: true });
       }
       if (acao === 'super_transferir_iniciar') {
+        /* etapa 2: o cargo de supremo só vai para conta da B7 */
+        const recusa = recusaCruzada(AGENCIA_B7, await agenciaDe(sb, String(corpo.para || '')));
+        if (recusa) return recusa;
         const r = await DF.transferirIniciar(sb, autor, String(corpo.para || ''));
         return json(r.corpo, r.status);
       }
       if (acao === 'super_transferir_confirmar') {
+        /* etapa 2: confere de novo o alvo guardado no pedido (o mesmo que o DF vai usar) antes de concluir */
+        const { data: pedido, error: erroPedido } = await sb.from('seguranca_codigos').select('alvo').eq('perfil_id', autor.id)
+          .eq('finalidade', 'transferir_supremo').eq('usado', false).gt('expira_em', new Date().toISOString())
+          .order('created_at', { ascending: false }).limit(1).maybeSingle();
+        if (erroPedido) return recusaCruzada(AGENCIA_DESCONHECIDA, AGENCIA_DESCONHECIDA);
+        if (pedido) {
+          const recusa = recusaCruzada(AGENCIA_B7, await agenciaDe(sb, String(pedido.alvo || '')));
+          if (recusa) return recusa;
+        }
         const r = await DF.transferirConfirmar(sb, autor, corpo.codigo);
         if (r.status === 200) await auditar(sb, autor, 'supremo_transferido', { tipo: 'perfil', id: String(r.corpo.para || '') }, {});
         return json(r.corpo, r.status);
@@ -1153,11 +1294,11 @@ Deno.serve(comCors(async (req) => {
     }
 
     /* zzz225: LIMITES DOS ADMINISTRADORES COMUNS (aprovação dupla) */
-    if (acao === 'entrar_como' && (await limiteDe(sb, autor.id, 'entrar_como')) === 'bloqueado') {
+    if (acao === 'entrar_como' && limiteParaAgencia(autorAg, await limiteDe(sb, autor.id, 'entrar_como') as LimiteAgencia) === 'bloqueado') {
       return json({ erro: 'Entrar na conta de outra pessoa está liberado só para super admin.' }, 403);
     }
     if (acao === 'excluir_conta') {
-      const lim = await limiteDe(sb, autor.id, 'excluir_conta');
+      const lim = limiteParaAgencia(autorAg, await limiteDe(sb, autor.id, 'excluir_conta') as LimiteAgencia);
       if (lim === 'bloqueado') return json({ erro: 'Excluir contas está liberado só para super admin.' }, 403);
       if (lim === 'aprovacao') {
         const { data: alvo } = await sb.from('perfis').select('nome, username').eq('id', corpo.perfil_id).maybeSingle();
@@ -1166,7 +1307,7 @@ Deno.serve(comCors(async (req) => {
       }
     }
     if (acao === 'criar_usuario' || acao === 'salvar_preset' || (acao === 'alterar_conta' && await mudaAcesso(sb, corpo))) {
-      const lim = await limiteDe(sb, autor.id, 'acessos');
+      const lim = limiteParaAgencia(autorAg, await limiteDe(sb, autor.id, 'acessos') as LimiteAgencia);
       if (lim === 'bloqueado' || (lim === 'aprovacao' && acao === 'criar_usuario')) return json({ erro: 'Criar contas e mudar acessos está liberado só para super admin.' }, 403);
       if (lim === 'aprovacao') {
         const { data: alvo } = acao === 'alterar_conta' ? await sb.from('perfis').select('nome, username').eq('id', corpo.perfil_id).maybeSingle() : { data: null };
@@ -1268,12 +1409,12 @@ Deno.serve(comCors(async (req) => {
         return json({ erro: 'Você não pode excluir a própria conta.' }, 400);
       }
 
-      /* Nunca deixar a plataforma sem administrador: se este for o
-         último admin ativo, a exclusão é recusada. */
+      /* Nunca deixar a agência sem administrador: se este for o
+         último admin ativo dela, a exclusão é recusada. */
       if (alvo.papel === 'admin') {
         const { count } = await sb.from('perfis')
           .select('id', { count: 'exact', head: true })
-          .eq('papel', 'admin').eq('estado', 'ativa');
+          .eq('papel', 'admin').eq('estado', 'ativa').eq('agencia_id', autorAg);
         if ((count || 0) <= 1) {
           return json({ erro: 'Este é o último administrador ativo. ' +
             'Crie outro antes de excluir esta conta.' }, 400);
@@ -1332,7 +1473,8 @@ Deno.serve(comCors(async (req) => {
         username, nome, senha, papel,
         podeAprovar: !!corpo.pode_aprovar,
         empresas: normEmpresas(corpo.empresas, corpo.papel_cliente),
-        criadoPor: autor.id
+        criadoPor: autor.id,
+        agenciaId: autorAg as string
       });
       if (criado.erro) return json({ erro: criado.erro }, 400);
 
@@ -1373,7 +1515,7 @@ Deno.serve(comCors(async (req) => {
 
       /* derruba as sessões abertas: quem estava logado precisa entrar de
          novo com a senha nova */
-      await sb.auth.admin.signOut(alvo.id, 'global').catch(() => {});
+      await encerrarSessoes([alvo.id]);
 
       await auditar(sb, autor, 'redefinir_senha',
         { tipo: 'perfil', id: alvo.id, descricao: alvo.username });
@@ -1491,7 +1633,7 @@ Deno.serve(comCors(async (req) => {
       }
 
       if (patch.estado && patch.estado !== 'ativa') {
-        await sb.auth.admin.signOut(corpo.perfil_id, 'global').catch(() => {});
+        await encerrarSessoes([String(corpo.perfil_id)]);
       }
 
       await auditar(sb, autor, 'alterar_conta',
@@ -1544,9 +1686,12 @@ Deno.serve(comCors(async (req) => {
          antes do migration_portal.sql. Com `*`, cada instalação devolve
          o que tem, e a interface lida com o que faltar. Nenhuma coluna
          de perfis contém senha ou hash. */
+      if (autorAg === AGENCIA_DESCONHECIDA) return recusaCruzada(autorAg, autorAg);
+      /* etapa 2: só as contas da agência de quem pede (e, abaixo, só os vínculos e exceções delas) */
       const { data, error } = await sb.from('perfis')
         .select('*')
         .neq('estado', 'removida')
+        .eq('agencia_id', autorAg)
         .order('created_at', { ascending: true });
       if (error) {
         return json({ erro: 'Não foi possível ler as contas: ' + error.message,
@@ -1578,9 +1723,12 @@ Deno.serve(comCors(async (req) => {
         ]);
         personalizadas = fp || []; secundarias = sc || [];
       } catch (_e) { /* segue sem */ }
-      return json({ usuarios: data || [], vinculos: vinculos || [], funcoes_extra: funcoesExtra,
-                    modulos: modulos || [], presets: presets || [], excecoes: excecoes || [],
-                    personalizadas, secundarias });
+      const daAgencia = new Set((data || []).map((p: { id: string }) => p.id));
+      // deno-lint-ignore no-explicit-any
+      const doAg = (lista: any) => ((lista || []) as { perfil_id: string }[]).filter((x) => daAgencia.has(x.perfil_id));
+      return json({ usuarios: data || [], vinculos: doAg(vinculos), funcoes_extra: doAg(funcoesExtra),
+                    modulos: modulos || [], presets: presets || [], excecoes: doAg(excecoes),
+                    personalizadas, secundarias: doAg(secundarias) });
     }
 
   } catch (e) {
@@ -1604,6 +1752,7 @@ Deno.serve(comCors(async (req) => {
 async function criarConta(sb: any, dados: {
   username: string; nome: string; senha: string; papel: string;
   podeAprovar?: boolean; empresas?: { client_id: string; papel?: string | null }[]; criadoPor?: string; convidadoPor?: string;
+  agenciaId: string;   /* etapa 2: sem padrão — quem chama diz a agência da conta nova */
 }) {
   const { data: existente } = await sb.rpc('resolver_login', { p_username: dados.username });
   if (existente && existente.length) return { erro: 'Esse username já está em uso.' };
@@ -1628,7 +1777,8 @@ async function criarConta(sb: any, dados: {
     pode_aprovar: dados.papel === 'cliente' ? !!dados.podeAprovar : false,
     /* cliente entra com a senha que recebeu e é convidado a trocá-la */
     senha_provisoria: dados.papel === 'cliente',
-    criado_por: dados.criadoPor || null
+    criado_por: dados.criadoPor || null,
+    agencia_id: dados.agenciaId
   }]);
   if (erroPerfil) {
     await sb.auth.admin.deleteUser(criado.user.id).catch(() => {});

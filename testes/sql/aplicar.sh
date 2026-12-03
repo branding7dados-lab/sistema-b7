@@ -55,4 +55,37 @@ if s=$(api 400 '{"message": "ERROR: linha um\nlinha dois com corpo"}'); then fal
 printf '%s' "$s" | grep -q 'HTTP 400' || falha "API: mostra o código HTTP"
 printf '%s' "$s" | grep -q 'ERROR: linha um' || falha "API: mostra a 1ª linha da mensagem"
 if printf '%s' "$s" | grep -q 'linha dois'; then falha "API: não mostra além da 1ª linha"; fi
+# --- zzz402 em diante: o aplicador envolve em begin/commit e confere agencias_exigir_isolamento() na MESMA transação ---
+# Stand-in mínimo da função de exigência: a real chega na Tarefa 2 (etapa 2); aqui ela só levanta erro se existir a tabela "vazou".
+P "create function public.agencias_exigir_isolamento() returns void language plpgsql as \$\$ begin if to_regclass('public.vazou') is not null then raise exception 'vazou: tabela sem camada'; end if; end; \$\$"
+echo "create table vazou (client_id uuid); grant select on vazou to anon;" > "$T/supabase/sql/zzz922_teste_vaza.sql"
+if (cd "$T" && bash "$A" supabase/sql/zzz922_teste_vaza.sql) >/dev/null 2>&1; then falha "migração que vaza é recusada"; fi
+[ "$(P "select to_regclass('public.vazou') is null")" = "t" ] || falha "a tabela que vazou não existe depois (rollback)"
+[ "$(P "select count(*) from b7_migracoes where arquivo = 'zzz922_teste_vaza.sql'")" = "0" ] || falha "a que vazou não fica registrada"
+echo "create table limpa_923 (n int);" > "$T/supabase/sql/zzz923_teste_limpa.sql"
+(cd "$T" && bash "$A" supabase/sql/zzz923_teste_limpa.sql) >/dev/null || falha "migração limpa é aplicada"
+[ "$(P "select count(*) from b7_migracoes where arquivo = 'zzz923_teste_limpa.sql'")" = "1" ] || falha "a limpa fica registrada"
+[ "$(P "select to_regclass('public.limpa_923') is not null")" = "t" ] || falha "a limpa criou a tabela"
+printf 'create table efeito_924 (n int);\n  COMMIT;\n' > "$T/supabase/sql/zzz924_teste_commit.sql"
+if s=$(cd "$T" && bash "$A" supabase/sql/zzz924_teste_commit.sql 2>&1); then falha "arquivo com COMMIT; é recusado"; fi
+printf '%s' "$s" | grep -q '::error::' || falha "recusa com ::error::"
+[ "$(P "select to_regclass('public.efeito_924') is null")" = "t" ] || falha "arquivo com COMMIT; recusado sem rodar"
+printf 'select 1; commit;\n' > "$T/supabase/sql/zzz925_teste_commit_na_linha.sql"
+if (cd "$T" && bash "$A" supabase/sql/zzz925_teste_commit_na_linha.sql) >/dev/null 2>&1; then falha "; commit; na mesma linha é recusado"; fi
+printf 'create function public.f926() returns int language plpgsql as $$\nbegin\n  return 1;\nend;\n$$;\n' > "$T/supabase/sql/zzz926_teste_plpgsql.sql"
+(cd "$T" && bash "$A" supabase/sql/zzz926_teste_plpgsql.sql) >/dev/null || falha "begin de plpgsql sem ; é aplicado"
+[ "$(P "select count(*) from b7_migracoes where arquivo = 'zzz926_teste_plpgsql.sql'")" = "1" ] || falha "plpgsql registrada"
+# a migração que CRIA a função de exigência (como a zzz402) também é conferida por ela, na mesma transação
+P "drop function public.agencias_exigir_isolamento()"
+printf 'create function public.agencias_exigir_isolamento() returns void language plpgsql as $$ begin if to_regclass($q$public.vazou$q$) is not null then raise exception $q$vazou$q$; end if; end; $$;\ncreate table vazou (n int);\n' > "$T/supabase/sql/zzz927_teste_cria_exigencia.sql"
+if (cd "$T" && bash "$A" supabase/sql/zzz927_teste_cria_exigencia.sql) >/dev/null 2>&1; then falha "a que cria a exigência e vaza é recusada"; fi
+[ "$(P "select to_regprocedure('public.agencias_exigir_isolamento()') is null and to_regclass('public.vazou') is null")" = "t" ] || falha "a que cria a exigência e vaza volta inteira"
+# sem a função (antes da zzz402), a migração limpa aplica normalmente
+echo "create table limpa_928 (n int);" > "$T/supabase/sql/zzz928_teste_sem_exigencia.sql"
+(cd "$T" && bash "$A" supabase/sql/zzz928_teste_sem_exigencia.sql) >/dev/null || falha "sem a função de exigência, a limpa aplica"
+[ "$(P "select to_regclass('public.limpa_928') is not null")" = "t" ] || falha "sem a função, a limpa criou a tabela"
+# zzz401 e anteriores: nada muda (begin/commit próprios continuam valendo)
+printf 'begin;\ncreate table antiga_350 (n int);\ncommit;\n' > "$T/supabase/sql/zzz350_teste_antiga.sql"
+(cd "$T" && bash "$A" supabase/sql/zzz350_teste_antiga.sql) >/dev/null || falha "zzz350 com begin/commit próprios ainda aplica"
+[ "$(P "select count(*) from b7_migracoes where arquivo = 'zzz350_teste_antiga.sql'")" = "1" ] || falha "zzz350 registrada"
 echo "✓ aplicar-sql: ordem, registro, sem repetir, para no erro, nome inválido recusado, verificação"

@@ -74,6 +74,9 @@ select c.oid::regclass::text as rel, c.relrowsecurity from pg_class c
 \i supabase/sql/zzz399_agencias_rpcs.sql
 \i supabase/sql/zzz400_agencias_storage.sql
 \i supabase/sql/zzz401_agencias_verificacao.sql
+-- complementar como a da zzz402 (agencia_camada_apagar em sistema_config): o destrava também tira
+create policy agencia_camada_apagar on public.sistema_config as restrictive for delete to public
+  using ((select not public.sou_parceira()));
 
 -- o teste só vale se as zzz de fato mudaram as coisas
 do $$
@@ -108,7 +111,8 @@ delete from agencias where id = '00000000-0000-0000-0000-0000000e00e7';
 do $$
 declare v text;
 begin
-  select string_agg(c.oid::regclass::text, ', ') into v from pg_policy p join pg_class c on c.oid = p.polrelid where p.polname = 'agencia_camada';
+  select string_agg(c.oid::regclass::text || ' ' || p.polname, ', ') into v from pg_policy p join pg_class c on c.oid = p.polrelid
+   where p.polname = 'agencia_camada' or p.polname like 'agencia\_camada\_%';
   assert v is null, 'sobrou agencia_camada em: ' || v;
   select string_agg(p.oid::regprocedure::text, ', ') into v from pg_proc p
    where p.pronamespace = 'public'::regnamespace and p.proname <> 'agencias_verificar'

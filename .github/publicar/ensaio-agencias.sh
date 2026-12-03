@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Monta (na saída padrão) o ENSAIO das migrações de agências parceiras: zzz396..zzz401 numa transação só,
-# sem os begin;/commit; delas, terminando num raise exception 'ENSAIO: <json>' — a transação inteira aborta e
+# Monta (na saída padrão) o ENSAIO das migrações de agências parceiras: zzz396..zzz403 numa transação só,
+# sem os begin;/commit; delas (a zzz402 em diante já vem sem), terminando num raise exception 'ENSAIO: <json>' — a transação inteira aborta e
 # NADA fica no banco. O json traz só contagens e NOMES (nome(args)) do resumo da zzz399 (zzz399.resultado),
 # mais "verificacao": o resultado de public.agencias_verificar() (zzz401) com tudo aplicado (só nomes e contagens),
 # mais "tempos": milissegundos de cada arquivo (e da verificação), medidos com clock_timestamp() entre um e outro.
@@ -10,8 +10,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 # begin;/commit; esperados em cada arquivo (linha exata); qualquer outra contagem para tudo
-arquivos=(zzz396_agencias_base.sql zzz397_agencias_camada.sql zzz398_agencias_views.sql zzz399_agencias_rpcs.sql zzz400_agencias_storage.sql zzz401_agencias_verificacao.sql)
-esperados=(1 1 1 1 1 1)
+arquivos=(zzz396_agencias_base.sql zzz397_agencias_camada.sql zzz398_agencias_views.sql zzz399_agencias_rpcs.sql zzz400_agencias_storage.sql zzz401_agencias_verificacao.sql zzz402_agencias_etapa2.sql zzz403_encerrar_sessoes.sql)
+esperados=(1 1 1 1 1 1 0 0)
 echo "begin;"
 echo "set local statement_timeout = '90s';"
 echo "set local lock_timeout = '5s';"
