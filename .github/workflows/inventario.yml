@@ -5,6 +5,11 @@
 name: inventario
 on:
   workflow_dispatch:
+    inputs:
+      varredura:
+        description: "Também rodar a varredura do código que roda como dono (varredura-agencias.sql → varredura.json)"
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -25,8 +30,20 @@ jobs:
             -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data @"$corpo")
           case "$codigo" in 2*) ;; *) echo "::error::HTTP $codigo"; exit 1;; esac
           python3 -c "import json; d=json.load(open('inventario.json')); r=d[0]['inventario'] if isinstance(d,list) else d['inventario']; print('tabelas:',len(r['tabelas']),'views:',len(r['views']),'funcoes:',len(r['funcoes']))"
+      - name: Varredura do código que roda como dono (opcional)
+        if: ${{ inputs.varredura }}
+        run: |
+          corpo=$(mktemp)
+          python3 -c "import json,sys; print(json.dumps({'query': open(sys.argv[1]).read()}))" .github/publicar/varredura-agencias.sql > "$corpo"
+          codigo=$(curl -sS -o varredura.json -w '%{http_code}' -X POST "https://api.supabase.com/v1/projects/$PROJETO/database/query" \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data @"$corpo")
+          case "$codigo" in 2*) ;; *) echo "::error::HTTP $codigo"; exit 1;; esac
+          python3 -c "import json; d=json.load(open('varredura.json')); r=d[0]['varredura'] if isinstance(d,list) else d['varredura']; print({k: len(v) for k, v in r.items()})"
       - uses: actions/upload-artifact@v4
         with:
           name: inventario
-          path: inventario.json
+          path: |
+            inventario.json
+            varredura.json
+          if-no-files-found: ignore
           retention-days: 1
