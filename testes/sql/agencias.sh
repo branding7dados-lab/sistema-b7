@@ -22,7 +22,7 @@ saida=$(P -c "$(bash .github/publicar/ensaio-agencias.sh)" 2>&1 || true)
 if ! printf '%s' "$saida" | grep -q 'ENSAIO: {"protegidas" : 1, ' \
    || ! printf '%s' "$saida" | grep -q '"nomes_protegidas" : \["zz_ensaio()"\]' \
    || ! printf '%s' "$saida" | grep -q '"verificacao" : {"ok": true, ' \
-   || ! printf '%s' "$saida" | grep -Eq '"tempos" : \{"zzz396": [0-9]+, "zzz397": [0-9]+, "zzz398": [0-9]+, "zzz399": [0-9]+, "zzz400": [0-9]+, "zzz401": [0-9]+, "zzz402": [0-9]+, "verificar": [0-9]+\}\}'; then
+   || ! printf '%s' "$saida" | grep -Eq '"tempos" : \{"zzz396": [0-9]+, "zzz397": [0-9]+, "zzz398": [0-9]+, "zzz399": [0-9]+, "zzz400": [0-9]+, "zzz401": [0-9]+, "zzz402": [0-9]+, "zzz403": [0-9]+, "verificar": [0-9]+\}\}'; then
   printf '%s\n' "$saida" | head -5; echo "FALHOU: ensaio sem o resumo esperado"; exit 1
 fi
 [ "$(P -tAc "select to_regclass('public.agencias') is null
@@ -30,6 +30,7 @@ fi
               and to_regprocedure('public.agencias_verificar()') is null
               and to_regprocedure('public.agencias_listar()') is null
               and to_regprocedure('public._modulos_efetivos_base(uuid)') is null
+              and to_regprocedure('public.auth_encerrar_sessoes(uuid[])') is null
               and position('agencias' in pg_get_functiondef('public.zz_ensaio()'::regprocedure)) = 0")" = t ] \
   || { echo "FALHOU: o ensaio deixou mudanças"; exit 1; }
 P -c 'drop function public.zz_ensaio()'

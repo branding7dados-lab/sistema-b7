@@ -387,6 +387,16 @@ async function mudaAcesso(sb: any, corpo: any): Promise<boolean> {
   return false;
 }
 
+/* Encerra de verdade as sessões e refresh tokens (zzz403). auth.admin.signOut() pede o JWT da sessão,
+   não o id da pessoa — passar o id falhava em silêncio. Cliente próprio: o `sb` do pedido pode estar
+   falando como a pessoa depois de um signInWithPassword. Devolve quantas sessões caíram, ou null se falhou. */
+async function encerrarSessoes(ids: string[]): Promise<number | null> {
+  if (!ids.length) return 0;
+  const { data, error } = await admin().rpc('auth_encerrar_sessoes', { p_ids: ids });
+  if (error) { console.error('b7-auth: auth_encerrar_sessoes', error.message); return null; }
+  return typeof data === 'number' ? data : 0;
+}
+
 /* etapa 2 (agências): agência suspensa não entra (login, ponte, 2 etapas). B7 nem lê agencias. */
 // deno-lint-ignore no-explicit-any
 async function agenciaSuspensa(sb: any, perfilId: string): Promise<Response | null> {
@@ -502,7 +512,7 @@ Deno.serve(comCors(async (req) => {
       tentativas.delete(chave); tentativas.delete(username.toLowerCase());
       /* a pessoa escolheu a senha: deixa de ser provisória; quem estava logado entra de novo */
       await sb.from('perfis').update({ senha_provisoria: false }).eq('id', perfil.perfil_id);
-      await sb.auth.admin.signOut(perfil.perfil_id, 'global').catch(() => {});
+      await encerrarSessoes([perfil.perfil_id]);
       const { data: quem } = await sb.from('perfis').select('nome, username').eq('id', perfil.perfil_id).maybeSingle();
       await auditar(sb, { id: perfil.perfil_id, username: quem && quem.username }, 'senha_esqueci',
         { tipo: 'perfil', id: perfil.perfil_id, descricao: (quem && quem.username) || username });
@@ -594,12 +604,20 @@ Deno.serve(comCors(async (req) => {
         password: senha
       });
       if (error || !sessao.session) {
+        /* etapa 2: conta de agência suspensa fica banida no Auth (agencia_derrubar); o GoTrue só diz
+           "banido" depois de a senha conferir, então aí dá para mostrar o motivo de verdade */
+        // deno-lint-ignore no-explicit-any
+        if (error && (error as any).code === 'user_banned') {
+          const suspensaBan = await agenciaSuspensa(admin(), perfil.perfil_id);
+          if (suspensaBan) return suspensaBan;
+        }
         registrarFalha(chave);
         return json({ erro: ACESSO_NEGADO }, 401);
       }
       /* etapa 2: agência suspensa (403) ou não confirmada (503) não entra; só a sessão recém-aberta
-         cai (escopo local, pelo token dela) — as outras sessões da pessoa não são tocadas aqui */
-      const suspensa = await agenciaSuspensa(sb, perfil.perfil_id);
+         cai (escopo local, pelo token dela) — as outras sessões da pessoa não são tocadas aqui.
+         admin(): depois do signInWithPassword o `sb` fala como a pessoa (e ela não lê agencias). */
+      const suspensa = await agenciaSuspensa(admin(), perfil.perfil_id);
       if (suspensa) {
         await sb.auth.admin.signOut(sessao.session.access_token, 'local').catch(() => {});
         return suspensa;
@@ -732,7 +750,7 @@ Deno.serve(comCors(async (req) => {
       if (error) return json({ erro: 'Não foi possível redefinir a senha.' }, 500);
 
       /* qualquer sessão anterior deixa de valer */
-      await sb.auth.admin.signOut(alvo.id, 'global').catch(() => {});
+      await encerrarSessoes([alvo.id]);
 
       await auditar(sb, { id: alvo.id, username: alvo.username }, 'recuperar_admin',
         { tipo: 'perfil', id: alvo.id, descricao: alvo.username },
@@ -906,8 +924,10 @@ Deno.serve(comCors(async (req) => {
       if (error) return json({ erro: 'Não foi possível trocar a senha.' }, 500);
       await sb.from('perfis').update({ senha_provisoria: false }).eq('id', eu.id);
 
-      /* derruba as outras sessões; a atual segue com o token que já tem */
-      await sb.auth.admin.signOut(eu.id, 'others').catch(() => {});
+      /* derruba as outras sessões; a atual segue com o token que já tem (signOut pede o JWT, não o id) */
+      const meuToken = (req.headers.get('authorization') || '').replace(/^Bearer /, '');
+      const { error: erroOutras } = await sb.auth.admin.signOut(meuToken, 'others');
+      if (erroOutras) console.error('b7-auth: minha_senha signOut others', erroOutras.message);
 
       await auditar(sb, eu, 'trocar_propria_senha',
         { tipo: 'perfil', id: eu.id, descricao: eu.username });
@@ -921,7 +941,7 @@ Deno.serve(comCors(async (req) => {
                          'super_derrubar_todos', 'super_derrubar', 'super_brevo', 'super_emergencia', 'super_rebaixar',
                          'super_transferir_iniciar', 'super_transferir_confirmar',
                          /* etapa 2: só administrador pleno da B7 (conferido abaixo) */
-                         'agencia_primeiro_admin', 'agencia_derrubar'];
+                         'agencia_primeiro_admin', 'agencia_derrubar', 'agencia_religar'];
     /* qualquer pessoa autenticada edita a própria conta */
     const ACOES_PROPRIAS = ['meu_perfil', 'meu_avatar'];
     /* zzz261: o dono da empresa cuida das pessoas dela (conferido abaixo) */
@@ -1096,7 +1116,7 @@ Deno.serve(comCors(async (req) => {
         const { error } = await sb.auth.admin.updateUserById(perfilId, { password: senha });
         if (error) return json({ erro: 'Não foi possível gerar a nova senha.' }, 500);
         await sb.from('perfis').update({ senha_provisoria: true, estado: 'ativa' }).eq('id', perfilId);
-        await sb.auth.admin.signOut(perfilId, 'global').catch(() => {});
+        await encerrarSessoes([perfilId]);
         await auditar(sb, autor, 'cliente_nova_senha', { tipo: 'perfil', id: perfilId, descricao: alvo.username }, { client_id: clientId });
         return json({ ok: true, username: alvo.username, senha, nome: alvo.nome });
       }
@@ -1111,7 +1131,7 @@ Deno.serve(comCors(async (req) => {
         const { count: resta } = await sb.from('perfil_clientes').select('client_id', { count: 'exact', head: true }).eq('perfil_id', perfilId);
         if (!resta) {
           await sb.from('perfis').update({ estado: 'desativada' }).eq('id', perfilId).eq('papel', 'cliente');
-          await sb.auth.admin.signOut(perfilId, 'global').catch(() => {});
+          await encerrarSessoes([perfilId]);
         }
         await auditar(sb, autor, 'cliente_remover', { tipo: 'perfil', id: perfilId, descricao: alvo.username },
           { client_id: clientId, papel: vAlvo.papel });
@@ -1159,25 +1179,37 @@ Deno.serve(comCors(async (req) => {
     // agencia_derrubar: { agencia_id } encerra as sessões de todos os perfis
     // dela (o front chama ao suspender).
     // =================================================================
-    if (acao === 'agencia_primeiro_admin' || acao === 'agencia_derrubar') {
+    if (acao === 'agencia_primeiro_admin' || acao === 'agencia_derrubar' || acao === 'agencia_religar') {
       if (!podeGerenciarAgencias(autor, autorAg)) return recusaParceira(autorAg) || json({ erro: 'Só o administrador da B7.' }, 403);
       const agId = String(corpo.agencia_id || '');
       const { data: agencia, error: erroAg } = /^[0-9a-f-]{36}$/i.test(agId)
         ? await sb.from('agencias').select('id, nome, ativa').eq('id', agId).maybeSingle() : { data: null, error: null };
       if (erroAg) return json({ erro: 'Não foi possível conferir a agência. Tente de novo.' }, 503);
-      const problema = validarAgenciaAlvo(agencia, acao === 'agencia_primeiro_admin');
+      /* derrubar aceita agência já inativa (é chamada ao suspender); primeiro admin e religar exigem ativa */
+      const problema = validarAgenciaAlvo(agencia, acao !== 'agencia_derrubar');
       if (problema) return json({ erro: problema.erro }, problema.status);
 
-      if (acao === 'agencia_derrubar') {
+      if (acao === 'agencia_derrubar' || acao === 'agencia_religar') {
         const { data: alvos, error: erroAlvos } = await sb.from('perfis').select('id').eq('agencia_id', agId);
         if (erroAlvos) return json({ erro: 'Não foi possível ler as contas da agência.' }, 500);
-        let n = 0;
-        for (const a of (alvos || [])) {
-          try { await sb.auth.admin.signOut(a.id, 'global'); n++; } catch (_e) { /* segue */ }
-          await sb.from('seguranca_aparelhos').update({ revogado: true }).eq('perfil_id', a.id);
+        const ids = (alvos || []).map((a: { id: string }) => a.id);
+        /* derrubar: bane no Auth (senha e refresh direto no GoTrue também falham), depois apaga sessões e
+           refresh tokens; o access token já emitido vale até expirar (~1 h), e o b7-auth já o recusa.
+           religar: tira o banimento (o front chama depois de agencia_salvar(ativa=true)). */
+        const banir = acao === 'agencia_derrubar';
+        let falhas = 0;
+        for (const id of ids) {
+          const { error: eBan } = await sb.auth.admin.updateUserById(id, { ban_duration: banir ? '876000h' : 'none' });
+          if (eBan) { falhas++; console.error('b7-auth: ' + acao + ' ban', id, eBan.message); }
+          if (banir) await sb.from('seguranca_aparelhos').update({ revogado: true }).eq('perfil_id', id);
         }
-        await auditar(sb, autor, 'agencia_derrubar', { tipo: 'agencia', id: agId, descricao: agencia!.nome }, { contas: n });
-        return json({ ok: true, contas: n });
+        const sessoes = banir ? await encerrarSessoes(ids) : 0;
+        await auditar(sb, autor, acao, { tipo: 'agencia', id: agId, descricao: agencia!.nome }, { contas: ids.length, sessoes, falhas });
+        if (falhas || sessoes === null) {
+          return json({ erro: 'Não foi possível ' + (banir ? 'bloquear' : 'liberar') + ' todas as contas da agência (' + falhas + ' falha(s)'
+            + (sessoes === null ? ', sessões não encerradas' : '') + '). Tente de novo.', contas: ids.length, falhas }, 500);
+        }
+        return json({ ok: true, contas: ids.length, sessoes });
       }
 
       /* mesmo limite de criar_usuario (a B7 continua sujeita aos limites dela; criar conta não vai para aprovação).
@@ -1236,13 +1268,16 @@ Deno.serve(comCors(async (req) => {
         let q = sb.from('perfis').select('id, superadmin').eq('estado', 'ativa').eq('agencia_id', AGENCIA_B7).neq('id', autor.id);
         if (acao === 'super_derrubar') q = q.eq('id', String(corpo.perfil_id || ''));
         const { data: alvos } = await q;
-        let n = 0;
+        const ids: string[] = [];
         for (const a of (alvos || [])) {
           if (a.superadmin === 'supremo' && nivel !== 'supremo') continue;
-          try { await sb.auth.admin.signOut(a.id, 'global'); n++; } catch (_e) { /* segue */ }
+          ids.push(a.id);
           await sb.from('seguranca_aparelhos').update({ revogado: true }).eq('perfil_id', a.id);
         }
-        await auditar(sb, autor, acao, { tipo: 'sistema', id: acao === 'super_derrubar' ? String(corpo.perfil_id) : null, descricao: n + ' sessões' }, { contas: n });
+        /* n = sessões que caíram de verdade (zzz403) */
+        const n = await encerrarSessoes(ids);
+        if (n === null) return json({ erro: 'Não foi possível encerrar as sessões. Tente de novo.' }, 500);
+        await auditar(sb, autor, acao, { tipo: 'sistema', id: acao === 'super_derrubar' ? String(corpo.perfil_id) : null, descricao: n + ' sessões' }, { contas: ids.length, sessoes: n });
         return json({ ok: true, contas: n });
       }
       if (acao === 'super_brevo') {
@@ -1275,7 +1310,7 @@ Deno.serve(comCors(async (req) => {
         const antes = await fotoAcesso(sb, id);
         const { error } = await sb.from('perfis').update({ superadmin: null, eh_admin: false, funcao: fn.funcao, funcao_personalizada: fn.personalizada }).eq('id', id);
         if (error) return json({ erro: 'Não foi possível: ' + error.message }, 400);
-        await sb.auth.admin.signOut(id, 'global').catch(() => {});
+        await encerrarSessoes([id]);
         await auditar(sb, autor, 'super_rebaixou', { tipo: 'perfil', id }, { acesso: { antes, depois: await fotoAcesso(sb, id) } });
         return json({ ok: true });
       }
@@ -1524,7 +1559,7 @@ Deno.serve(comCors(async (req) => {
 
       /* derruba as sessões abertas: quem estava logado precisa entrar de
          novo com a senha nova */
-      await sb.auth.admin.signOut(alvo.id, 'global').catch(() => {});
+      await encerrarSessoes([alvo.id]);
 
       await auditar(sb, autor, 'redefinir_senha',
         { tipo: 'perfil', id: alvo.id, descricao: alvo.username });
@@ -1642,7 +1677,7 @@ Deno.serve(comCors(async (req) => {
       }
 
       if (patch.estado && patch.estado !== 'ativa') {
-        await sb.auth.admin.signOut(corpo.perfil_id, 'global').catch(() => {});
+        await encerrarSessoes([String(corpo.perfil_id)]);
       }
 
       await auditar(sb, autor, 'alterar_conta',

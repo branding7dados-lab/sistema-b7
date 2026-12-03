@@ -92,7 +92,7 @@ const ag = blocoDe('agencia_primeiro_admin').find((b) => b.cab.includes("'agenci
 ok(!!ag && /podeGerenciarAgencias\(autor, autorAg\)/.test(ag.corpo), 'ações de agência: só admin pleno da B7');
 ok(!!ag && /validarAgenciaAlvo\(/.test(ag.corpo) && /from\('agencias'\)/.test(ag.corpo), 'ações de agência: confere a agência escolhida');
 ok(!!ag && /papel: 'admin'/.test(ag.corpo) && /eh_admin: true/.test(ag.corpo) && /agenciaId: agId/.test(ag.corpo) && /senhaProvisoria\(\)/.test(ag.corpo), 'agencia_primeiro_admin: cria admin na agência com senha provisória');
-ok(!!ag && /\.eq\('agencia_id', agId\)/.test(ag.corpo) && /signOut\(/.test(ag.corpo) && /seguranca_aparelhos/.test(ag.corpo), 'agencia_derrubar: derruba as sessões dos perfis da agência');
+ok(!!ag && /\.eq\('agencia_id', agId\)/.test(ag.corpo) && /encerrarSessoes\(ids\)/.test(ag.corpo) && /seguranca_aparelhos/.test(ag.corpo), 'agencia_derrubar: derruba as sessões dos perfis da agência');
 
 // ---- fix round 1
 /* super_*: toda escrita cujo alvo vem do corpo passa antes por recusaCruzada (ou pelo filtro só-B7) */
@@ -125,6 +125,22 @@ ok(/signOut\(sessao\.session\.access_token, 'local'\)/.test(lg) && !/signOut\(pe
 const l2 = blocoDe('login_2fa')[0]?.corpo || '';
 ok(/erroDes \|\| !des \? recusaCruzada\(AGENCIA_DESCONHECIDA/.test(l2), 'login_2fa*: falha ao ler o desafio fecha com 503');
 ok(!!ag && /limiteParaAgencia\(autorAg, await limiteDe\(sb, autor\.id, 'acessos'\)/.test(ag.corpo) && ag.corpo.indexOf("'acessos'") < ag.corpo.indexOf('criarConta('), 'agencia_primeiro_admin: limite de acessos da B7 vale');
+
+// ---- fix round 2: sessões encerradas de verdade (zzz403) e banimento na suspensão
+const helper = src.slice(src.indexOf('async function encerrarSessoes('), src.indexOf('async function encerrarSessoes(') + 500);
+ok(/admin\(\)\.rpc\('auth_encerrar_sessoes', \{ p_ids: ids \}\)/.test(helper), 'encerrarSessoes chama a RPC auth_encerrar_sessoes (cliente de serviço próprio)');
+const argsSignOut = [...src.matchAll(/signOut\(([^,)]+)/g)].map((m) => m[1].trim());
+ok(argsSignOut.every((a) => ['sessao.session.access_token', 'meuToken'].includes(a)), 'nenhum signOut( com id de perfil (só JWT): ' + argsSignOut.join(', '));
+ok(/const meuToken = \(req\.headers\.get\('authorization'\)/.test(corpoDe('minha_senha') || src), 'minha_senha: others com o próprio JWT');
+const dt = B.find((b) => b.cab.includes("acao === 'super_derrubar_todos' || acao === 'super_derrubar'"))?.corpo || '';
+ok(/const n = await encerrarSessoes\(ids\)/.test(dt) && /contas: n/.test(dt), 'super_derrubar(_todos): usa a RPC e conta o que ela devolve');
+ok(/acao === 'agencia_primeiro_admin' \|\| acao === 'agencia_derrubar' \|\| acao === 'agencia_religar'/.test(src) && /'agencia_derrubar', 'agencia_religar'\]/.test(src), 'agencia_religar: listada e no mesmo portão (admin pleno da B7)');
+const dr = B.find((b) => b.cab.trim() === "acao === 'agencia_derrubar' || acao === 'agencia_religar'")?.corpo || '';
+ok(/ban_duration: banir \? '876000h' : 'none'/.test(dr) && /const banir = acao === 'agencia_derrubar'/.test(dr), 'derrubar bane / religar tira o banimento de cada conta da agência');
+ok(dr.indexOf('updateUserById(') < dr.indexOf('encerrarSessoes(ids)'), 'derrubar: bane antes de apagar as sessões');
+ok(/validarAgenciaAlvo\(agencia, acao !== 'agencia_derrubar'\)/.test(src), 'religar e primeiro admin exigem agência ativa; derrubar não');
+ok(/\(error as any\)\.code === 'user_banned'[\s\S]{0,120}agenciaSuspensa\(admin\(\), perfil\.perfil_id\)/.test(lg), 'login de conta banida mostra agencia_suspensa');
+ok(/const suspensa = await agenciaSuspensa\(admin\(\), perfil\.perfil_id\)/.test(lg), 'login: suspensão lida com o service role (o sb fala como a pessoa depois do signIn)');
 
 if (falhas) { console.log('\n' + falhas + ' falha(s)'); process.exit(1); }
 console.log('\nOK');
