@@ -181,3 +181,14 @@ ajudantes, em `sou_admin_pleno` nem na `agencias_verificar()`. Se houver agênci
 ele para (a parceira passaria a ver dados da B7) — só com decisão explícita descomente a linha
 `set local agencias.emergencia_com_parceiras = 'sim';`. Depois dele a verificação fica vermelha até
 uma migração nova (número novo) repor a camada. Teste: `bash testes/sql/agencias.sh`.
+
+---
+
+## Regra para migrações novas (zzz402 em diante)
+
+**Da zzz402 em diante, sem `begin`/`commit` próprios; o aplicador envolve e verifica na mesma
+transação.** O `aplicar-sql.sh` manda `begin; <arquivo>; select public.agencias_exigir_isolamento();
+commit;` numa consulta só (a verificação entra assim que a função existir). Se a verificação falhar,
+a migração inteira volta — nada vaza e nada fica registrado em `b7_migracoes`. Arquivo com
+`begin;`, `commit;`, `rollback;` ou `start transaction;` sozinho na linha é recusado antes de rodar
+(`::error::`). A `zzz401` e anteriores continuam como eram.

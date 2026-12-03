@@ -82,8 +82,23 @@ for a in "${lista[@]}"; do
   if printf '%s' "$tem" | grep -Eq '(^|[^0-9])1([^0-9]|$)'; then ja=$(sql "select count(*) as n from public.b7_migracoes where arquivo = '$nome';" || echo ERRO); fi
   if printf '%s' "$ja" | grep -Eq '(^|[^0-9])1([^0-9]|$)'; then echo "↷ $nome já aplicada — pulando"; continue; fi
   if printf '%s' "$ja" | grep -q ERRO; then echo "::error::não consegui conferir $nome no banco"; exit 1; fi
+  num=$((10#$(printf '%s' "$nome" | sed -E 's/^zzz([0-9]+)_.*/\1/')))
+  alvo="$a"
+  if [ "$num" -ge 402 ]; then
+    # zzz402 em diante: o aplicador embrulha em begin/commit e confere o isolamento das agências na MESMA transação
+    # (se a verificação falhar, tudo volta). Por isso o arquivo não pode ter begin/commit/rollback próprios.
+    if grep -Eiq '^[[:space:]]*(begin|commit|rollback|start[[:space:]]+transaction)([[:space:]]+(transaction|work))?[[:space:]]*;?[[:space:]]*(--.*)?$' "$a"; then
+      echo "::error::$nome tem begin/commit/rollback próprio — da zzz402 em diante o aplicador envolve a transação; tire essas linhas"; exit 1
+    fi
+    ex=$(sql "select (to_regprocedure('public.agencias_exigir_isolamento()') is not null)::int as t;" || echo ERRO)
+    if printf '%s' "$ex" | grep -q ERRO; then echo "::error::não consegui falar com o banco"; exit 1; fi
+    alvo=$(mktemp)
+    { printf 'begin;\n'; cat "$a"; printf '\n;\n'
+      if printf '%s' "$ex" | grep -Eq '(^|[^0-9])1([^0-9]|$)'; then printf 'select public.agencias_exigir_isolamento();\n'; fi
+      printf 'commit;\n'; } > "$alvo"
+  fi
   echo "▶ aplicando $nome"
-  if ! consulta "$a"; then echo "::error::$nome falhou — as migrações seguintes não foram aplicadas"; exit 1; fi
+  if ! consulta "$alvo"; then echo "::error::$nome falhou — as migrações seguintes não foram aplicadas"; exit 1; fi
   sql "insert into public.b7_migracoes (arquivo, versao) values ('$nome', '${VERSAO:0:40}') on conflict (arquivo) do nothing;" >/dev/null
   echo "✓ $nome"
 done
