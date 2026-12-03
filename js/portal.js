@@ -161,10 +161,12 @@ B7.Portal = (function () {
     ['suporte', 'suporte', 'Suporte']
   ];
   /* zzz261: "Equipe" é do dono da empresa (na prévia, o admin também vê) */
-  /* 5.25.0: portal de cliente de agência parceira — sem Pedidos, Satisfação, Comunicação e Suporte (são da B7) */
+  /* 5.25.0: portal de cliente de agência parceira — sem Pedidos, Satisfação, Comunicação e Suporte (são da B7);
+     as outras seções só com o módulo delas liberado para a agência (B7.Perm.portalAbre; para a B7, tudo abre) */
   const daParceira = () => !!(B7.Auth && B7.Auth.ehParceira && B7.Auth.ehParceira());
+  const abre = secao => !(B7.Perm && B7.Perm.portalAbre) || B7.Perm.portalAbre(secao);
   const navVisivel = (secao, emp) => {
-    if (daParceira() && (secao === 'pedidos' || secao === 'suporte')) return false;
+    if (!abre(secao)) return false;
     if (secao === 'suporte') return !previa;
     if (secao === 'equipe') return !!emp && (previa ? (!previa.pessoa || previa.pessoa.papel === 'dono') : !!(B7.PortalEquipe && B7.PortalEquipe.souDonoDe(emp.id)));
     return true;
@@ -308,7 +310,7 @@ B7.Portal = (function () {
       desassinar();
       montarLayout();
     }
-    const secao = partes[0] || '';
+    const secao = abre(partes[0] || '') ? partes[0] || '' : '';   /* 5.25.0: seção fechada para a agência: a prévia abre o início */
     if (secao === 'aprovacoes')       return abrirAprovacoes(params && params.get('f'));
     if (secao === 'minha-linha')      return abrirLinha();
     if (secao === 'minha-producao')   return abrirProducao();
@@ -398,12 +400,12 @@ B7.Portal = (function () {
     let pendentes = [], producao = [], recentes = [], gravacoes = [], semana = null, linha = null;
     try {
       [pendentes, producao, recentes, gravacoes, semana, linha] = await Promise.all([
-        B7.DB.painelAprovacoes({ clienteId: emp.id, situacao: ['pendente', 'parcial'], somenteAtual: true, limite: 30 }).catch(() => []),
-        B7.DB.producaoDoCliente(emp.id).catch(() => []),
-        B7.DB.painelAprovacoes({ clienteId: emp.id, situacao: ['aprovado', 'ajustes', 'recusado'], limite: 12 }).catch(() => []),
-        B7.DB.gravacoesDoCliente(emp.id).catch(() => []),
-        B7.DB.ultimoStatusPublicado(emp.id).catch(() => null),
-        B7.DB.linhaVisivelAtual(emp.id).catch(() => null)
+        abre('aprovacoes') ? B7.DB.painelAprovacoes({ clienteId: emp.id, situacao: ['pendente', 'parcial'], somenteAtual: true, limite: 30 }).catch(() => []) : [],
+        abre('minha-producao') ? B7.DB.producaoDoCliente(emp.id).catch(() => []) : [],
+        abre('aprovacoes') ? B7.DB.painelAprovacoes({ clienteId: emp.id, situacao: ['aprovado', 'ajustes', 'recusado'], limite: 12 }).catch(() => []) : [],
+        abre('minhas-gravacoes') ? B7.DB.gravacoesDoCliente(emp.id).catch(() => []) : [],
+        abre('meus-status') ? B7.DB.ultimoStatusPublicado(emp.id).catch(() => null) : null,
+        abre('minha-linha') ? B7.DB.linhaVisivelAtual(emp.id).catch(() => null) : null
       ]);
     } catch (e) { /* segue com o que veio */ }
     if (!vale()) return;   /* zzz236: a pessoa já foi para outra tela */
@@ -427,7 +429,7 @@ B7.Portal = (function () {
     const mesHoje = hoje.slice(0, 7);
     const doMes = producao.filter(c => String(c.data_postagem || '').slice(0, 7) === mesHoje);
     const nomeMes = (MESES[(linha && linha.mes ? linha.mes : parseInt(mesHoje.slice(5), 10)) - 1] || '').toUpperCase();
-    const fala = pendentes.length
+    const fala = !abre('aprovacoes') ? '' : pendentes.length
       ? pendentes.length + (pendentes.length === 1 ? ' peça espera ' : ' peças esperam ') +
         (soComenta() ? 'a aprovação da empresa.' : 'a sua aprovação.')
       : 'Nada esperando a sua aprovação.';
@@ -447,15 +449,15 @@ B7.Portal = (function () {
           '</div>' +
         '</div>' +
         '<div class="pa-nums">' +
-          numero('Peças no mês', doMes.length) +
-          numero('Já publicadas', doMes.filter(c => c.status_cliente === 'publicado').length) +
-          numero('Próxima gravação', proxima ? B7.UI.dataBR(proxima.data_gravacao).slice(0, 5) : '—') +
+          (abre('minha-producao') ? numero('Peças no mês', doMes.length) +
+            numero('Já publicadas', doMes.filter(c => c.status_cliente === 'publicado').length) : '') +
+          (abre('minhas-gravacoes') ? numero('Próxima gravação', proxima ? B7.UI.dataBR(proxima.data_gravacao).slice(0, 5) : '—') : '') +
         '</div>' +
       '</header>' +
       /* zzz265: pesquisa do mês e recados da B7 entram aqui */
       '<div id="ph-extra"><div id="ph-recados"></div><div id="ph-pesquisa"></div></div>' +
 
-      '<div class="pa-grade">' +
+      (!abre('aprovacoes') ? '' : '<div class="pa-grade">' +
         /* ---- o que depende do cliente vem primeiro ---- */
         '<section class="ph-secao" id="ph-atencao">' +
           '<div class="ph-titulo"><h2>' + (soComenta() ? 'Esperando a aprovação da empresa' : 'Para aprovar') + '</h2>' +
@@ -471,21 +473,21 @@ B7.Portal = (function () {
               '</div>') +
         '</section>' +
         blocoRecentes(recentes) +
-      '</div>' +
+      '</div>') +
 
       /* ---- resumo da produção, em linguagem de cliente ---- */
-      '<section class="ph-secao">' +
+      (!abre('minha-producao') ? '' : '<section class="ph-secao">' +
         '<div class="ph-titulo"><h2>O que está em produção</h2>' +
           (producao.length ? '<a class="ph-link" href="' + rota('minha-producao') + '">Ver produção →</a>' : '') +
         '</div>' +
         resumoProducao(producao) +
-      '</section>' +
+      '</section>') +
 
       /* ---- a linha, a gravação e a semana ---- */
       '<section class="ph-duplo">' +
-        blocoLinha(linha) +
+        (abre('minha-linha') ? blocoLinha(linha) : '') +
         (proxima ? blocoGravacao(proxima) : '') +
-        blocoSemana(semana) +
+        (abre('meus-status') ? blocoSemana(semana) : '') +
       '</section>' +
     '</div>';
 

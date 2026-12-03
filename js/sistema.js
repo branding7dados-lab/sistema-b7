@@ -382,7 +382,8 @@ B7.Novidades = (function () {
   let ocultas = null;
   const ocultasIds = () => ocultas || (B7.pref ? B7.pref.ler('sis_novidades_ocultas', null) : null) || [];
   const dasVersoes = () => (B7.NOVIDADES_VERSOES || []).filter(n => valePara(n) && !ocultasIds().includes(n.id));
-  const souAdm = () => !!(B7.Auth && B7.Auth.ehAdminReal && B7.Auth.ehAdminReal());
+  /* 5.25.0: apagar novidade vale para a B7 inteira: nunca para agência parceira */
+  const souAdm = () => !!(B7.Auth && B7.Auth.ehAdminReal && B7.Auth.ehAdminReal()) && !(B7.Auth.ehParceira && B7.Auth.ehParceira());
   const dados = () => doBanco().concat(dasVersoes()).sort((a, b) => new Date(b.em) - new Date(a.em));
   const dia = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.getDate() + ' de ' + MESES[d.getMonth()]; };
   const vistas = () => (B7.pref && B7.pref.ler('novidades_vistas', [])) || [];

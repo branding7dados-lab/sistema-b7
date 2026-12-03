@@ -490,7 +490,8 @@ B7.Perfil = (function () {
       const res = m.querySelector('#pf-resumo');
       if (!res) return;
       const semPush = B7.Push && !B7.Push.disponivel();
-      const r = perm === 'bloqueada'
+      const r = B7.Auth.ehParceira && B7.Auth.ehParceira() ? ['neutro', 'Avisos no sino', 'Os avisos aparecem no sino, com o sistema aberto.']
+        : perm === 'bloqueada'
         ? (window.B7Desktop
           ? ['erro', 'Avisos bloqueados no Windows', 'Abra Configurações do Windows → Sistema → Notificações e deixe o Sistema B7 ligado.']
           : ['erro', 'Avisos bloqueados neste navegador', 'Libere as notificações deste site nas configurações do navegador e ative o push de novo.'])
@@ -515,7 +516,10 @@ B7.Perfil = (function () {
 
     /* push: depende de chave pública, service worker e permissão */
     const btPush = chave('push');
-    if (B7.Push && !B7.Push.disponivel()) {
+    /* 5.25.0: push fechado para agência parceira nesta etapa: sem o interruptor e sem os testes de push */
+    const parceira = !!(B7.Auth.ehParceira && B7.Auth.ehParceira());
+    if (parceira) m.querySelectorAll('.pf-teste-push').forEach(el => { el.style.display = 'none'; });
+    if (B7.Push && (!B7.Push.disponivel() || parceira)) {
       btPush.disabled = true; pintar('push', false);
       /* zzz246: sem push aqui (programa do computador, navegador sem
          suporte), a linha some — o resumo acima já explica, e um

@@ -28,7 +28,8 @@ const nav = await chromium.launch(process.env.CHROMIUM ? { executablePath: proce
 let AGS = [], pedidos = [], auth = [], falharDerrubar = false;
 /* 5.25.0: com CLI, o banco simulado tem um cliente (lista, página e cadastro); rest guarda as escritas em tabelas */
 let CLI = null, CAD = null, rest = [], lidos = [];
-async function abrir({ sessao, agencia, recusar = false, larg = 1360, alt = 900 }) {
+/* negar: RPCs (nome) e tabelas ('/rest/v1/x') que a camada recusa à parceira com 42501 "Recurso não liberado para a sua agência." */
+async function abrir({ sessao, agencia, recusar = false, negar = [], larg = 1360, alt = 900 }) {
   const ctx = await nav.newContext({ viewport: { width: larg, height: alt }, deviceScaleFactor: process.env.PRINT ? 2 : 1 });
   await ctx.route(/supabase\.co\//, async rota => {
     const req = rota.request(), url = new URL(req.url()), json = (b, s = 200) => rota.fulfill({ status: s, contentType: 'application/json', body: JSON.stringify(b) });
@@ -45,6 +46,7 @@ async function abrir({ sessao, agencia, recusar = false, larg = 1360, alt = 900 
     const f = url.pathname.split('/rpc/')[1];
     if (f) { const corpo = JSON.parse(req.postData() || '{}'); pedidos.push([f, corpo]);
       if (f === 'minha_agencia_info') return json(agencia);
+      if (negar.includes(f)) return json({ code: '42501', message: 'Recurso não liberado para a sua agência.', details: null, hint: null }, 403);
       if (recusar && ['sistema_avisos', 'textos_padrao', 'minhas_acoes', 'agencias_listar'].includes(f)) return negado();
       if (f === 'agencias_listar') return json(AGS);
       if (f === 'agencia_salvar') {
@@ -60,6 +62,7 @@ async function abrir({ sessao, agencia, recusar = false, larg = 1360, alt = 900 
       return json(null);
     }
     if (url.pathname === '/rest/v1/minha_sessao') return json([sessao]);
+    if (negar.includes(url.pathname)) return json({ code: '42501', message: 'Recurso não liberado para a sua agência.', details: null, hint: null }, 403);
     if (req.method() === 'GET' && url.pathname.startsWith('/rest/v1/')) lidos.push(url.pathname);
     if (req.method() !== 'GET' && url.pathname.startsWith('/rest/v1/')) rest.push([req.method(), url.pathname, req.postData() || '']);
     if (CLI && url.pathname === '/rest/v1/clientes_resumo') return json(obj ? CLI : [CLI]);
@@ -104,6 +107,23 @@ async function temNovidadeClientes(pg) {
   const t = await pg.evaluate(() => document.body.innerText);
   await pg.keyboard.press('Escape'); await pg.waitForTimeout(300);
   return /Clientes liberado para a sua agência/.test(t);
+}
+/* botões de apagar novidade (🗑) na janela de novidades */
+async function lixeirasNovidade(pg) {
+  await pg.evaluate(() => B7.Novidades.abrir()); await pg.waitForTimeout(500);
+  const n = (await pg.$$('[data-apagar-nv]')).length;
+  await pg.keyboard.press('Escape'); await pg.waitForTimeout(300);
+  return n;
+}
+/* B7.Push.manter com um app nativo de mentira: conta quantas vezes ele chegou a verificar */
+const manterPush = pg => pg.evaluate(async () => { let n = 0; const antes = B7.AppNativo;
+  B7.AppNativo = { ativo: true, push: { verificar: async () => { n++; }, garantir: async () => {} } };
+  try { await B7.Push.manter(); } catch (e) {} B7.AppNativo = antes; return n; });
+/* o modal de desativar cliente (aberto pelo cartão) */
+async function textoDesativar(pg) {
+  await ir(pg, '#/clientes', '.clx-card');
+  await pg.$eval('.clx-card [data-desativar-cli]', b => b.click()); await pg.waitForSelector('.dc-modal', { timeout: 4000 }).catch(() => null);
+  const t = await texto(pg, '.dc-modal'); await pg.keyboard.press('Escape'); await pg.waitForTimeout(300); return t;
 }
 const texto = (pg, s) => pg.$eval(s, e => e.innerText.replace(/\s+/g, ' ')).catch(() => '');
 
@@ -337,6 +357,21 @@ const ANTES_CLI = {"lista":["Puxar cadastros do Núcleo 7","Novo cliente"],"cart
   const t = await telaCliente(pg);
   for (const k of Object.keys(ANTES_CLI)) ok(igual(t[k], ANTES_CLI[k]), 'B7 admin: ' + k + ' igual a antes (' + JSON.stringify(t[k]) + ')');
   ok(!(await temNovidadeClientes(pg)), 'B7 admin: a novidade da 5.25.0 (só da parceira) não aparece');
+  /* fix 1 (M-3): para a B7 o cadastro manda tudo, o Novo cliente tem 5 etapas e a atividade sem cliente é gravada */
+  pedidos = []; rest = [];
+  await pg.evaluate(() => B7.DB.salvarCadastro('c1', { pacote: { pacote_id: 'p1' }, interno: { cidade: 'X', n7_cliente_id: 'n' } }));
+  ok(igual(pedidos.filter(p => p[0] === 'cliente_cadastro_salvar').pop()[1].p_dados, { pacote: { pacote_id: 'p1' }, interno: { cidade: 'X', n7_cliente_id: 'n' } }), 'B7 admin: salvarCadastro manda pacote e n7_cliente_id como antes');
+  await ir(pg, '#/clientes', '.clx-card');
+  await pg.click('[data-novo-cliente]'); await pg.waitForSelector('.cd-janela #cd-nome', { timeout: 4000 }).catch(() => null);
+  ok((await todos(pg, '.cd-passos li b')).join('|') === 'Cliente|Marca|Serviços contratados|Equipe|Observações', 'B7 admin: Novo cliente com as 5 etapas');
+  await pg.keyboard.press('Escape'); await pg.waitForTimeout(400);
+  await pg.evaluate(() => B7.DB.registrar({ tipo: 'lixeira', entidade: 'clientes', id: 'c1', texto: 'x' })); await pg.waitForTimeout(300);
+  ok(rest.some(r => r[1] === '/rest/v1/atividades'), 'B7 admin: atividade sem cliente continua sendo gravada');
+  ok(await lixeirasNovidade(pg) > 0, 'B7 admin: a lixeira das novidades continua');
+  ok(/Encerrou o contrato com a B7\./.test(await textoDesativar(pg)), 'B7 admin: o desativar fala da B7 como antes');
+  ok(await manterPush(pg) === 1, 'B7 admin: B7.Push.manter continua rodando');
+  await secoesCfg(pg, 'notificacoes'); await pg.waitForSelector('#pf-testar-notif', { timeout: 6000 }).catch(() => null);
+  ok(await pg.$eval('#pf-testar-notif', e => e.offsetParent !== null).catch(() => false), 'B7 admin: o teste de push continua nas notificações');
   ok(erros.length === 0, 'B7 admin: sem erro de JavaScript no módulo Clientes');
   await ctx.close(); }
 
@@ -384,8 +419,34 @@ const ANTES_CLI = {"lista":["Puxar cadastros do Núcleo 7","Novo cliente"],"cart
   await pg.evaluate(() => B7.DB.registrar({ tipo: 'editar', entidade: 'cliente', id: 'c1', cliente: 'c1', texto: 'x' })); await pg.waitForTimeout(300);
   ok(rest.some(r => r[1] === '/rest/v1/atividades'), 'atividade com cliente continua sendo gravada');
   ok(await temNovidadeClientes(pg), 'parceira com Clientes: a novidade "Clientes liberado para a sua agência" aparece');
+  ok(await lixeirasNovidade(pg) === 0, 'parceira: sem a lixeira das novidades (vale para a B7 inteira)');
+  const dt = await textoDesativar(pg);
+  ok(/Contrato cancelado/.test(dt) && !/B7|Operações/.test(dt), 'parceira: o desativar não fala da B7 nem de Operações (' + dt.slice(0, 200) + ')');
+  ok(await manterPush(pg) === 0, 'parceira: B7.Push.manter não roda (push fechado nesta etapa)');
+  await secoesCfg(pg, 'notificacoes'); await pg.waitForSelector('#pf-resumo', { timeout: 6000 }).catch(() => null);
+  ok(!(await pg.$eval('#pf-testar-notif', e => e.offsetParent !== null).catch(() => false)) && !(await pg.$eval('[data-opcao="push"]', e => e.offsetParent !== null).catch(() => false)),
+    'parceira: sem push e sem teste de push nas notificações');
   ok(erros.length === 0 && await pg.evaluate(() => window.__saiu) === 0, 'parceira com Clientes: sem erro de JavaScript e logada');
   await print(pg, 'agencias-parceira-clientes');
+  await ctx.close(); }
+
+/* ------------------------------------------------------------ fix 1 (M-4/M-1): a camada recusa (42501) o que não foi liberado */
+{ CLI = CLIENTE; CAD = cadVazio(); pedidos = [];
+  const negar = ['limite_admin', 'novidades_ocultar', 'cliente_cadastro_pessoas', 'super_pedir', 'gravacao_fixa_do_cliente', 'demandas_lixeira',
+    '/rest/v1/gravacoes_resumo', '/rest/v1/roteiros', '/rest/v1/linhas_editoriais', '/rest/v1/status_semanais', '/rest/v1/pacotes_producao', '/rest/v1/servico_historico'];
+  const { ctx, pg, erros } = await abrir({ sessao: sessaoParc, agencia: Object.assign({}, PARC, { modulos: ['clientes'] }), negar });
+  await telaCliente(pg);
+  await ir(pg, '#/cliente/c1/cadastro', '.cd-ficha');
+  await pg.click('.cd-b-equipe [data-cd-editar="equipe"]'); await pg.waitForTimeout(600);
+  ok(!!(await pg.$('#cd-eq-coordenador')), 'equipe do cadastro abre mesmo com cliente_cadastro_pessoas recusado');
+  await pg.click('[data-cd-cancelar]').catch(() => null);
+  await ir(pg, '#/clientes', '.clx-card');
+  await pg.$eval('.clx-card [data-excluir-cli]', b => b.click()); await pg.waitForTimeout(800);
+  ok(/Excluir Clínica Teste/.test(await texto(pg, '.fundo-modal:last-of-type')) && !pedidos.some(p => p[0] === 'limite_admin'), 'excluir cliente: a parceira não consulta limite_admin e a confirmação abre');
+  await pg.keyboard.press('Escape'); await pg.waitForTimeout(300);
+  await pg.evaluate(() => B7.DB.rpc('novidades_ocultar', { p_ids: [] }).catch(() => null));
+  await textoDesativar(pg);
+  ok(erros.length === 0 && await pg.evaluate(() => window.__saiu) === 0 && await pg.evaluate(() => !!B7.Auth.usuario()), 'com 42501 nas telas de Clientes: sem erro de JavaScript e logada');
   await ctx.close(); }
 
 /* ------------------------------------------------------------ b. parceira sem Clientes */
@@ -403,19 +464,53 @@ const sessaoPortal = { id: 'pc1', username: 'dona', nome: 'Dona Teste', papel: '
 async function portal(agencia) {
   CLI = CLIENTE; CAD = cadVazio(); pedidos = []; lidos = [];
   const r = await abrir({ sessao: sessaoPortal, agencia });
+  r.boas = await r.pg.evaluate(async () => { try { localStorage.removeItem('b7-portal-boasvindas-pc1'); } catch (e) {} B7.PortalEquipe.boasVindas(); await new Promise(x => setTimeout(x, 300));
+    const l = [...document.querySelectorAll('.pt-bv li b')].map(e => e.textContent); document.querySelectorAll('.fundo-modal').forEach(e => e.remove()); return l; });
   await r.pg.evaluate(() => { try { localStorage.setItem('b7-portal-boasvindas-pc1', '1'); } catch (e) {} B7.Portal.montarLayout(); });
   await ir(r.pg, '#/perfil'); await ir(r.pg, '#/', '.nav [data-ir]'); await r.pg.waitForTimeout(800);
   r.nav = await todos(r.pg, '.nav [data-ir] span');
+  r.barra = await todos(r.pg, '#pt-barra a span');
   r.conta = await contaItens(r.pg);
   r.rpcs = pedidos.map(p => p[0]).concat(lidos);
   return r;
 }
 let rpcsB7 = [];
 /* o portal da B7 continua com Pedidos e Suporte */
-{ const { ctx, pg, erros, nav: itens, conta } = await portal(B7AG);
+{ const { ctx, pg, erros, nav: itens, conta, barra, boas } = await portal(B7AG);
+  ok(igual(barra, ['Início', 'Aprovar', 'Linha', 'Gravações']) && igual(boas, ['Aprovações', 'Calendário', 'Pedidos', 'Linha editorial e produção', 'Gravações', 'Equipe', 'Suporte']),
+    'portal da B7: barra do celular e boas-vindas como antes (' + barra.join(',') + ' | ' + boas.join(',') + ')');
   await ir(pg, '#/perfil'); await pg.waitForTimeout(600); rpcsB7 = pedidos.map(p => p[0]).concat(lidos);
   ok(itens.includes('Pedidos') && itens.includes('Suporte') && itens.includes('Equipe') && conta.includes('suporte'), 'portal da B7: Pedidos, Suporte e Equipe como antes (' + itens.join(',') + ')');
   ok(erros.length === 0, 'portal da B7: sem erro de JavaScript');
+  await ctx.close(); }
+/* fix 1 (I-1): fechado por padrão — o portal da parceira só mostra o que a agência tem liberado */
+const SEC_FECHADAS = ['aprovacoes', 'meu-calendario', 'minha-linha', 'minha-producao', 'minhas-gravacoes', 'meus-status', 'historico'];
+{ const { ctx, pg, erros, nav: itens, barra, boas, rpcs } = await portal(Object.assign({}, PARC, { modulos: ['clientes'] }));
+  ok(igual(itens, ['Início', 'Equipe', 'Meu perfil']), 'portal da parceira só com Clientes: menu Início, Equipe e Meu perfil (' + itens.join(',') + ')');
+  ok(igual(barra, ['Início']), 'portal da parceira: a barra do celular só com Início (' + barra.join(',') + ')');
+  ok(igual(boas, ['Equipe']), 'portal da parceira: as boas-vindas só falam do que existe (' + boas.join(',') + ')');
+  ok(!rpcs.some(f => /aprovacoes_painel|portal_producao|portal_gravacoes|portal_status|linhas_editoriais/.test(f)), 'portal da parceira: a casa não busca aprovações, produção, gravações, status nem linha (' + [...new Set(rpcs)].join(',') + ')');
+  ok(!(await pg.$('#ph-atencao')) && !(await pg.$('.ph-duplo > *')), 'portal da parceira: a casa sem os blocos de aprovação, linha, gravação e status');
+  for (const r of SEC_FECHADAS) { await ir(pg, '#/' + r); await pg.waitForTimeout(300);
+    ok((await pg.evaluate(() => location.hash)) === '#/', 'portal da parceira: #/' + r + ' volta para o início'); }
+  ok(erros.length === 0, 'portal da parceira só com Clientes: sem erro de JavaScript');
+  await ctx.close(); }
+{ const { ctx, pg, erros, nav: itens, barra, boas, rpcs } = await portal(Object.assign({}, PARC, { modulos: ['clientes', 'aprovacoes'] }));
+  ok(igual(itens, ['Início', 'Aprovações', 'Histórico', 'Equipe', 'Meu perfil']) && igual(barra, ['Início', 'Aprovar']) && igual(boas, ['Aprovações', 'Equipe']),
+    'portal da parceira com Aprovações: a seção aparece (' + itens.join(',') + ' | ' + barra.join(',') + ' | ' + boas.join(',') + ')');
+  ok(rpcs.some(f => /aprovacoes_painel/.test(f)) && !!(await pg.$('#ph-atencao')), 'portal da parceira com Aprovações: a casa mostra o que espera aprovação');
+  await ir(pg, '#/aprovacoes'); await pg.waitForTimeout(400);
+  ok((await pg.evaluate(() => location.hash)) === '#/aprovacoes', 'portal da parceira com Aprovações: #/aprovacoes abre');
+  ok(erros.length === 0, 'portal da parceira com Aprovações: sem erro de JavaScript');
+  await ctx.close(); }
+/* prévia do administrador da parceira: o mesmo filtro */
+{ CLI = CLIENTE; CAD = cadVazio();
+  const { ctx, pg, erros } = await abrir({ sessao: sessaoParc, agencia: Object.assign({}, PARC, { modulos: ['clientes'] }) });
+  await ir(pg, '#/previa/c1', '#pt-barra'); await pg.waitForTimeout(600);
+  const itens = await todos(pg, '.nav [data-ir] span');
+  ok(!itens.some(x => ['Aprovações', 'Calendário', 'Pedidos', 'Linha Editorial', 'Produção', 'Gravações', 'Status Semanal', 'Histórico', 'Suporte'].includes(x)) && itens.includes('Início'),
+    'prévia da parceira: o menu só com o que a agência tem (' + itens.join(',') + ')');
+  ok(erros.length === 0, 'prévia da parceira: sem erro de JavaScript');
   await ctx.close(); }
 { const { ctx, pg, erros, nav: itens, conta, rpcs } = await portal(Object.assign({}, PARC, { modulos: ['clientes'] }));
   ok(itens.includes('Equipe') && !itens.some(x => ['Pedidos', 'Suporte'].includes(x)), 'portal da parceira: Equipe presente; sem Pedidos e Suporte (' + itens.join(',') + ')');

@@ -167,6 +167,11 @@ B7.Perm = (function () {
   const CONTEXTO_PARCEIRA = { diaria: 'gravacoes', previa: 'clientes', cliente: 'clientes', gravacao: ['gravacoes', 'roteiros'] };
   /* 5.25.0: portal de cliente da parceira — Pedidos e Suporte são da B7 */
   const SO_B7_PORTAL = ['pedidos', 'suporte'];
+  /* e o resto do portal é fechado por padrão: cada seção abre só com o módulo dela liberado para a agência
+     (Início, Equipe e Meu perfil são do próprio cliente e sempre abrem) */
+  const PORTAL_MODULO = { aprovacoes: 'aprovacoes', revisar: 'aprovacoes', historico: 'aprovacoes', 'meu-calendario': 'calendario',
+    'minha-linha': 'linhas', 'minha-producao': 'linhas', 'minhas-gravacoes': 'gravacoes', 'meus-status': 'semanas' };
+  const portalAbre = secao => { if (!parceira()) return true; if (SO_B7_PORTAL.includes(secao)) return false; const m = PORTAL_MODULO[secao]; return !m || daAgencia(m); };
   /* ações que a parceira ainda não tem nesta etapa (Gravações e projetos avulsos não foram liberados) */
   const ACOES_SO_B7 = ['gravacao.criar', 'projeto.gerir'];
   /* a casa "#/" (Panorama; Central de Design para o designer) só com o módulo dela */
@@ -325,7 +330,7 @@ B7.Perm = (function () {
   function podeRota(rota) {
     if (semSessao()) return true;
     const base = String(rota || '').replace(/^#\//, '').split('/')[0];
-    if (papel() === 'cliente') return ROTAS.cliente.includes(base) && !(parceira() && SO_B7_PORTAL.includes(base));
+    if (papel() === 'cliente') return ROTAS.cliente.includes(base) && portalAbre(base);
     if (base === 'painel') return painelElegivel();
     if (desligado(ROTA_MODULO[base])) return false;   /* 4.92.0: desligado para a agência, admin inclusive */
     if (souAdmin() && souFinanceiro() && SEM_FINANCEIRO.includes(base)) return false;
@@ -432,5 +437,5 @@ B7.Perm = (function () {
   return { podeRota, podeConfig, inicio, redirecionaSeNegado, aplicarNavegacao, papel, semSessao,
            painelElegivel, painelVisoes, souCoordenadorElegivel, souDesignerElegivel, funcoesOperacionais, ROTAS, CONFIG,
            MODULOS, PADRAO_FUNCAO, modulosEfetivos, temModulo, funcao, nivel, podeNivel, pode, aplicarAcoes, moduloDaRota, nivelDaRota,
-           desligado, desligados: desligadosMapa, sincronizarDesligados, desligarModulo };
+           desligado, desligados: desligadosMapa, sincronizarDesligados, desligarModulo, portalAbre };
 })();

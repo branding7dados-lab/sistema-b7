@@ -90,14 +90,16 @@ B7.PortalEquipe = (function () {
     ];
     if (dono) itens.push(['Equipe', 'Convide as pessoas da sua empresa e escolha o que cada uma pode fazer.']);
     itens.push(['Suporte', 'Dúvida ou pedido? Fale com a B7 por aqui.']);
-    /* 5.25.0: portal de agência parceira — sem Pedidos e Suporte */
-    const semB7 = !!(B7.Auth.ehParceira && B7.Auth.ehParceira());
+    /* 5.25.0: portal de agência parceira — só o que a agência tem liberado (B7.Perm.portalAbre; para a B7, tudo) */
+    const SECAO = { 'Aprovações': 'aprovacoes', 'Calendário': 'meu-calendario', 'Pedidos': 'pedidos', 'Linha editorial e produção': 'minha-linha',
+      'Gravações': 'minhas-gravacoes', 'Suporte': 'suporte' };
+    const abre = t => !SECAO[t] || !(B7.Perm && B7.Perm.portalAbre) || B7.Perm.portalAbre(SECAO[t]);
     const nome = String(u.nome || '').split(' ')[0];
     const m = B7.UI.modal(
       '<h3>Boas-vindas' + (nome ? ', ' + esc(nome) : '') + '!</h3>' +
       '<p class="sub">Este é o portal ' + (emp ? 'da ' + esc(emp.nome) + ' ' : '') + 'na Branding7. Aqui você acompanha tudo o que estamos produzindo.' +
         '</p>' +
-      '<ol class="pt-bv">' + itens.filter(([t]) => !semB7 || (t !== 'Pedidos' && t !== 'Suporte')).map(([t, d]) => '<li><b>' + esc(t) + '</b><span>' + esc(d) + '</span></li>').join('') + '</ol>' +
+      '<ol class="pt-bv">' + itens.filter(([t]) => abre(t)).map(([t, d]) => '<li><b>' + esc(t) + '</b><span>' + esc(d) + '</span></li>').join('') + '</ol>' +
       '<div class="acoes">' + (u.senha_provisoria
         ? '<button class="b" data-fecha>Depois</button><button class="b pri" data-senha>Criar minha senha</button>'
         : '<button class="b pri" data-fecha>Começar</button>') + '</div>', { extra: 'pt-bv-modal' });

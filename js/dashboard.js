@@ -3394,15 +3394,16 @@ B7.Dashboard = (function () {
   async function desativarCliente(id) {
     let c;
     try { c = await B7.DB.cliente(id); } catch (e) { return B7.UI.toast('Não consegui carregar o cliente', { tipo: 'erro' }); }
+    const parc = souParceira();   /* 5.25.0: para a agência parceira, sem B7 e sem Operações (módulo não liberado) no texto */
     const m = B7.UI.modal('<h3>Desativar ' + esc(c.nome) + '</h3>' +
       '<div class="sub">Nada é apagado: gravações, roteiros, vídeos e artes continuam no workspace. Dá para reativar quando quiser.</div>' +
       '<div class="dc-ops" role="radiogroup" aria-label="Situação">' +
         '<label class="dc-op"><input type="radio" name="dc" value="pausado" checked><span><b>Inativo</b><small>Parou por um tempo, pode voltar.</small></span></label>' +
-        '<label class="dc-op"><input type="radio" name="dc" value="cancelado"><span><b>Contrato cancelado</b><small>Encerrou o contrato com a B7.</small></span></label>' +
+        '<label class="dc-op"><input type="radio" name="dc" value="cancelado"><span><b>Contrato cancelado</b><small>Encerrou o contrato com ' + (parc ? 'a agência' : 'a B7') + '.</small></span></label>' +
       '</div>' +
       '<label class="rot" for="dc-nota">MOTIVO <span class="leve">— opcional, só a equipe vê</span></label>' +
       '<input class="campo" id="dc-nota" maxlength="300" placeholder="Ex.: cancelou em novembro, sem verba">' +
-      '<ul class="dc-efeitos"><li>Sai da lista de clientes (fica no filtro <b>Inativos</b>) e do dash de <b>Operações</b>.</li>' +
+      '<ul class="dc-efeitos"><li>Sai da lista de clientes (fica no filtro <b>Inativos</b>)' + (parc ? '' : ' e do dash de <b>Operações</b>') + '.</li>' +
         '<li>No portal do cliente aparece "serviço pausado/encerrado" no lugar dos materiais.</li></ul>' +
       '<div class="acoes"><button class="b" data-fecha>Cancelar</button><button class="b pri perigo" data-ok>Desativar</button></div>', { extra: 'dc-modal' });
     m.querySelector('[data-ok]').onclick = async () => {
@@ -3418,7 +3419,7 @@ B7.Dashboard = (function () {
   async function reativarCliente(id) {
     let c;
     try { c = await B7.DB.cliente(id); } catch (e) { return B7.UI.toast('Não consegui carregar o cliente', { tipo: 'erro' }); }
-    const sim = await B7.UI.confirmar({ titulo: 'Reativar ' + c.nome + '?', texto: 'Ele volta para a lista de clientes e para Operações, e o portal dele volta a abrir os materiais.', rotulo: 'Reativar' });
+    const sim = await B7.UI.confirmar({ titulo: 'Reativar ' + c.nome + '?', texto: 'Ele volta para a lista de clientes' + (souParceira() ? '' : ' e para Operações') + ', e o portal dele volta a abrir os materiais.', rotulo: 'Reativar' });
     if (!sim) return;
     try { await B7.DB.situacaoCliente(id, 'ativo', null); B7.UI.toast(c.nome + ' reativado.'); esquecerSecoes(id); B7.Rota.recarregar(); }
     catch (e) { B7.UI.toast('Não foi possível reativar: ' + ((e && e.message) || ''), { tipo: 'erro' }); }
@@ -3431,7 +3432,8 @@ B7.Dashboard = (function () {
     catch (e) { return B7.UI.toast('Não consegui carregar o cliente', { tipo: 'erro' }); }
     /* zzz225: limite do administrador — excluir cliente pode precisar de um super admin */
     let lim = 'livre';
-    try { lim = (await B7.DB.rpc('limite_admin', { p_acao: 'excluir_cliente' })) || 'livre'; } catch (e) { lim = 'livre'; }
+    /* 5.25.0: o limite do administrador (super admin) é da B7: a parceira nem consulta */
+    if (!souParceira()) { try { lim = (await B7.DB.rpc('limite_admin', { p_acao: 'excluir_cliente' })) || 'livre'; } catch (e) { lim = 'livre'; } }
     if (lim === 'bloqueado') return B7.UI.toast('Excluir cliente está liberado só para super admin.', { tipo: 'erro' });
     if (lim === 'aprovacao') {
       const motivo = await B7.UI.perguntar({ titulo: 'Pedir para excluir ' + c.nome + '?', rotulo: 'Excluir cliente precisa da aprovação de um super admin. Conte o motivo (opcional).', confirmar: 'Pedir aprovação' });
