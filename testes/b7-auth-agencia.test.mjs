@@ -113,6 +113,19 @@ ok(cn > 0 && /recusaCruzada\(autorAg, cli\.agencia_id\) \|\| recusaCruzada\(auto
 ok(cn > 0 && cn < dono.indexOf('updateUserById(perfilId') && cn < dono.indexOf("from('perfil_clientes').delete()"), 'cliente_*: recusa antes de qualquer escrita');
 const cc = blocoDe('cliente_convidar')[0]?.corpo || '';
 ok(cc.indexOf('recusaCruzada(') >= 0 && cc.indexOf('recusaCruzada(') < cc.indexOf('criarConta('), 'cliente_convidar: recusa antes de criar a conta');
+/* etapa 3 (zzz406): na Equipe da empresa, o teste de agência vem antes de tudo; empresa inexistente dá a MESMA recusa 403
+   (o corpo não diz se o id existe em outra agência) e o "Empresa não encontrada" só sai depois, também 403 */
+const iAgEmp = dono.indexOf('recusaCruzada(autorAg, cli ? cli.agencia_id : null)');
+const iNaoAchou = dono.indexOf("'Empresa não encontrada.'");
+ok(iAgEmp > 0 && iNaoAchou > iAgEmp, 'equipe da empresa: "Empresa não encontrada" depois do teste de agência');
+ok(/if \(!cli\) return json\(\{ erro: 'Empresa não encontrada\.' \}, 403\);/.test(dono) && !/Empresa não encontrada\.' \}, 404/.test(src),
+  'equipe da empresa: "Empresa não encontrada" com a mesma resposta 403');
+ok(iAgEmp > 0 && iAgEmp < dono.indexOf("from('perfil_clientes')") && iAgEmp < dono.indexOf('const avisarB7'),
+  'equipe da empresa: teste de agência antes de ler vínculos e de avisar');
+/* _cliente_avisar_b7 avisa os eh_admin da agência do cliente (zzz406): a edge só passa o cliente */
+const av = dono.slice(dono.indexOf('const avisarB7'), dono.indexOf('const PAPEL_NOME'));
+ok(/sb\.rpc\('_cliente_avisar_b7', \{ p_client: clientId, /.test(av) && !/eh_admin|agencia_id/.test(av),
+  'avisarB7: a RPC acha a agência do cliente pelo p_client (sem lista de admins na edge)');
 const sa = B.find((b) => b.cab.includes('DF.ACOES_SEG_ADMIN.includes(acao)'))?.corpo || '';
 const iSR = sa.indexOf("if (acao === 'seg_resetar') {");
 ok(iSR > 0 && iSR < sa.indexOf('nivelSuper(') && iSR < sa.indexOf('DF.acaoAdmin('), 'seg_resetar: recusa antes da checagem de super e do reset');

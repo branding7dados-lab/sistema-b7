@@ -1011,7 +1011,11 @@ Deno.serve(comCors(async (req) => {
     if (ACOES_DONO.includes(acao)) {
       const clientId = String(corpo.client_id || '');
       const { data: cli } = await sb.from('clientes').select('id, nome, servico, agencia_id').eq('id', clientId).maybeSingle();
-      if (!cli) return json({ erro: 'Empresa não encontrada.' }, 404);
+      /* etapa 3: o teste de agência vem antes de tudo; empresa inexistente recebe a MESMA recusa 403 (a resposta não
+         diz se o id existe em outra agência) */
+      const recusaEmp = recusaCruzada(autorAg, cli ? cli.agencia_id : null);
+      if (recusaEmp) return recusaEmp;
+      if (!cli) return json({ erro: 'Empresa não encontrada.' }, 403);
       /* 4.86.0: o Financeiro convida pessoas para o portal (decisão do Yury); nova senha (daria para entrar como o cliente)
          e remover conta continuam só com o administrador */
       if (autor.papel === 'admin' && autor.financeiro && acao !== 'cliente_convidar') return json({ erro: 'Isso fica com o administrador.' }, 403);
@@ -1023,6 +1027,8 @@ Deno.serve(comCors(async (req) => {
         }
         if ((cli.servico || 'ativo') !== 'ativo') return json({ erro: 'O serviço desta empresa está pausado.' }, 403);
       }
+      /* _cliente_avisar_b7 (zzz406) avisa os eh_admin da agência DO CLIENTE (a da parceira, para cliente dela); roda
+         como postgres porque aqui não há sessão */
       const avisarB7 = async (titulo: string, msg: string) => {
         if (autor.papel === 'admin') return;
         await sb.rpc('_cliente_avisar_b7', { p_client: clientId, p_titulo: cli.nome + ': ' + titulo, p_msg: msg })

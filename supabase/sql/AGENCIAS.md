@@ -18,6 +18,7 @@ quando uma delas é quebrada.
 | `zzz404_agencias_dono.sql` | papel `agencias_dono` (sem `bypassrls`): toda função `security definer` de `public` do postgres passa a ser dele (fora das exceções em `agencias_funcoes_dono_postgres`), e a `agencia_camada` passa a valer dentro delas — sem sessão (cron, anon, service_role) só a B7; privilégios do postgres por laço, permissiva `agencias_dono_tudo`, `clientes_b7()`, `WHEN` B7 no gatilho `clientes_site_avatar`, verificação do dono e do marcador |
 | `zzz403_encerrar_sessoes.sql` | `auth_encerrar_sessoes(uuid[])`: apaga `auth.sessions` e `auth.refresh_tokens` das pessoas dadas (só `service_role`; usada pelo `b7-auth`, que antes chamava `signOut` com o id e não derrubava nada) |
 | `zzz405_agencias_clientes.sql` | dono do cliente (gatilho `clientes_agencia_dono`: com sessão, `agencia_id` = a minha agência; `agencia_id` sem padrão), `clientes_nome_unico` por `(agencia_id, lower(btrim(nome)))`, mapa `agencias_tabelas_modulo` + `agencia_libera_tabela()` (camada por módulo), construtor único da camada (`agencias_camada_expr`/`agencias_camada_aplicar`), `_clientes_separar_interno` do postgres com guarda, auditoria de exclusão só da B7, logos de cliente da parceira no storage |
+| `zzz406_agencias_rpcs_clientes.sql` | RPCs do cadastro (`cliente_cadastro`, `cliente_cadastro_salvar`) e da Equipe do portal (`cliente_pessoas`, `cliente_definir_papel`) liberadas para a parceira com a guarda nova `exige_cliente_da_minha_agencia(uuid)` (marcador `/* agencias:cliente */`; o salvar ainda recusa pacote, Núcleo 7 e equipe de outra agência; a auditoria do papel só para a B7), `cliente_cadastro_pessoas()` sem guarda e filtrada por agência, `_cliente_avisar_b7` avisa os `eh_admin` da agência do cliente (do postgres: a `b7-auth` chama sem sessão) |
 
 ---
 
@@ -124,6 +125,19 @@ end;
 `declare _guarda_parceira boolean := public.exige_nao_parceira() is null; /* agencias */`,
 `select public.exige_nao_parceira(); /* agencias */` e
 ` SELECT public.exige_nao_parceira() AS "/* agencias */";`.)
+
+RPC que a parceira **pode** chamar, mas só para clientes da agência dela (zzz406): no lugar da guarda acima, plpgsql,
+a primeira instrução do `BEGIN` de topo, com o parâmetro uuid do cliente, e sem nenhum `exception when` no corpo (um
+bloco que engolisse a recusa):
+
+```sql
+begin
+  perform public.exige_cliente_da_minha_agencia(p_cliente); /* agencias:cliente */
+  ...
+```
+
+(42501 se o cliente não é da agência de quem chama, se a agência não tem o módulo `clientes` ou, no portal, se o cliente
+não é da agência do perfil. A B7 nos clientes dela passa como antes.)
 
 Função que **não pode** ter a guarda (ex.: quebrada e sem uso, ou de linguagem que não é sql/plpgsql)
 entra, com motivo, na lista — só pelo dono (postgres), numa migração:
