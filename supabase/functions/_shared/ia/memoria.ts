@@ -99,6 +99,7 @@ export async function exemplosDoCliente(sb: SupabaseClient, clienteId: string | 
         .order('data_gravacao', { ascending: false, nullsFirst: false }).limit(12);
       const ids = ((gs || []) as { id: string }[]).map(g => g.id);
       if (!ids.length) return [] as string[];
+      // agencias: só as gravações do cliente já escolhido (ids)
       const { data: rs } = await sb.from('roteiros').select('id, titulo').in('recording_session_id', ids).eq('status', 'Gravado')
         .is('deleted_at', null).order('updated_at', { ascending: false }).limit(2);
       const rots = (rs || []) as { id: string; titulo: string }[];

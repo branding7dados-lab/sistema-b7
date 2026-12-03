@@ -20,6 +20,8 @@
 // Configuração: public.wa_assistente. Chamado pela wa-entrada (webhook).
 // =====================================================================
 import { levarAntigosProDrive } from './drive.ts';
+import { AGENCIA_B7 } from './agencia.ts';
+import { idsClientesB7 } from './clientes-b7.ts';
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { evo, INST, gravar, jidCanonico, waPadrao, equipeDasMensagens } from './wa.ts';
 import { desdeClienteEspera } from './equipe-autor.ts';
@@ -554,7 +556,7 @@ export async function pensar(sb: SupabaseClient, cfg: Config, conv: { jid: strin
     modo === 'fora_horario' && cfg.horario?.mensagem ? '\nMENSAGEM PADRÃO PARA FORA DO HORÁRIO (adapte se ajudar):\n' + cfg.horario.mensagem : ''
   ].filter(Boolean).join('\n');
   const equipeB7 = await quemEQuem(sb, cfg, false);
-  const memCli = await memorias(sb, [conv.nome || '', ...(conv.cliente_id ? [String((await sb.from('clientes').select('nome').eq('id', conv.cliente_id).maybeSingle()).data?.nome || '')] : [])].filter(Boolean), conv.cliente_id ? [conv.cliente_id] : []);
+  const memCli = await memorias(sb, [conv.nome || '', ...(conv.cliente_id ? [String((await sb.from('clientes').select('nome').eq('id', conv.cliente_id).eq('agencia_id', AGENCIA_B7).maybeSingle()).data?.nome || '')] : [])].filter(Boolean), conv.cliente_id ? [conv.cliente_id] : []);
   const usuario = [
     equipeB7, '', memCli, '',
     'EM PRODUÇÃO PARA ESTE CLIENTE:', ...(pend.length ? pend.map(x => '- ' + x) : ['- nada registrado agora']),
@@ -598,7 +600,7 @@ function emSegundoPlano(nome: string, p: Promise<unknown>) {
 export async function avaliarVezes(sb: SupabaseClient, cfg: Config, max = 8): Promise<number> {
   const agora = Date.now();
   const { data: convs } = await waPadrao(sb).conversas().select('jid, nome, cliente_id, ultima_em, vez_avaliada_em, esperando_desde, aguardando_cliente_desde')
-    .not('cliente_id', 'is', null).eq('arquivada', false).not('ultima_em', 'is', null)
+    .in('cliente_id', await idsClientesB7(sb)).eq('arquivada', false).not('ultima_em', 'is', null)
     .lt('ultima_em', new Date(agora - 2 * 60_000).toISOString()).gt('ultima_em', new Date(agora - 14 * 86400_000).toISOString())
     .order('ultima_em', { ascending: false }).limit(60);
   const pendentes = ((convs || []) as any[]).filter(c => !c.vez_avaliada_em || c.vez_avaliada_em < c.ultima_em).slice(0, max);
@@ -653,6 +655,7 @@ export async function arquivarParadas(sb: SupabaseClient): Promise<number> {
   const { data: w } = await sb.from('wa_config').select('auto_arquivar_dias').eq('id', 1).maybeSingle();
   const dias = Number(w?.auto_arquivar_dias) || 0;
   if (dias < 1) return 0;
+  // agencias: as conversas do número padrão (waPadrao), arquivadas por tempo parado, não por cliente
   const { data } = await waPadrao(sb).conversas().update({ arquivada: true, arquivada_auto: true })
     .eq('arquivada', false).eq('fixada', false).eq('nao_lidas', 0).is('esperando_desde', null)
     .lt('ultima_em', new Date(Date.now() - dias * 86400_000).toISOString()).select('jid');
@@ -808,7 +811,7 @@ export async function aoReceber(sb: SupabaseClient, raw: any): Promise<void> {
     if (await talvezTranscreverCitado(sb, cfg, raw, texto, jid).catch(() => false)) return;
     /* 4.64.0: ordem da equipe no grupo do cliente → o agente (com as travas do grupo de cliente) */
     try { if (await agente(sb, cfg, raw, texto, jid, { conv })) return; } catch (e) { console.log('agente cliente: erro', String(e).slice(0, 300)); }
-    const { data: cl } = await sb.from('clientes').select('id, nome').eq('id', conv.cliente_id).maybeSingle();
+    const { data: cl } = await sb.from('clientes').select('id, nome').eq('id', conv.cliente_id).eq('agencia_id', AGENCIA_B7).maybeSingle();
     const pz = texto.replace(/@\d{6,}/g, '').trim(), lig = (f: string) => ferramentaLigada(cfg, f);
     /* 4.59.14: "me chama no PV" também vale quando alguém da equipe pede num grupo de cliente */
     if (lig('privado') && await talvezPrivado(sb, cfg, raw, pz, jid)) return;
@@ -919,19 +922,19 @@ const PEDE_PENDENCIAS = /pend[eê]n|esperando|sem resposta|quem (ta|esta|tá|est
 /** 4.68.0: só os nomes dos clientes esperando (barato) */
 async function nomesEsperando(sb: SupabaseClient, cfg: Config): Promise<string[]> {
   const espera = Math.max(5, cfg.resumo_espera_min || 30);
-  const { data } = await waPadrao(sb).conversas().select('nome, cliente_id, esperando_desde').eq('tipo', 'grupo').not('cliente_id', 'is', null).eq('arquivada', false)
+  const { data } = await waPadrao(sb).conversas().select('nome, cliente_id, esperando_desde').eq('tipo', 'grupo').in('cliente_id', await idsClientesB7(sb)).eq('arquivada', false)
     .not('esperando_desde', 'is', null).lt('esperando_desde', new Date(Date.now() - espera * 60000).toISOString()).order('esperando_desde', { ascending: true }).limit(15);
   return ((data || []) as any[]).map(c => c.nome + ' (há ' + ha(c.esperando_desde) + ')');
 }
 async function coletarEsperando(sb: SupabaseClient, cfg: Config, clienteIds?: string[]) {
   const espera = Math.max(5, cfg.resumo_espera_min || 30);
-  let q: any = waPadrao(sb).conversas().select('jid, nome, cliente_id, esperando_desde').eq('tipo', 'grupo').not('cliente_id', 'is', null).eq('arquivada', false);
+  let q: any = waPadrao(sb).conversas().select('jid, nome, cliente_id, esperando_desde').eq('tipo', 'grupo').in('cliente_id', await idsClientesB7(sb)).eq('arquivada', false);
   if (clienteIds?.length) q = q.in('cliente_id', clienteIds);
   else q = q.not('esperando_desde', 'is', null).lt('esperando_desde', new Date(Date.now() - espera * 60000).toISOString());
   const { data: convs } = await q.order('esperando_desde', { ascending: true }).limit(15);
   const blocos: string[] = [];
   const ids = [...new Set(((convs || []) as any[]).map((c: any) => c.cliente_id).filter(Boolean))];
-  const { data: cls } = ids.length ? await sb.from('clientes').select('id, nome').in('id', ids) : { data: [] as any[] };
+  const { data: cls } = ids.length ? await sb.from('clientes').select('id, nome').eq('agencia_id', AGENCIA_B7).in('id', ids) : { data: [] as any[] };
   const nomeCli = new Map(((cls || []) as any[]).map((x: any) => [x.id, x.nome]));
   /* 4.68.0: as consultas de cada grupo em paralelo (antes, uma depois da outra) */
   const msgsPorConv = await Promise.all(((convs || []) as any[]).map(async (c: any) => {
@@ -998,7 +1001,7 @@ export async function mandarResumo(sb: SupabaseClient, cfg: Config | null, forca
 /** Clientes citados no texto (pelo nome do cliente ou do grupo). */
 async function clientesCitados(sb: SupabaseClient, texto: string): Promise<{ id: string; nome: string }[]> {
   const t = ' ' + semAcento(texto).replace(/[^a-z0-9 ]+/g, ' ') + ' ';
-  const { data } = await sb.from('clientes').select('id, nome').is('deleted_at', null).limit(500);
+  const { data } = await sb.from('clientes').select('id, nome').eq('agencia_id', AGENCIA_B7).is('deleted_at', null).limit(500);
   const achou: { id: string; nome: string }[] = [];
   for (const c of data || []) {
     const n = semAcento(c.nome).replace(/[^a-z0-9 ]+/g, ' ').trim();
@@ -1184,7 +1187,7 @@ async function marcadosNaMensagem(sb: SupabaseClient, cfg: Config, raw: any, aqu
 async function quemEQuem(sb: SupabaseClient, cfg: Config, interno: boolean): Promise<string> {
   const [{ data: ps }, { data: ds }] = await Promise.all([
     sb.from('perfis').select('id, nome, papel, funcao, funcoes_adicionais, funcao_personalizada, eh_admin, status_presenca, status_recado').eq('estado', 'ativa').neq('papel', 'cliente').order('nome'),
-    interno ? sb.from('demandas_edicao').select('videomaker_id').is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado)') : Promise.resolve({ data: [] as any[] })
+    interno ? sb.from('demandas_edicao').select('videomaker_id').in('client_id', await idsClientesB7(sb)).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado)') : Promise.resolve({ data: [] as any[] })
   ]);
   const abertas: Record<string, number> = {};
   for (const d of (ds || []) as any[]) if (d.videomaker_id) abertas[d.videomaker_id] = (abertas[d.videomaker_id] || 0) + 1;
@@ -1439,6 +1442,7 @@ async function talvezPrint(sb: SupabaseClient, cfg: Config, raw: any, pedido: st
     /* só palavras "de nome" (5+ letras, fora das comuns) e casando a palavra inteira; conversa sem mensagem não serve */
     const palavras = semAcento(pedido).replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(w => w.length >= 5 && !VAZIAS.has(w));
     if (palavras.length) {
+      // agencias: procura pelo nome entre as conversas do número padrão (waPadrao), não por cliente
       const { data } = await waPadrao(sb).conversas().select('jid, nome, tipo, cliente_id, esperando_desde, ultima_em').neq('jid', destino).not('ultima_em', 'is', null).order('ultima_em', { ascending: false, nullsFirst: false }).limit(400);
       let melhor = 0;
       for (const c of (data || []) as any[]) {
@@ -1601,6 +1605,7 @@ async function webpParaPng(u: Uint8Array): Promise<Uint8Array | null> {
 async function pdfDaGravacao(sb: SupabaseClient, gravacaoId: string): Promise<{ nome: string; bytes: Uint8Array } | null> {
   const { data: g } = await sb.from('gravacoes_resumo').select('*').eq('id', gravacaoId).maybeSingle();
   if (!g) return null;
+  // agencias: a gravação (gravacaoId) veio da lista do cliente da B7 já escolhido
   const { data: rts } = await sb.from('roteiros').select('*').eq('recording_session_id', gravacaoId).is('deleted_at', null).order('position');
   if (!rts?.length) return null;
   const { data: cenas } = await sb.from('cenas').select('*').in('script_id', rts.map((r: any) => r.id)).order('position');
@@ -1615,6 +1620,7 @@ async function pdfDaLinha(sb: SupabaseClient, linhaId: string): Promise<{ nome: 
   const { data: l } = await sb.from('linhas_resumo').select('*').eq('id', linhaId).maybeSingle();
   if (!l) return null;
   const [cs, pl, cl] = await Promise.all([
+    // agencias: a linha (linhaId) veio da lista do cliente da B7 já escolhido
     sb.from('conteudos').select('*').eq('linha_id', linhaId).is('deleted_at', null).order('position'),
     sb.from('pilares').select('*').eq('linha_id', linhaId).order('position'),
     sb.from('clientes_resumo').select('logo_url').eq('id', l.client_id).maybeSingle()
@@ -1708,7 +1714,7 @@ async function talvezVigiar(sb: SupabaseClient, cfg: Config) {
     .or('vigia_ultimo.is.null,vigia_ultimo.lt.' + new Date(Date.now() - 3 * 60_000).toISOString()).select('id');
   if (!vez || !vez.length) return;
   const espera = Math.max(5, Number((cfg as any).vigia_min) || 20);
-  const { data: convs } = await waPadrao(sb).conversas().select('jid, nome, tipo, cliente_id, esperando_desde, ultima_em').not('cliente_id', 'is', null).not('esperando_desde', 'is', null)
+  const { data: convs } = await waPadrao(sb).conversas().select('jid, nome, tipo, cliente_id, esperando_desde, ultima_em').in('cliente_id', await idsClientesB7(sb)).not('esperando_desde', 'is', null)
     .lt('esperando_desde', new Date(Date.now() - espera * 60_000).toISOString()).gt('esperando_desde', new Date(Date.now() - 7 * 86400_000).toISOString())
     .order('esperando_desde', { ascending: true }).limit(15);
   let feitos = 0;
@@ -1769,7 +1775,7 @@ async function talvezLembrarEspera(sb: SupabaseClient, cfg: Config) {
   const bloco = loc.toISOString().slice(0, 10) + ':' + Math.floor(loc.getUTCHours() / 3);
   const espera = Math.max(5, Number((cfg as any).vigia_min) || 20);
   const { data: convs } = await waPadrao(sb).conversas().select('jid, nome, cliente_id, esperando_desde, vez, vez_motivo, vez_assunto, vez_avaliada_em, ultima_em')
-    .not('cliente_id', 'is', null).eq('arquivada', false).not('esperando_desde', 'is', null)
+    .in('cliente_id', await idsClientesB7(sb)).eq('arquivada', false).not('esperando_desde', 'is', null)
     .lt('esperando_desde', new Date(agora.getTime() - Math.max(60, espera * 3) * 60_000).toISOString()).gt('esperando_desde', new Date(agora.getTime() - 14 * 86400_000).toISOString())
     .order('esperando_desde', { ascending: true }).limit(12);
   const lista0 = ((convs || []) as any[]).filter(c => c.vez === 'cliente' && c.vez_avaliada_em && (!c.ultima_em || c.vez_avaliada_em >= c.ultima_em));
@@ -1794,7 +1800,7 @@ async function talvezLembrarEspera(sb: SupabaseClient, cfg: Config) {
   const velhos = lista.filter(c => jaAvisou.has('vigia:' + c.jid + ':' + c.esperando_desde) || Date.now() - Date.parse(c.esperando_desde) > 6 * 3600_000);
   if (!velhos.length) return;
   if (!(await marcarAvisados(sb, ['lembrete-espera:' + bloco])).length) return;   /* um por bloco de 3 h */
-  const { data: cls } = await sb.from('clientes').select('id, nome').in('id', [...new Set(velhos.map(c => c.cliente_id))]);
+  const { data: cls } = await sb.from('clientes').select('id, nome').eq('agencia_id', AGENCIA_B7).in('id', [...new Set(velhos.map(c => c.cliente_id))]);
   const nomeCli = new Map(((cls || []) as any[]).map(x => [x.id, x.nome]));
   const tempo = (iso: string) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60_000); return m < 60 ? m + ' min' : m < 1440 ? Math.floor(m / 60) + 'h' + (m % 60 ? String(m % 60).padStart(2, '0') : '') : Math.floor(m / 1440) + (Math.floor(m / 1440) === 1 ? ' dia' : ' dias'); };
   const linhas = velhos.map(c => '• *' + (nomeCli.get(c.cliente_id) || c.nome || 'Cliente') + '* — há ' + tempo(c.esperando_desde) + '\n   _' + String(c.vez_motivo || 'esperando resposta').replace(/[_*]/g, '').slice(0, 110) + '_');
@@ -1821,7 +1827,7 @@ async function talvezEsperandoCliente(sb: SupabaseClient, cfg: Config) {
   /* grupos de cliente parados há X horas (até 7 dias); quem falou por último (equipe ou cliente) é conferido abaixo, pelo número —
      o "esperando_desde" não serve: marca espera quando alguém da equipe escreve do celular pessoal */
   /* 4.80.0: o B7 já sabe de quem é a vez (aguardando_cliente_desde = a última palavra foi da equipe) */
-  const { data: convs } = await waPadrao(sb).conversas().select('jid, nome, cliente_id, ultima_em').eq('tipo', 'grupo').not('cliente_id', 'is', null).eq('arquivada', false)
+  const { data: convs } = await waPadrao(sb).conversas().select('jid, nome, cliente_id, ultima_em').eq('tipo', 'grupo').in('cliente_id', await idsClientesB7(sb)).eq('arquivada', false)
     .not('aguardando_cliente_desde', 'is', null).lt('aguardando_cliente_desde', limite).lt('ultima_em', limite).gt('ultima_em', new Date(Date.now() - 7 * 86400_000).toISOString()).order('ultima_em', { ascending: false }).limit(40);
   const fones = new Set((cfg.equipe || []).flatMap(e => fins8(e)));
   const cands: { c: any; ult: any; txt: string; chave: string }[] = [];
@@ -1853,7 +1859,7 @@ async function talvezEsperandoCliente(sb: SupabaseClient, cfg: Config) {
   if (!j || !Array.isArray(j.itens)) return;
   /* toda candidata é marcada (com ou sem aviso): não pergunta à IA de novo pela mesma espera */
   const ok = new Set(await marcarAvisados(sb, cands.map(x => x.chave)));
-  const { data: cls } = await sb.from('clientes').select('id, nome').in('id', cands.map(x => x.c.cliente_id));
+  const { data: cls } = await sb.from('clientes').select('id, nome').eq('agencia_id', AGENCIA_B7).in('id', cands.map(x => x.c.cliente_id));
   const nomeCli = new Map(((cls || []) as any[]).map(k => [k.id, k.nome]));
   const linhas: string[] = [];
   for (const it of j.itens as any[]) {
@@ -2079,6 +2085,7 @@ async function acharConversa(sb: SupabaseClient, cfg: Config, nome: string): Pro
   }
   const palavras = n.replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(w => w.length >= 4 && !VAZIAS.has(w));
   if (!palavras.length) return null;
+  // agencias: procura pelo nome entre as conversas do número padrão (waPadrao), não por cliente
   const { data } = await waPadrao(sb).conversas().select('jid, nome, tipo, cliente_id, esperando_desde, ultima_em').not('ultima_em', 'is', null).order('ultima_em', { ascending: false, nullsFirst: false }).limit(400);
   let melhor = 0, conv: any = null;
   for (const c of (data || []) as any[]) {
@@ -2223,7 +2230,7 @@ async function agente(sb: SupabaseClient, cfg: Config, raw: any, texto: string, 
   }
   const { data: hist } = await waPadrao(sb).mensagens().select('de_mim, autor_nome, enviada_por_nome, texto, tipo, do_assistente').eq('jid', aqui).eq('nota', false).order('criada_em', { ascending: false }).limit(12);
   const conversaAqui = ((hist || []) as any[]).reverse().map(m => (m.do_assistente ? cfg.nome + ' (você)' : m.de_mim ? (m.enviada_por_nome || 'Branding7') : (m.autor_nome || 'alguém')) + ': ' + (m.texto ? String(m.texto).slice(0, 300) : '(' + m.tipo + ')')).join('\n');
-  const { data: cls } = await sb.from('clientes').select('nome').is('deleted_at', null).order('nome').limit(200);
+  const { data: cls } = await sb.from('clientes').select('nome').eq('agencia_id', AGENCIA_B7).is('deleted_at', null).order('nome').limit(200);
   const hoje = new Date(Date.now() - 3 * 3600000);
   const ehEquipe = aqui === cfg.grupo_equipe, ehGrupo = /@g\.us$/.test(aqui);
   const sistema = [
@@ -2730,7 +2737,7 @@ async function talvezAvisarCelular(sb: SupabaseClient, cfg: Config) {
   const { data: vez } = await sb.from('wa_assistente').update({ push_ultimo: new Date().toISOString() }).eq('id', 1)
     .or('push_ultimo.is.null,push_ultimo.lt.' + new Date(Date.now() - 2 * 60_000).toISOString()).select('id');
   if (!vez || !vez.length) return;
-  const { data: convs } = await waPadrao(sb).conversas().select('jid, nome, cliente_id, esperando_desde, push_avisado_em, ultima_em, vez, vez_motivo, vez_avaliada_em').not('cliente_id', 'is', null).eq('arquivada', false)
+  const { data: convs } = await waPadrao(sb).conversas().select('jid, nome, cliente_id, esperando_desde, push_avisado_em, ultima_em, vez, vez_motivo, vez_avaliada_em').in('cliente_id', await idsClientesB7(sb)).eq('arquivada', false)
     .not('esperando_desde', 'is', null).lt('esperando_desde', new Date(Date.now() - min * 60_000).toISOString()).gt('esperando_desde', new Date(Date.now() - 24 * 3600_000).toISOString()).limit(20);
   /* 4.80.4: só avisa quem o Otto JÁ LEU e confirmou que espera a gente (vez = cliente, avaliado depois da última
      mensagem). Sem veredito (IA fora do ar), espera mais 30 min e vai pela regra. */
@@ -2745,7 +2752,7 @@ async function talvezAvisarCelular(sb: SupabaseClient, cfg: Config) {
   if (para.length) { const { data: fin } = await sb.from('perfis').select('id').in('id', para).eq('financeiro', true); const fora = new Set(((fin || []) as any[]).map(x => x.id)); if (fora.size) para = para.filter(x => !fora.has(x)); }
   if (!para.length) return;
   const ids = [...new Set(pendentes.map(c => c.cliente_id))];
-  const { data: cls } = await sb.from('clientes').select('id, nome').in('id', ids);
+  const { data: cls } = await sb.from('clientes').select('id, nome').eq('agencia_id', AGENCIA_B7).in('id', ids);
   const nomeCli = new Map(((cls || []) as any[]).map(x => [x.id, x.nome]));
   for (const c of pendentes) {
     /* marca antes de mandar: duas checagens ao mesmo tempo não avisam duas vezes */
@@ -2782,14 +2789,15 @@ async function talvezAvisarCelular(sb: SupabaseClient, cfg: Config) {
 const DIAS_SEM = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
 async function dadosBomDia(sb: SupabaseClient, cfg: Config): Promise<{ texto: string; pessoas: string[]; resumo: string }> {
   const br = new Date(Date.now() - 3 * 3600_000), hoje = br.toISOString().slice(0, 10);
+  const idsB7 = await idsClientesB7(sb);
   const [{ data: vids }, { data: atr }, { data: des }, { data: desAtr }, { data: gravs }, { data: esp }, { data: cls }, { data: ps }] = await Promise.all([
-    sb.from('demandas_edicao').select('codigo, titulo, client_id, videomaker_id, editing_status').eq('prazo', hoje).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado,standby)').limit(60),
-    sb.from('demandas_edicao').select('codigo, titulo, client_id, videomaker_id, editing_status, prazo').lt('prazo', hoje).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado,standby)').order('prazo').limit(200),
-    sb.from('design_resumo').select('titulo, cliente_nome, designer_id, designer_nome, status').eq('prazo', hoje).neq('status', 'finalizado').limit(60),
-    sb.from('design_resumo').select('titulo, cliente_nome, designer_id, designer_nome').lt('prazo', hoje).neq('status', 'finalizado').limit(200),
-    sb.from('gravacoes').select('nome, data_gravacao, hora_inicio, client_id, videomaker_id, situacao').eq('data_gravacao', hoje).is('deleted_at', null).is('archived_at', null).order('hora_inicio', { ascending: true, nullsFirst: false }).limit(20),
-    waPadrao(sb).conversas().select('nome, cliente_id, esperando_desde').not('cliente_id', 'is', null).eq('arquivada', false).not('esperando_desde', 'is', null).lt('esperando_desde', new Date(Date.now() - 30 * 60_000).toISOString()).order('esperando_desde').limit(30),
-    sb.from('clientes').select('id, nome'), sb.from('perfis').select('id, nome, papel, funcao, estado')
+    sb.from('demandas_edicao').select('codigo, titulo, client_id, videomaker_id, editing_status').in('client_id', idsB7).eq('prazo', hoje).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado,standby)').limit(60),
+    sb.from('demandas_edicao').select('codigo, titulo, client_id, videomaker_id, editing_status, prazo').in('client_id', idsB7).lt('prazo', hoje).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado,standby)').order('prazo').limit(200),
+    sb.from('design_resumo').select('titulo, cliente_nome, designer_id, designer_nome, status').in('client_id', idsB7).eq('prazo', hoje).neq('status', 'finalizado').limit(60),
+    sb.from('design_resumo').select('titulo, cliente_nome, designer_id, designer_nome').in('client_id', idsB7).lt('prazo', hoje).neq('status', 'finalizado').limit(200),
+    sb.from('gravacoes').select('nome, data_gravacao, hora_inicio, client_id, videomaker_id, situacao').in('client_id', idsB7).eq('data_gravacao', hoje).is('deleted_at', null).is('archived_at', null).order('hora_inicio', { ascending: true, nullsFirst: false }).limit(20),
+    waPadrao(sb).conversas().select('nome, cliente_id, esperando_desde').in('cliente_id', idsB7).eq('arquivada', false).not('esperando_desde', 'is', null).lt('esperando_desde', new Date(Date.now() - 30 * 60_000).toISOString()).order('esperando_desde').limit(30),
+    sb.from('clientes').select('id, nome').eq('agencia_id', AGENCIA_B7), sb.from('perfis').select('id, nome, papel, funcao, estado')
   ]);
   const cliente = new Map(((cls || []) as any[]).map(c => [c.id, c.nome]));
   const pessoa = new Map(((ps || []) as any[]).map(p => [p.id, p.nome]));

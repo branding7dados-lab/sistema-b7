@@ -17,6 +17,8 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { gerar, provedorAtual } from './ia/servico.ts';
 import * as Extra from './ia/extra.ts';
+import { AGENCIA_B7 } from './agencia.ts';
+import { idsClientesB7 } from './clientes-b7.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const sem = (s: unknown) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -60,7 +62,7 @@ async function contexto(sb: SupabaseClient, focoIds: string[]): Promise<Ctx> {
   const h = hojeSP();
   const linhas: string[] = ['HOJE: ' + h.iso + ' (' + h.dia + ').'];
   const [{ data: cls }, { data: ps }] = await Promise.all([
-    sb.from('clientes').select('id, nome').is('deleted_at', null).order('nome').limit(200),
+    sb.from('clientes').select('id, nome').eq('agencia_id', AGENCIA_B7).is('deleted_at', null).order('nome').limit(200),
     sb.from('perfis').select('id, nome, papel, funcao, funcoes_adicionais').eq('estado', 'ativa').neq('papel', 'cliente')
   ]);
   const clientes = new Map<string, string>(((cls || []) as any[]).map(c => [c.id, c.nome]));
@@ -72,9 +74,8 @@ async function contexto(sb: SupabaseClient, focoIds: string[]): Promise<Ctx> {
   }));
 
   /* demandas abertas: do(s) cliente(s) citado(s), ou de todos */
-  let qd: any = sb.from('demandas_edicao').select('id, codigo, titulo, editing_status, prazo, videomaker_id, client_id, gravacao_id, roteiro_id, gravacao_item_id, prioridade, referencia_link')
-    .is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado)');
-  if (focoIds.length) qd = qd.in('client_id', focoIds);
+  const qd: any = sb.from('demandas_edicao').select('id, codigo, titulo, editing_status, prazo, videomaker_id, client_id, gravacao_id, roteiro_id, gravacao_item_id, prioridade, referencia_link')
+    .in('client_id', focoIds.length ? focoIds : await idsClientesB7(sb)).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado)');
   const { data: ds } = await qd.order('prazo', { ascending: true, nullsFirst: false }).limit(focoIds.length ? 120 : 80);
   const demandas = new Map<string, any>(((ds || []) as any[]).map(d => [d.id, d]));
   linhas.push('', 'DEMANDAS DE EDIÇÃO ABERTAS (id · código · título · cliente · situação · responsável · prazo · prioridade):',
@@ -90,10 +91,13 @@ async function contexto(sb: SupabaseClient, focoIds: string[]): Promise<Ctx> {
     const gids = ((gs || []) as any[]).map(g => g.id);
     if (gids.length) {
       const [{ data: rts }, { data: its }, { data: jaR }, { data: jaR2 }, { data: jaI }] = await Promise.all([
+        // agencias: as gravações (gids) são dos clientes citados (focoIds, da B7), nas quatro leituras abaixo
         sb.from('roteiros').select('id, titulo, recording_session_id, position').in('recording_session_id', gids).is('deleted_at', null).is('archived_at', null).order('position'),
         sb.from('gravacao_itens').select('id, gravacao_id, tipo, titulo, url, observacao, position').in('gravacao_id', gids).is('removido_em', null).neq('tipo', 'roteiro').order('position'),
+        // agencias: idem (gids)
         sb.from('demandas_edicao').select('roteiro_id').in('gravacao_id', gids).is('deleted_at', null).neq('editing_status', 'descartado').not('roteiro_id', 'is', null),
         sb.from('demandas_edicao_roteiros').select('roteiro_id, demanda:demandas_edicao!inner(deleted_at)').limit(2000),
+        // agencias: idem (gids)
         sb.from('demandas_edicao').select('gravacao_item_id').in('gravacao_id', gids).is('deleted_at', null).neq('editing_status', 'descartado').not('gravacao_item_id', 'is', null)
       ]);
       const comDemR = new Set<string>([...((jaR || []) as any[]).map(x => x.roteiro_id), ...((jaR2 || []) as any[]).filter(x => !x.demanda?.deleted_at).map(x => x.roteiro_id)]);

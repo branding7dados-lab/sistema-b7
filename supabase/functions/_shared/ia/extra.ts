@@ -17,6 +17,7 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import type { Mensagem } from './provedor.ts';
 import { FORMATO_RICO } from './formato.ts';
+import { AGENCIA_B7 } from '../agencia.ts';
 
 export type Operacao = 'pedido' | 'riscos' | 'legenda' | 'marca' | 'ajustes' | 'reuniao' | 'demandas' | 'srt';
 export type Pedido = {
@@ -91,7 +92,7 @@ export async function carregarContexto(sb: SupabaseClient, p: Pedido, papel: str
       const { data: papelCli } = await sb.rpc('meu_papel_cliente', { p_client: p.clienteId });
       if (!papelCli) return null;
     }
-    const { data } = await sb.from('clientes').select('nome').eq('id', p.clienteId).maybeSingle();
+    const { data } = await sb.from('clientes').select('nome').eq('id', p.clienteId).eq('agencia_id', AGENCIA_B7).maybeSingle();
     if (!data) return null;
     cliente = String(data.nome || '');
   }
@@ -99,13 +100,14 @@ export async function carregarContexto(sb: SupabaseClient, p: Pedido, papel: str
   if (p.operacao === 'srt') {
     const { data: pode } = await sb.rpc('pode_legendas', { p_min: 2 });
     if (!pode) return null;
+    // agencias: termos gerais (sem cliente) ou do cliente já validado acima (só da B7)
     let q = sb.from('legenda_termos').select('termo,client_id').limit(400);
     q = p.clienteId ? q.or('client_id.is.null,client_id.eq.' + p.clienteId) : q.is('client_id', null);
     const { data: termos } = await q;
     const geral = (termos || []).filter((x: any) => !x.client_id).map((x: any) => String(x.termo));
     /* o nome de TODOS os clientes da agência entra como marca conhecida: se um
        vídeo citar outro cliente, a grafia sai certa mesmo assim */
-    const { data: clis } = await sb.from('clientes').select('nome').is('deleted_at', null).limit(300);
+    const { data: clis } = await sb.from('clientes').select('nome').eq('agencia_id', AGENCIA_B7).is('deleted_at', null).limit(300);
     for (const c of clis || []) { const n = String((c as any).nome || '').trim(); if (n && !geral.includes(n)) geral.push(n); }
     const doCliente = (termos || []).filter((x: any) => x.client_id).map((x: any) => String(x.termo));
     if (cliente) doCliente.unshift(cliente);
@@ -116,8 +118,10 @@ export async function carregarContexto(sb: SupabaseClient, p: Pedido, papel: str
     /* a gravação e os roteiros dela, lidos com o RLS de quem pediu */
     const { data: g } = await sb.from('gravacoes').select('id,nome,client_id,data_gravacao,concluida_em,observacoes').eq('id', p.refId).is('deleted_at', null).maybeSingle();
     if (!g) return null;
-    const { data: cli } = await sb.from('clientes').select('nome').eq('id', g.client_id).maybeSingle();
+    const { data: cli } = await sb.from('clientes').select('nome').eq('id', g.client_id).eq('agencia_id', AGENCIA_B7).maybeSingle();
+    if (!cli) return null;
     cliente = String((cli && cli.nome) || '');
+    // agencias: roteiros da gravação lida acima (cliente da B7 conferido em clientes)
     const { data: rots } = await sb.from('roteiros').select('id,titulo,objetivo,observacao_gravacao,formato,tema,pilar,status,position')
       .eq('recording_session_id', g.id).is('deleted_at', null).order('position');
     if (!rots || !rots.length) return null;

@@ -435,6 +435,7 @@ Deno.serve(comCors(async (req: Request) => {
   let cliente: string | null = null;
   let logo: string | null = null;
   if (n.client_id) {
+    // agencias: nome e logo do cliente da própria notificação (a notificação já é do cliente certo, de qualquer agência)
     const { data: c } = await sb.from('clientes')
       .select('nome, logo_url').eq('id', n.client_id).maybeSingle();
     if (c) { cliente = c.nome || null; logo = c.logo_url || null; }

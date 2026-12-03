@@ -19,6 +19,8 @@ import { FORMATO_RICO } from './formato.ts';
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import type { Mensagem } from './provedor.ts';
 import { TUTORIAIS } from './ajuda.ts';
+import { AGENCIA_B7 } from '../agencia.ts';
+import { idsClientesB7 } from '../clientes-b7.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export const LIMITE = { texto: 2000, historico: 16, porMensagem: 1200, contexto: 32000, resposta: 6000 };
@@ -106,7 +108,7 @@ export async function abrirConversa(sb: SupabaseClient, sbDaPessoa: SupabaseClie
   if (p.clienteId !== undefined) conv.clienteId = p.clienteId;
   /* o cliente só vale se a PESSOA enxerga esse cliente (RLS dela) */
   if (conv.clienteId) {
-    const { data } = await sbDaPessoa.from('clientes').select('id').eq('id', conv.clienteId).is('deleted_at', null).maybeSingle();
+    const { data } = await sbDaPessoa.from('clientes').select('id').eq('id', conv.clienteId).eq('agencia_id', AGENCIA_B7).is('deleted_at', null).maybeSingle();
     if (!data) conv.clienteId = null;
   }
   return conv;
@@ -124,6 +126,7 @@ export async function historico(sb: SupabaseClient, conv: Conversa): Promise<Fal
 export async function gravar(sb: SupabaseClient, perfilId: string, conv: Conversa, pergunta: string, resposta: string, acoes: unknown[] = []): Promise<string | null> {
   const agora = new Date();
   if (conv.nova) {
+    // agencias: conversa nova da própria pessoa (o cliente foi validado, só da B7, em abrirConversa)
     await sb.from('ia_conversas').insert({ id: conv.id, perfil_id: perfilId, cliente_id: conv.clienteId, titulo: conv.titulo });
   } else {
     await sb.from('ia_conversas').update({ cliente_id: conv.clienteId, updated_at: agora.toISOString() }).eq('id', conv.id);
@@ -254,7 +257,7 @@ async function focoDoCliente(sb: SupabaseClient, clienteId: string | null): Prom
     const pGravs = sb.from('gravacoes').select('id, nome, data_gravacao').eq('client_id', clienteId)
       .is('deleted_at', null).order('data_gravacao', { ascending: false, nullsFirst: false }).limit(6).then(r => r);
     const [cli, intel, lin] = await Promise.all([
-      sb.from('clientes').select('nome, servico, observacoes, modo').eq('id', clienteId).maybeSingle(),
+      sb.from('clientes').select('nome, servico, observacoes, modo').eq('id', clienteId).eq('agencia_id', AGENCIA_B7).maybeSingle(),
       sb.from('cliente_inteligencia').select('nicho, descricao, publico_principal, publico_dores, publico_desejos, publico_objecoes, voz_tom, voz_caracteristicas, voz_evitar, posicionamento, puv, percepcao').eq('client_id', clienteId).maybeSingle(),
       sb.from('linhas_editoriais').select('id, nome, mes, ano, objetivo, objetivo_detalhe, posicionamento, tom_voz, puv, canais, meta_conteudos, status')
         .eq('client_id', clienteId).is('deleted_at', null).is('archived_at', null).order('ano', { ascending: false }).order('mes', { ascending: false }).limit(1)
@@ -280,6 +283,7 @@ async function focoDoCliente(sb: SupabaseClient, clienteId: string | null): Prom
         (l.objetivo ? ' Objetivo: ' + corta(l.objetivo, 160) + '.' : '') + (l.objetivo_detalhe ? ' ' + corta(l.objetivo_detalhe, 240) : ''));
       const [pil, cont] = await Promise.all([
         sb.from('pilares').select('nome, funil, percentual, objetivo').eq('linha_id', l.id as string).order('position', { ascending: true }).limit(12),
+        // agencias: a linha é do cliente já escolhido (foco do cliente)
         sb.from('conteudos').select('tipo, titulo, status, data_postagem').eq('linha_id', l.id as string).is('deleted_at', null).is('archived_at', null)
           .order('position', { ascending: true }).limit(40)
       ]);
@@ -294,6 +298,7 @@ async function focoDoCliente(sb: SupabaseClient, clienteId: string | null): Prom
     const { data: gs2 } = await pGravs;
     const gravIds = ((gs2 || []) as { id: string }[]).map(g => g.id);
     if (gravIds.length) {
+      // agencias: só as gravações do cliente já escolhido (gravIds)
       const { data: rs2 } = await sb.from('roteiros').select('id, titulo, status, objetivo, updated_at')
         .in('recording_session_id', gravIds).is('deleted_at', null).is('archived_at', null).order('updated_at', { ascending: false }).limit(3);
       const rots = (rs2 || []) as Record<string, unknown>[];
@@ -313,8 +318,9 @@ async function focoDoCliente(sb: SupabaseClient, clienteId: string | null): Prom
 
 export async function carregarContexto(sb: SupabaseClient, clienteId: string | null, sbServico: SupabaseClient | null = null): Promise<string> {
   const hoje = hojeSP();
+  const idsB7 = await idsClientesB7(sbServico || sb);
   // deno-lint-ignore no-explicit-any
-  const filtra = (q: any) => (clienteId ? q.eq('client_id', clienteId) : q);
+  const filtra = (q: any) => (clienteId ? q.eq('client_id', clienteId) : q.in('client_id', idsB7));
   const pBase = Promise.all([
     filtra(sb.from('demandas_edicao_resumo').select('codigo, titulo, cliente_nome, videomaker_nome, editing_status, prazo, client_id, competencia_mes, competencia_ano')
       .is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado)')).order('prazo', { ascending: true }).limit(200),
@@ -323,7 +329,7 @@ export async function carregarContexto(sb: SupabaseClient, clienteId: string | n
     filtra(sb.from('gravacoes_resumo').select('nome, cliente_nome, data_gravacao, hora_inicio, situacao, videomaker_nome, total_itens, itens_gravados, client_id')
       .is('deleted_at', null).is('archived_at', null).gte('data_gravacao', maisDias(hoje, -7)).lte('data_gravacao', maisDias(hoje, 21)))
       .order('data_gravacao', { ascending: true }).limit(40),
-    sb.from('clientes').select('id, nome').is('deleted_at', null).order('nome', { ascending: true }).limit(120)
+    sb.from('clientes').select('id, nome').eq('agencia_id', AGENCIA_B7).is('deleted_at', null).order('nome', { ascending: true }).limit(120)
   ]);
 
   /* zzz85: o assistente passa a enxergar também o que já ACONTECEU e o
@@ -348,7 +354,7 @@ export async function carregarContexto(sb: SupabaseClient, clienteId: string | n
     filtra(sb.from('conteudos').select('tipo, titulo, status, data_postagem, client_id')
       .is('deleted_at', null).is('archived_at', null).gte('data_postagem', maisDias(hoje, -7)).lte('data_postagem', maisDias(hoje, 7)))
       .order('data_postagem', { ascending: true }).limit(250),
-    clienteId ? Promise.resolve({ data: null }) : sb.from('roteiros').select('status').is('deleted_at', null).is('archived_at', null)
+    clienteId ? Promise.resolve({ data: null }) : sb.from('roteiros').select('status').in('client_id', idsB7).is('deleted_at', null).is('archived_at', null)
       .in('status', ['Em criação', 'Pronto para gravar']).limit(500)
   ]);
 
@@ -465,7 +471,7 @@ export async function carregarContexto(sb: SupabaseClient, clienteId: string | n
         .is('deleted_at', null).is('arquivada_em', null).is('concluida_em', null)).order('prazo', { ascending: true, nullsFirst: false }).limit(120),
       filtra(sb.from('linhas_editoriais').select('nome, mes, ano, status, meta_conteudos, client_id, concluida_em')
         .is('deleted_at', null).is('archived_at', null).eq('ano', ano).eq('mes', mes)).limit(80),
-      sb.from('roteiros').select('titulo, status, updated_at, recording_session_id').is('deleted_at', null).is('archived_at', null)
+      sb.from('roteiros').select('titulo, status, updated_at, recording_session_id').in('client_id', idsB7).is('deleted_at', null).is('archived_at', null)
         .in('status', ['Em criação', 'Pronto para gravar']).order('updated_at', { ascending: false }).limit(40),
       sb.from('perfis').select('id, nome, papel, funcao, funcoes_adicionais').eq('estado', 'ativa').neq('papel', 'cliente').order('nome').limit(60),
       sb.from('oportunidades').select('nome, mes, dia, natureza').eq('ativo', true).gte('mes', mes).lte('mes', mes === 12 ? 12 : mes + 1).limit(80)
@@ -504,7 +510,7 @@ export async function carregarContexto(sb: SupabaseClient, clienteId: string | n
 
   /* zzz164: o mural de trends da equipe — o assistente usa para sugerir conteúdo */
   try {
-    const { data: trs } = await sb.from('trends').select('titulo, nota, link, usos').is('arquivada_at', null)
+    const { data: trs } = await sb.from('trends').select('titulo, nota, link, usos').or('client_id.is.null,client_id.in.(' + idsB7.join(',') + ')').is('arquivada_at', null)
       .order('created_at', { ascending: false }).limit(15);
     const ts = (trs || []) as Record<string, unknown>[];
     if (ts.length) {
@@ -689,7 +695,7 @@ export async function extrairAcao(texto: string, sb: SupabaseClient, permitidas:
     if (achados) {
       const norm = (v: unknown) => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
       /* o cliente tem de existir E ser visível para esta pessoa */
-      const { data } = await sb.from('clientes').select('id, nome').is('deleted_at', null).limit(300);
+      const { data } = await sb.from('clientes').select('id, nome').eq('agencia_id', AGENCIA_B7).is('deleted_at', null).limit(300);
       const clientes = (data || []) as { id: string; nome: string }[];
       const vistos = new Set<string>();
       const linhasDe = new Map<string, { id: string; nome: string; mes: number; ano: number }[]>();

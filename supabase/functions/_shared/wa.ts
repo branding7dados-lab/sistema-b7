@@ -315,10 +315,12 @@ export async function garantirConversa(sb: SupabaseClient, jid: string, nomeCont
   if (c?.nome_fixo) nome = c.nome;   /* 4.80.3: renomeado pela equipe — o WhatsApp não troca */
   let cliente = c?.cliente_id || null;
   if (!cliente && grupo && nome) {
+    // agencias: grupo de WhatsApp pelo nome, na conversa que está chegando (cada agência terá o seu número)
     const { data: g } = await sb.from('whatsapp_grupos').select('cliente_id').eq('nome', nome).eq('ignorar', false).not('cliente_id', 'is', null).maybeSingle();
     cliente = g?.cliente_id || null;
   }
   if (!c) {
+    // agencias: conversa nova do número que recebeu a mensagem (o cliente vem do grupo acima)
     await sb.from('wa_conversas').insert({ ...(nid ? { numero_id: nid } : {}), jid, tipo: grupo ? 'grupo' : 'contato', nome: nome || numeroDe(jid), cliente_id: cliente, foto_url: foto || null });
   } else {
     const p: Linha = {};

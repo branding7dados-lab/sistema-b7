@@ -4,17 +4,21 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { gerar, provedorAtual } from './ia/servico.ts';
 import { waPadrao } from './wa.ts';
+import { AGENCIA_B7 } from './agencia.ts';
+import { idsClientesB7 } from './clientes-b7.ts';
 
 const sem = (s: unknown) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const agoraBR = () => new Date(Date.now() - 3 * 3600_000);
 const hojeISO = () => agoraBR().toISOString().slice(0, 10);
 const dm = (iso: string) => { const [, m, d] = String(iso).slice(0, 10).split('-'); return d + '/' + m; };
+/** wa_otto_memoria: a geral (sem cliente) ou a de um cliente da B7 — nunca a de cliente de parceira */
+const memoriaDaB7 = async (sb: SupabaseClient) => 'cliente_id.is.null,cliente_id.in.(' + (await idsClientesB7(sb)).join(',') + ')';
 
 /* ------------------------------------------------------------ memória */
 /** 4.70.0: memória geral (sem cliente) + a dos clientes do assunto. Lembrança presa a um cliente só aparece
  *  quando a conversa é sobre ele. filtro (nomes) continua valendo para as gerais antigas com "sobre". */
 export async function memorias(sb: SupabaseClient, filtro?: string[], clientes: string[] = []): Promise<string> {
-  const { data } = await sb.from('wa_otto_memoria').select('texto, sobre, cliente_id, origem, clientes(nome)').eq('ativo', true).order('criada_em', { ascending: false }).limit(150);
+  const { data } = await sb.from('wa_otto_memoria').select('texto, sobre, cliente_id, origem, clientes(nome)').or(await memoriaDaB7(sb)).eq('ativo', true).order('criada_em', { ascending: false }).limit(150);
   let l = (data || []) as any[];
   const f = (filtro || []).map(sem).filter(Boolean);
   l = l.filter(m => m.cliente_id ? clientes.includes(m.cliente_id) : (!filtro || f.some(x => sem(m.sobre).includes(x) || sem(m.texto).includes(x))));
@@ -28,15 +32,16 @@ export async function lembrar(sb: SupabaseClient, texto: string, sobre: string, 
   const t = String(texto || '').trim().slice(0, 500);
   if (t.length < 3) return false;
   /* não guarda repetido */
-  const { data: ja } = await sb.from('wa_otto_memoria').select('id').eq('ativo', true).ilike('texto', t.replace(/[%_]/g, '')).limit(1);
+  const { data: ja } = await sb.from('wa_otto_memoria').select('id').or(await memoriaDaB7(sb)).eq('ativo', true).ilike('texto', t.replace(/[%_]/g, '')).limit(1);
   if (ja && ja.length) return true;
+  // agencias: grava memória nova (o clienteId vem de um cliente da B7 conferido por quem chama)
   const { error } = await sb.from('wa_otto_memoria').insert({ texto: t, sobre: String(sobre || '').trim().slice(0, 120) || null, criado_por: quem, cliente_id: clienteId, origem });
   return !error;
 }
 export async function esquecer(sb: SupabaseClient, trecho: string): Promise<number> {
   const t = String(trecho || '').trim();
   if (t.length < 3) return 0;
-  const { data } = await sb.from('wa_otto_memoria').update({ ativo: false }).eq('ativo', true).ilike('texto', '%' + t.replace(/[%_]/g, '') + '%').select('id');
+  const { data } = await sb.from('wa_otto_memoria').update({ ativo: false }).or(await memoriaDaB7(sb)).eq('ativo', true).ilike('texto', '%' + t.replace(/[%_]/g, '') + '%').select('id');
   return (data || []).length;
 }
 
@@ -226,12 +231,13 @@ async function confirmaAprovacao(sb: SupabaseClient, m: any): Promise<boolean> {
 export async function avisosPendentes(sb: SupabaseClient, equipe: { nome?: string; numero?: string; outros_numeros?: string }[] = []): Promise<Aviso[]> {
   const hoje = hojeISO();
   const amanha = new Date(Date.parse(hoje + 'T12:00:00Z') + 86400_000).toISOString().slice(0, 10);
+  const idsB7 = await idsClientesB7(sb);
   const [{ data: ds }, { data: ps }, { data: convs }, { data: cls }] = await Promise.all([
-    sb.from('demandas_edicao').select('id, codigo, titulo, prazo, editing_status, videomaker_id, client_id').is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado,standby)').not('prazo', 'is', null).lte('prazo', amanha).gte('prazo', new Date(Date.parse(hoje + 'T12:00:00Z') - 30 * 86400_000).toISOString().slice(0, 10)).limit(200),
+    sb.from('demandas_edicao').select('id, codigo, titulo, prazo, editing_status, videomaker_id, client_id').in('client_id', idsB7).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado,standby)').not('prazo', 'is', null).lte('prazo', amanha).gte('prazo', new Date(Date.parse(hoje + 'T12:00:00Z') - 30 * 86400_000).toISOString().slice(0, 10)).limit(200),
     sb.from('perfis').select('id, nome, papel, funcao, estado'),
-    waPadrao(sb).conversas().select('jid, nome, cliente_id, esperando_desde').not('cliente_id', 'is', null).not('esperando_desde', 'is', null)
+    waPadrao(sb).conversas().select('jid, nome, cliente_id, esperando_desde').in('cliente_id', idsB7).not('esperando_desde', 'is', null)
       .lt('esperando_desde', new Date(Date.now() - 2 * 3600_000).toISOString()).gt('esperando_desde', new Date(Date.now() - 24 * 3600_000).toISOString()).limit(50),
-    sb.from('clientes').select('id, nome')
+    sb.from('clientes').select('id, nome').eq('agencia_id', AGENCIA_B7)
   ]);
   const pessoa = new Map(((ps || []) as any[]).map(p => [p.id, p.nome]));
   const cliente = new Map(((cls || []) as any[]).map(c => [c.id, c.nome]));
@@ -305,18 +311,19 @@ export async function dadosDoDia(sb: SupabaseClient): Promise<string> {
   const hoje = hojeISO();
   const ini = new Date(Date.parse(hoje + 'T03:00:00Z')).toISOString();   /* 00:00 de Brasília */
   const amanha = new Date(Date.parse(hoje + 'T12:00:00Z') + 86400_000).toISOString().slice(0, 10);
+  const idsB7 = await idsClientesB7(sb);
   const [{ data: ms }, { data: entregues }, { data: criadas }, { data: vencem }, { data: atrasadas }, { data: esperando }, { data: cls }, { data: ps }] = await Promise.all([
     waPadrao(sb).mensagens().select('jid, de_mim').gte('criada_em', ini).limit(5000),
-    sb.from('demandas_edicao').select('codigo, titulo, client_id, videomaker_id').gte('entregue_em', ini).is('deleted_at', null).limit(100),
-    sb.from('demandas_edicao').select('codigo, titulo, client_id').gte('created_at', ini).is('deleted_at', null).limit(100),
-    sb.from('demandas_edicao').select('codigo, titulo, client_id, videomaker_id, editing_status').eq('prazo', amanha).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado)').limit(100),
-    sb.from('demandas_edicao').select('codigo, titulo, client_id, videomaker_id, prazo').lt('prazo', hoje).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado,standby)').limit(100),
-    waPadrao(sb).conversas().select('nome, cliente_id, esperando_desde').not('cliente_id', 'is', null).not('esperando_desde', 'is', null).limit(60),
-    sb.from('clientes').select('id, nome'), sb.from('perfis').select('id, nome')
+    sb.from('demandas_edicao').select('codigo, titulo, client_id, videomaker_id').in('client_id', idsB7).gte('entregue_em', ini).is('deleted_at', null).limit(100),
+    sb.from('demandas_edicao').select('codigo, titulo, client_id').in('client_id', idsB7).gte('created_at', ini).is('deleted_at', null).limit(100),
+    sb.from('demandas_edicao').select('codigo, titulo, client_id, videomaker_id, editing_status').in('client_id', idsB7).eq('prazo', amanha).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado)').limit(100),
+    sb.from('demandas_edicao').select('codigo, titulo, client_id, videomaker_id, prazo').in('client_id', idsB7).lt('prazo', hoje).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado,standby)').limit(100),
+    waPadrao(sb).conversas().select('nome, cliente_id, esperando_desde').in('cliente_id', idsB7).not('esperando_desde', 'is', null).limit(60),
+    sb.from('clientes').select('id, nome').eq('agencia_id', AGENCIA_B7), sb.from('perfis').select('id, nome')
   ]);
   const cliente = new Map(((cls || []) as any[]).map(c => [c.id, c.nome]));
   const pessoa = new Map(((ps || []) as any[]).map(p => [p.id, p.nome]));
-  const { data: cv } = await waPadrao(sb).conversas().select('jid, nome, cliente_id').not('cliente_id', 'is', null);
+  const { data: cv } = await waPadrao(sb).conversas().select('jid, nome, cliente_id').in('cliente_id', idsB7);
   const conv = new Map(((cv || []) as any[]).map(c => [c.jid, c]));
   const porCliente: Record<string, number> = {};
   for (const m of (ms || []) as any[]) if (!m.de_mim && conv.has(m.jid)) { const c = conv.get(m.jid); const n = cliente.get(c.cliente_id) || c.nome; porCliente[n] = (porCliente[n] || 0) + 1; }
