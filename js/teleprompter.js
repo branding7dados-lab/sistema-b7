@@ -197,7 +197,7 @@ B7.Teleprompter = (function () {
          a leitura nasce no pé da tela e sobe até a faixa de leitura, para a
          pessoa acompanhar desde a primeira palavra */
       R.inicio = -Math.max(0, Math.round(h * 0.88 - foco - fonte() * 1.2));
-      R.y = manter ? Math.min(R.max, antes * R.max) : R.inicio;
+      R.y = manter ? Math.min(R.max, Math.max(R.inicio, antes * R.max)) : R.inicio;
     }
     aplicarRolagem();
   }
@@ -355,12 +355,21 @@ B7.Teleprompter = (function () {
     if (!n) { depois(); return; }
     const cx = S.el.querySelector('#tele-contagem');
     S.contando = true; S.palco.classList.add('contando');
-    let falta = n;
+    /* 5.23.10: cada número cai no seu segundo certo, medido pelo relógio
+       (antes um setTimeout puxava o outro e, com a tela cheia ou a câmera
+       abrindo no meio, a contagem atrasava ou pulava número) */
+    const t0 = performance.now();
+    let mostrado = -1;
     const tique = () => {
       if (!S || !S.contando) return;
+      const passou = Math.floor((performance.now() - t0) / 1000);
+      const falta = n - passou;
       if (falta <= 0) { cancelarContagem(); depois(); return; }
-      cx.hidden = false; cx.textContent = falta; cx.classList.remove('bate'); void cx.offsetWidth; cx.classList.add('bate');
-      falta--; contagemT = setTimeout(tique, 1000);
+      if (falta !== mostrado) {
+        mostrado = falta;
+        cx.hidden = false; cx.textContent = falta; cx.classList.remove('bate'); void cx.offsetWidth; cx.classList.add('bate');
+      }
+      contagemT = setTimeout(tique, Math.max(16, t0 + (passou + 1) * 1000 - performance.now()));
     };
     tique(); pintarCtrl(); mostrarControles();
   }
@@ -647,7 +656,9 @@ B7.Teleprompter = (function () {
       if (S.contando) return cancelarContagem();
       if (R.tocando) return pausar();
       if (R.max > 0 && R.y >= R.max) return;
-      return R.y === 0 ? contar(() => tocar()) : tocar();
+      /* 5.23.10: desde a 4.26.1 o texto nasce no pé da tela (R.y negativo), então
+         o "R.y === 0" nunca batia e a contagem sumia ao dar play do começo */
+      return R.y <= (R.inicio || 0) + 1 ? contar(() => tocar()) : tocar();
     }
     if (a === 'cancelar-contagem') return cancelarContagem();
     if (a === 'reiniciar' || a === 'repetir') return repetir();
