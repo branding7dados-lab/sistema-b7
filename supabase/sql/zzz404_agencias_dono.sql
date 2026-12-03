@@ -475,6 +475,14 @@ begin
       continue;
     end if;
 
+    -- rodada de novo depois da zzz405: o construtor único dela (mesmo texto + o termo do módulo), senão a camada
+    -- voltaria sem o termo do módulo até a zzz405 rodar de novo
+    if to_regprocedure('public.agencias_camada_aplicar(regclass)') is not null
+       and (select c.relrowsecurity from pg_class c where c.oid = r.oid) then
+      perform public.agencias_camada_aplicar(r.oid);
+      col := null;
+      continue;
+    end if;
     execute format('drop policy if exists agencia_camada on public.%I', r.relname);
     execute format('create policy agencia_camada on public.%I as restrictive for all to public using (%s) with check (%s)',
                    r.relname, expr, expr);

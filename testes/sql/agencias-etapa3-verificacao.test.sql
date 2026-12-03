@@ -17,7 +17,9 @@ begin
   assert (e ->> 'tabelas_fora_mapa')::int > 0, 'a: tabelas com cliente fora do mapa conferidas: ' || e::text;
   assert (e ->> 'linhas_mapa')::int > 0, 'a: a parceira viu as linhas dela no mapa: ' || e::text;
   assert (e ->> 'portal_relacoes')::int > (e ->> 'tabelas_mapa')::int, 'a: portal conferido em toda relação com cliente: ' || e::text;
-  assert (e ->> 'semeadas_cb')::int > 0 and e ? 'puladas_cb' and e ? 'tabelas_mapa_sem_linha', 'a: semeadura contada: ' || e::text;
+  assert (e ->> 'semeadas_cb')::int > 0 and e ? 'puladas_cb', 'a: semeadura contada: ' || e::text;
+  assert (e ->> 'tabelas_mapa_sem_linha')::int = 0 and e -> 'tabelas_mapa_sem_linha_nomes' = '[]'::jsonb,
+    'a: toda tabela do mapa com linha de cli_p (linha cheia onde só a coluna do cliente não entra): ' || e::text;
   assert (e #>> '{escrita,insert_cai_na_agencia}')::boolean, 'a: insert sem agência cai na P_VERIF: ' || e::text;
   assert (e #>> '{escrita,update_b7}')::int = 0 and (e #>> '{escrita,delete_b7}')::int = 0, 'a: update/delete da B7: 0: ' || e::text;
   assert e #>> '{escrita,produtos_b7_sqlstate}' = '42501', 'a: produtos com cliente da B7: 42501: ' || e::text;
@@ -75,6 +77,53 @@ declare v jsonb := public.agencias_verificar(); e text := coalesce(v ->> 'erro',
 begin
   assert e like '%insert em clientes sem agência (SQLSTATE %', 'd: insert sem agência acusado: ' || e;
   assert (v #>> '{etapa3,escrita,insert_cai_na_agencia}')::boolean = false, 'd: booleano falso: ' || v::text;
+end $$;
+rollback;
+
+-- ===== f) fail closed: sem o interruptor dos testes, stub é erro; função ausente é erro sempre; mapa sem linha =====
+begin;
+do $$ begin perform set_config('teste.uid', '', false); end $$;
+do $$
+declare v jsonb; e text;
+begin
+  perform set_config('agencias.esboco_stubs', '', false);   -- como no banco real (o interruptor é só dos testes)
+  v := public.agencias_verificar(); e := coalesce(v ->> 'erro', '');
+  perform set_config('agencias.esboco_stubs', 'on', false);
+  assert position('portal_definir_papel (não rodou: não é security definer)' in e) > 0, 'f: stub sem o interruptor: ' || e;
+  assert position('avisar_sem_sessao (não rodou: não é security definer)' in e) > 0, 'f: stub sem o interruptor (aviso): ' || e;
+  assert position('rpcs (nenhuma RPC liberada com a guarda da zzz406)' in e) > 0, 'f: nenhuma RPC liberada: ' || e;
+end $$;
+alter function public._cliente_avisar_b7(uuid, text, text) rename to zz_avisar_sumida;
+alter function public.cliente_definir_papel(uuid, uuid, text) rename to zz_papel_sumida;
+do $$
+declare v jsonb := public.agencias_verificar(); e text := coalesce(v ->> 'erro', '');
+begin
+  assert position('avisar_sem_sessao (não rodou: função ausente)' in e) > 0, 'f: função ausente, mesmo com o interruptor: ' || e;
+  assert position('portal_definir_papel (não rodou: função ausente)' in e) > 0, 'f: função ausente (papel): ' || e;
+  assert v #> '{etapa3,sondas,puladas}' = '[]'::jsonb, 'f: ausente não é pulada: ' || v::text;
+end $$;
+alter function public.zz_avisar_sumida(uuid, text, text) rename to _cliente_avisar_b7;
+alter function public.zz_papel_sumida(uuid, uuid, text) rename to cliente_definir_papel;
+-- tabela do mapa onde nem a linha cheia entra (CHECK sem literal): sem linha semeada, visibilidade não provada = erro
+create table public.zz_mapa_sem_linha (id uuid primary key default gen_random_uuid(), client_id uuid, x int not null check (x > 5));
+alter table public.zz_mapa_sem_linha enable row level security;
+select public.agencias_camada_aplicar('public.zz_mapa_sem_linha');
+insert into public.agencias_tabelas_modulo (tabela, modulo) values ('zz_mapa_sem_linha', 'clientes');
+do $$
+declare v jsonb := public.agencias_verificar(); e text := coalesce(v ->> 'erro', '');
+begin
+  assert position('zz_mapa_sem_linha (no mapa, sem linha semeada: visibilidade não provada)' in e) > 0, 'f: mapa sem linha: ' || e;
+  assert v #> '{etapa3,tabelas_mapa_sem_linha_nomes}' = '["zz_mapa_sem_linha"]'::jsonb, 'f: nome da tabela sem linha: ' || v::text;
+end $$;
+drop table public.zz_mapa_sem_linha;
+delete from public.agencias_tabelas_modulo where tabela = 'zz_mapa_sem_linha';
+-- tabela do mapa de um módulo que a P_VERIF (só clientes) não tem: conta como fora do mapa (fechada), sem erro
+update public.agencias_tabelas_modulo set modulo = 'design' where tabela = 'produtos';
+do $$
+declare v jsonb := public.agencias_verificar(); e text := coalesce(v ->> 'erro', '');
+begin
+  assert (v ->> 'ok')::boolean and not v ? 'erro', 'f: módulo que ela não tem = fora do mapa: ' || v::text;
+  assert (v #>> '{etapa3,tabelas_mapa}')::int = 10, 'f: produtos fora da conta do mapa: ' || v::text;
 end $$;
 rollback;
 
@@ -141,6 +190,49 @@ begin
   assert (e #>> '{sondas,aviso_b7}')::int = 0 and (e #>> '{sondas,auditoria_parceira}')::int = 0, 'e: nada para a B7: ' || e::text;
   assert e #> '{sondas,puladas}' = '[]'::jsonb, 'e: nenhuma sonda pulada: ' || e::text;
 end $$;
+
+-- guarda no 2º argumento (uuid de entrada, a regra da zzz406): descoberta e chamada com cb nele
+create function public.zz_rpc_segundo(p_x text, p_c uuid) returns int language plpgsql security definer as $$
+begin
+  perform public.exige_cliente_da_minha_agencia(p_c); /* agencias:cliente */
+  return 1;
+end $$;
+alter function public.zz_rpc_segundo(text, uuid) owner to agencias_dono;
+grant execute on function public.zz_rpc_segundo(text, uuid) to authenticated;
+-- aviso que a escrita (antes das sondas) manda a um admin da B7: fica antes da linha de base, não conta como da sonda
+create function pg_temp.avisa_b7() returns trigger language plpgsql security definer as $$
+begin
+  if new.nome like 'zzverif-%-n' then
+    insert into public.notificacoes (destinatario_id, evento_id, tipo, titulo) values ('00000000-0000-0000-0000-0000000407a1', gen_random_uuid(), 'x', new.nome);
+  end if;
+  return new;
+end $$;
+create trigger zz_avisa_b7 after insert on public.clientes for each row execute function pg_temp.avisa_b7();
+-- a b7-auth chama pelo PostgREST com a service key: claims com o papel service_role
+create or replace function public._cliente_avisar_b7(p_client uuid, p_titulo text, p_msg text)
+ returns void language plpgsql security definer set search_path to 'public'
+as $function$
+declare a uuid;
+begin
+  if auth.uid() is null   -- sem sessão (a b7-auth): só com as claims de service_role do PostgREST
+     and (coalesce(current_setting('request.jwt.claim.role', true), '') <> 'service_role'
+     or coalesce(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role' is distinct from 'service_role') then
+    raise exception 'sem claims de service_role' using errcode = 'P0001';
+  end if;
+  for a in select id from public.perfis where eh_admin and estado = 'ativa'
+                                        and agencia_id = (select c.agencia_id from public.clientes c where c.id = p_client) loop
+    perform public._acesso_notificar(a, 'cliente.equipe', p_titulo, p_msg, '#/cliente/' || p_client, null, jsonb_build_object('client_id', p_client));
+  end loop;
+end $function$;
+do $$
+declare v jsonb := public.agencias_verificar(); e jsonb := v -> 'etapa3';
+begin
+  assert (v ->> 'ok')::boolean and not v ? 'erro', 'e: guarda no 2º argumento, aviso antes da base, claims: ' || v::text;
+  assert e -> 'rpcs_nomes' ? 'zz_rpc_segundo(text,uuid)', 'e: RPC com a guarda no 2º argumento chamada: ' || e::text;
+  assert (e #>> '{sondas,aviso_b7}')::int = 0 and (e #>> '{sondas,aviso_parceira}')::boolean, 'e: só os avisos das sondas: ' || e::text;
+end $$;
+drop function public.zz_rpc_segundo(text, uuid);
+drop trigger zz_avisa_b7 on public.clientes;
 
 -- RPC com o marcador num ramo que não roda: a parceira chama com o cliente da B7 e passa
 create function public.zz_rpc_morta(p uuid) returns int language plpgsql security definer as $$

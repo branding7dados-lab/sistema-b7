@@ -12,7 +12,10 @@ if [ "$(id -u)" = 0 ]; then chown postgres "$DIR"; SU="su postgres -s /bin/bash 
 trap '$SU "$BIN/pg_ctl -D $DIR/d -m immediate stop" >/dev/null 2>&1 || true; rm -rf "$DIR"' EXIT
 $SU "$BIN/initdb -D $DIR/d -A trust -U postgres >/dev/null"
 $SU "$BIN/pg_ctl -D $DIR/d -o '-p $PORTA -k $DIR -c listen_addresses=' -l $DIR/log -w start >/dev/null"
-P() { PGOPTIONS=--client-min-messages=warning psql -h "$DIR" -p $PORTA -U postgres -d postgres -v ON_ERROR_STOP=1 -q "$@"; }
+# agencias.esboco_stubs=on: no esboço as RPCs liberadas e as funções das sondas da agencias_verificar() (zzz407) são stubs
+# (sem security definer); só os testes ligam (nunca o banco real) — a verificação as conta como puladas, não como erro
+ESBOCO='-c agencias.esboco_stubs=on'
+P() { PGOPTIONS="--client-min-messages=warning $ESBOCO" psql -h "$DIR" -p $PORTA -U postgres -d postgres -v ON_ERROR_STOP=1 -q "$@"; }
 P -f testes/sql/esbocos-agencias.sql >/dev/null
 P -f testes/sql/esbocos-auth.sql >/dev/null   # auth.sessions/refresh_tokens (zzz403), à parte do esboço gerado
 P -f testes/sql/esbocos-agencias-reais.sql >/dev/null
@@ -60,23 +63,19 @@ for t in testes/sql/agencias-*.test.sql; do
   [ -f "$t" ] || continue
   [ "$t" = testes/sql/agencias-emergencia.test.sql ] && continue   # roda abaixo, num banco novo
   case "$t" in testes/sql/agencias-etapa[2-9]*) continue ;; esac   # roda depois da zzz402 em diante
-  PGOPTIONS='--client-min-messages=warning -c esboco.portal_livre=on' psql -h "$DIR" -p $PORTA -U postgres -d postgres -v ON_ERROR_STOP=1 -q -f "$t"
+  PGOPTIONS="--client-min-messages=warning $ESBOCO -c esboco.portal_livre=on" psql -h "$DIR" -p $PORTA -U postgres -d postgres -v ON_ERROR_STOP=1 -q -f "$t"
   echo "passou: $t"   # (etapa 1: escrita sobre o esboço em que o portal vê tudo — veja esbocos-agencias-portal.sql)
 done
 # zzz402 em diante: pelo aplicador (embrulha e confere o isolamento na mesma transação), depois de novo embrulhada
 novas=(); for f in supabase/sql/zzz4[0-9][0-9]_*.sql; do [ -f "$f" ] || continue; n=$(basename "$f"); [ "${n:3:3}" -ge 402 ] && novas+=("$f"); done
 if [ ${#novas[@]} -gt 0 ]; then
-  B7_SQL_LOCAL="host=$DIR port=$PORTA user=postgres dbname=postgres" bash .github/publicar/aplicar-sql.sh "${novas[@]}" >/dev/null
-  # de novo, todas numa transação só e o isolamento conferido no fim (como o ensaio): uma sozinha fora de ordem não
-  # converge (ex.: a zzz404 de novo refaz a agencia_camada sem o termo do módulo da zzz405, até a zzz405 rodar de novo)
-  echo 'begin;' > "$DIR/embrulhada.sql"
+  B7_SQL_LOCAL="host=$DIR port=$PORTA user=postgres dbname=postgres options='$ESBOCO -c client_min_messages=warning'" bash .github/publicar/aplicar-sql.sh "${novas[@]}" >/dev/null
   for f in "${novas[@]}"; do
     [ "$(P -tAc "select count(*) from public.b7_migracoes where arquivo = '$(basename "$f")'")" = 1 ] || { echo "FALHOU: $f não registrada"; exit 1; }
-    { cat "$f"; printf '\n;\n'; } >> "$DIR/embrulhada.sql"
+    { echo 'begin;'; cat "$f"; printf '\n;\nselect public.agencias_exigir_isolamento();\ncommit;\n'; } > "$DIR/embrulhada.sql"
+    P -f "$DIR/embrulhada.sql" >/dev/null   # idempotente
+    echo "aplicada pelo aplicador e de novo: $f"
   done
-  printf 'select public.agencias_exigir_isolamento();\ncommit;\n' >> "$DIR/embrulhada.sql"
-  P -f "$DIR/embrulhada.sql" >/dev/null   # idempotente
-  for f in "${novas[@]}"; do echo "aplicada pelo aplicador e de novo: $f"; done
 fi
 for t in testes/sql/agencias-etapa[2-9]*.test.sql; do   # etapa 2, depois etapa 3 (zzz404: agencias_dono)
   [ -f "$t" ] || continue

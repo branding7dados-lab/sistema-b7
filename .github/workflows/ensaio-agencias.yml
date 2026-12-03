@@ -57,6 +57,7 @@ jobs:
               print(f'  {k}: {v.get(k)}')
           print('  dono:', json.dumps(v.get('dono')))   # zzz404: contagens do agencias_dono (só números)
           print('  parceira_exclui_cliente:', v.get('parceira_exclui_cliente'), v.get('parceira_exclui_cliente_sqlstate') or '')   # zzz405: booleano e SQLSTATE
+          print('  etapa3:', json.dumps(v.get('etapa3')))   # zzz407: só contagens, nomes(args) de funções/tabelas, booleanos e SQLSTATE
           for n in v.get('sem_guarda_aceitas') or []:   # informativo: listadas em agencias_funcoes_sem_guarda
               print('  sem_guarda_aceitas:', n)
           print('--- tempos (ms):', ', '.join(f'{k}={t}' for k, t in (r.get('tempos') or {}).items()))

@@ -470,9 +470,9 @@ begin
   assert not exists (select 1 from produtos where nome = 'p audita'), 'parceira: nada gravado';
 end $$;
 
--- a zzz404 de novo, sozinha, refaz a agencia_camada sem o termo do módulo e devolve ao agencias_dono o gatilho de
--- clientes_interno (o estado acima): a verificação (zzz407) cobra a etapa 3 inteira, então a zzz405 vem de novo, como
--- no ensaio e no aplicador (em ordem)
+-- o estado acima é o de antes da zzz405 (este teste recria _clientes_separar_interno sem a guarda da zzz405, e a
+-- zzz404 o deu ao agencias_dono: a parceira não cria cliente). A verificação (zzz407) cobra a etapa 3 inteira (a
+-- parceira cria cliente na agência dela): a zzz405 vem de novo, como no ensaio e no aplicador (em ordem)
 \i supabase/sql/zzz405_agencias_clientes.sql
 
 -- ===== e) agencias_verificar() dá ok =====
@@ -524,8 +524,6 @@ do $$ begin
   assert has_function_privilege('agencias_dono', 'public.agencia_livre()', 'execute'), 'f) e o agencias_dono segue executando';
   assert pg_temp.dono('public.zz_esquecida()') = 'agencias_dono', 'f) e não mexe no que já é do agencias_dono';
 end $$;
--- (a zzz404 sozinha tira o termo do módulo; veja acima)
-\i supabase/sql/zzz405_agencias_clientes.sql
 -- tabela nova com RLS sem agencias_dono_tudo: erro (as funções do dono deixariam de enxergá-la)
 drop policy agencias_dono_tudo on public.zz_auditoria;
 do $$
