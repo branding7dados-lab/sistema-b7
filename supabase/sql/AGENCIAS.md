@@ -51,6 +51,8 @@ parceira (portal e sem sessão livres). `create or replace view` perde as três 
 `zzz404` e a seção 10 da `zzz405` de novo (a verificação acusa a view sem o termo).
 Os gatilhos de `clientes` decidem "quem grava" por `public.agencia_de_quem_grava()`: nula sem sessão, sem perfil ou
 quando o papel da requisição passa por cima do RLS (postgres, service_role) — aí vale o recebido (padrão B7).
+No mapa também ficam views que a tela de um módulo lê (`clientes_resumo` → `clientes`): hoje é invoker e segue a
+camada das tabelas; a linha garante o mesmo resultado se ela virar view de dono.
 O mapa e o construtor são só do postgres: o `agencias_dono` não tem grant neles (o mapa mantém a `agencias_dono_tudo`
 porque a verificação a exige em toda tabela com RLS; `agencias_dono_negados()` o trata como tabela de controle).
 
@@ -223,7 +225,8 @@ ensaio). Devolve `{"ok": true, …}` ou `{"erro": [nomes], …}` — só nomes d
    de cliente de parceira aparece. Saída `dono: {trocadas, excecoes, negados, marcador_chamadas, marcador_puladas, …}`.
 4. **zzz405:** view de dono com cliente sem `'/* agencias modulo */'` é erro; no bloco desfeito, o admin da `P_VERIF`
    exclui um cliente novo dela (`parceira_exclui_cliente`: booleano, e `parceira_exclui_cliente_sqlstate` só com o
-   SQLSTATE se falhar) — falso é erro (prova os gatilhos de exclusão que só existem no banco real).
+   SQLSTATE se falhar) — falso é erro (prova os gatilhos de exclusão que só existem no banco real); se a P_VERIF não
+   pôde ser criada, a prova não roda e também é erro.
 
 ---
 

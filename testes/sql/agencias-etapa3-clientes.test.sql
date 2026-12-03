@@ -127,7 +127,7 @@ do $$ begin
   assert (select count(*) from regexp_matches(pg_get_functiondef('public._clientes_separar_interno()'::regprocedure), 'zzz405', 'g')) = 1,
     '_clientes_separar_interno: uma guarda só (idempotente)';
   assert (select array_agg(tabela order by tabela) from agencias_tabelas_modulo where modulo = 'clientes')
-         = array['atividades', 'cliente_inteligencia', 'cliente_marca', 'cliente_responsaveis', 'clientes', 'clientes_interno',
+         = array['atividades', 'cliente_inteligencia', 'cliente_marca', 'cliente_responsaveis', 'clientes', 'clientes_interno', 'clientes_resumo',
                  'notificacoes', 'perfil_clientes', 'produtos', 'provas', 'servico_historico'],
     'mapa: módulo clientes';
   assert (select relrowsecurity from pg_class where oid = 'public.agencias_tabelas_modulo'::regclass), 'mapa com RLS';
@@ -190,6 +190,10 @@ begin
     $q$with x as (update public.clientes set observacoes = 'x' where id = '00000000-0000-0000-0000-0000000405cb' returning 1) select count(*)::text from x$q$);
   assert r = '0' and (select observacoes from clientes_interno where client_id = '00000000-0000-0000-0000-0000000405cb') = 'nota cb',
     'parceira: update do cliente da B7 não alcança nada: ' || r;
+  -- clientes_resumo (a lista da tela de Clientes): os dela, nenhum da B7
+  r := pg_temp.chamar('00000000-0000-0000-0000-0000000405b1',
+    $q$select count(*) filter (where id = '00000000-0000-0000-0000-0000000405c1')::text || '/' || count(*) filter (where id = '00000000-0000-0000-0000-0000000405cb')::text from public.clientes_resumo$q$);
+  assert r = '1/0', 'clientes_resumo: a parceira lê o cliente dela e nenhum da B7: ' || r;
   -- o coordenador da parceira vê os clientes dela (e só eles)
   r := pg_temp.chamar('00000000-0000-0000-0000-0000000405b2', $q$select string_agg(nome, ',' order by nome) from public.clientes$q$);
   assert r = 'Explícito P,Padaria Sol', 'coordenador de P: só os clientes de P: ' || r;
@@ -382,6 +386,8 @@ declare r text;
 begin
   r := pg_temp.chamar('00000000-0000-0000-0000-0000000405b1', $q$select count(*)::text from public.clientes$q$);
   assert r = '0', 'e) parceira sem o módulo não lê clientes: ' || r;
+  r := pg_temp.chamar('00000000-0000-0000-0000-0000000405b1', $q$select count(*)::text from public.clientes_resumo$q$);
+  assert r = '0', 'e) nem clientes_resumo: ' || r;
   r := pg_temp.chamar('00000000-0000-0000-0000-0000000405b1', $q$select count(*)::text from public.produtos$q$);
   assert r = '0', 'e) nem produtos: ' || r;
   r := pg_temp.chamar('00000000-0000-0000-0000-0000000405b1', $q$insert into public.clientes (nome) values ('Sem módulo') returning 'ok'$q$);
@@ -430,6 +436,25 @@ begin
      and (v -> 'erro')::text not like '%travado%',
     'verificação: exclusão recusada vira erro só com o SQLSTATE: ' || v::text;
   assert (v -> 'erro')::text like '%zz_v_sem_modulo (view de dono com cliente sem o termo do módulo)%', 'verificação: view sem o termo: ' || v::text;
+end $$;
+
+-- sem o cliente da P_VERIF (criação falha) a prova da exclusão não roda: erro e false, nunca nulo
+drop trigger zz_teste_trava on public.clientes;
+drop view public.zz_v_sem_modulo;
+create function pg_temp.sem_verif() returns trigger language plpgsql as $$
+begin
+  if new.nome like 'zzverif-%' then raise exception 'sem verif' using errcode = 'P0001'; end if;
+  return new;
+end $$;
+create trigger zz_teste_sem_verif before insert on public.clientes for each row execute function pg_temp.sem_verif();
+do $$
+declare v jsonb;
+begin
+  perform set_config('teste.uid', '', false);
+  v := public.agencias_verificar();
+  assert v ? 'erro' and (v -> 'erro')::text like '%parceira_exclui_cliente (não rodou: P_VERIF não criada)%'
+     and (v ->> 'parceira_exclui_cliente')::boolean = false,
+    'verificação: prova da exclusão que não rodou é erro: ' || v::text;
 end $$;
 
 rollback;

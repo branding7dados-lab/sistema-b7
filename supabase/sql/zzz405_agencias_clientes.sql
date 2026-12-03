@@ -46,7 +46,9 @@ drop policy if exists agencias_dono_tudo on public.agencias_tabelas_modulo;
 create policy agencias_dono_tudo on public.agencias_tabelas_modulo as permissive for all to agencias_dono using (true) with check (true);
 insert into public.agencias_tabelas_modulo (tabela, modulo)
 select t, 'clientes' from unnest(array['clientes', 'clientes_interno', 'cliente_marca', 'cliente_responsaveis', 'cliente_inteligencia',
-  'produtos', 'provas', 'perfil_clientes', 'servico_historico', 'atividades', 'notificacoes']) t
+  'produtos', 'provas', 'perfil_clientes', 'servico_historico', 'atividades', 'notificacoes',
+  -- views que a tela de Clientes lê (hoje invoker: seguem a camada das tabelas; no mapa para valer se virarem de dono)
+  'clientes_resumo']) t
 on conflict (tabela) do update set modulo = excluded.modulo;
 
 -- ===== 2) a tabela está liberada para mim? =====
@@ -395,6 +397,10 @@ $v$, $v$
       if not exclui_ok then
         erros := erros || format('parceira_exclui_cliente (%s)', coalesce('SQLSTATE ' || exclui_estado, 'nenhuma linha'));
       end if;
+    else
+      -- sem o cliente/admin da P_VERIF a prova não rodou: é erro, nunca um nulo que passa
+      exclui_ok := false;
+      erros := erros || 'parceira_exclui_cliente (não rodou: P_VERIF não criada)'::text;
     end if;
 
     raise sqlstate 'P0B7F';
