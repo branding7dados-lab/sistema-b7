@@ -55,6 +55,10 @@ insert into perfis (id, nome, username, papel, eh_admin, funcao, agencia_id) val
 insert into clientes (id, nome, agencia_id) values
   ('00000000-0000-0000-0000-0000000404c9', 'zzmarca-cp-404', '00000000-0000-0000-0000-0000000404aa'),
   ('00000000-0000-0000-0000-0000000404cb', 'Cliente B7 dono 404', '00000000-0000-0000-0000-0000000000b7');
+-- cada portal é dono do cliente da agência dele (o portal do esboço só passa no cliente ligado: esbocos-agencias-portal.sql)
+insert into perfil_clientes (perfil_id, client_id, papel) values
+  ('00000000-0000-0000-0000-0000000404c1', '00000000-0000-0000-0000-0000000404cb', 'dono'),
+  ('00000000-0000-0000-0000-0000000404b2', '00000000-0000-0000-0000-0000000404c9', 'dono');
 insert into produtos (client_id, nome) values
   ('00000000-0000-0000-0000-0000000404c9', 'produto cp'),
   ('00000000-0000-0000-0000-0000000404cb', 'produto cb'),
@@ -248,9 +252,12 @@ begin
   assert (select a.po from antes a) like '%zzmarca-cp-404%', 'antes: o portal da B7 via a parceira pela função do postgres';
   assert po like '%Cliente B7 dono 404%' and po not like '%zzmarca-cp-404%', 'portal da B7 não vê cliente da parceira: ' || po;
   assert pp = '{zzmarca-cp-404}', 'portal da parceira vê só a agência dela: ' || pp;
+  -- (a camada só: as permissivas do esboço como using (true) — veja esbocos-agencias-portal.sql)
+  perform set_config('esboco.portal_livre', 'on', false);
   assert pg_temp.chamar('00000000-0000-0000-0000-0000000404c1',
            $q$select count(*)::text from public.clientes where id = '00000000-0000-0000-0000-0000000404c9'$q$) = '1',
     'portal fora do agencias_dono: como hoje (livre)';
+  perform set_config('esboco.portal_livre', '', false);
   assert an not like '%zzmarca-cp-404%' and an like '%Cliente B7 dono 404%', 'anon (site) só vê a B7: ' || an;
 end $$;
 
@@ -463,6 +470,11 @@ begin
   assert not exists (select 1 from produtos where nome = 'p audita'), 'parceira: nada gravado';
 end $$;
 
+-- a zzz404 de novo, sozinha, refaz a agencia_camada sem o termo do módulo e devolve ao agencias_dono o gatilho de
+-- clientes_interno (o estado acima): a verificação (zzz407) cobra a etapa 3 inteira, então a zzz405 vem de novo, como
+-- no ensaio e no aplicador (em ordem)
+\i supabase/sql/zzz405_agencias_clientes.sql
+
 -- ===== e) agencias_verificar() dá ok =====
 -- zz_lista_clientes, executável por authenticated e sem a linha de guarda, seria "sem guarda" (zzz401). Pô-la em
 -- agencias_funcoes_sem_guarda a tornaria "liberada" — e liberada fica do postgres (a próxima zzz404 a devolveria, e o
@@ -475,7 +487,8 @@ begin
   assert (v ->> 'ok')::boolean and not v ? 'erro', 'e) agencias_verificar: ' || v::text;
   assert v -> 'dono' ? 'trocadas' and v -> 'dono' ? 'excecoes' and v -> 'dono' ? 'negados'
      and v -> 'dono' ? 'marcador_chamadas' and v -> 'dono' ? 'marcador_puladas', 'e) saída dono: ' || (v -> 'dono')::text;
-  assert (v -> 'dono' ->> 'trocadas')::int >= 6 and (v -> 'dono' ->> 'excecoes')::int > 0 and (v -> 'dono' ->> 'negados')::int = 0,
+  assert (v -> 'dono' ->> 'trocadas')::int >= 6 and (v -> 'dono' ->> 'excecoes')::int > 0 and (v -> 'dono' ->> 'negados')::int = (select count(*) from public.agencias_dono_negados() g  -- (as da zzz405)
+                                               where g.nome in ('agencias_camada_expr', 'agencias_camada_aplicar')),
     'e) contagens: ' || (v -> 'dono')::text;
   assert (v -> 'dono' ->> 'marcador_chamadas')::int >= 1, 'e) chamou as funções do marcador: ' || (v -> 'dono')::text;
   assert v -> 'dono' -> 'marcador_puladas_nomes' ? 'zz_lista_clientes()', 'e) puladas com o nome: ' || (v -> 'dono')::text;
@@ -511,6 +524,8 @@ do $$ begin
   assert has_function_privilege('agencias_dono', 'public.agencia_livre()', 'execute'), 'f) e o agencias_dono segue executando';
   assert pg_temp.dono('public.zz_esquecida()') = 'agencias_dono', 'f) e não mexe no que já é do agencias_dono';
 end $$;
+-- (a zzz404 sozinha tira o termo do módulo; veja acima)
+\i supabase/sql/zzz405_agencias_clientes.sql
 -- tabela nova com RLS sem agencias_dono_tudo: erro (as funções do dono deixariam de enxergá-la)
 drop policy agencias_dono_tudo on public.zz_auditoria;
 do $$

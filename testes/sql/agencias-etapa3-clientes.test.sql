@@ -277,6 +277,8 @@ insert into status_semanais (id, client_id, semana_inicio, semana_fim, publicado
   ('00000000-0000-0000-0000-0000000405e2', '00000000-0000-0000-0000-0000000405cb', current_date, current_date, now());
 insert into status_itens (report_id, titulo) values
   ('00000000-0000-0000-0000-0000000405e1', 'item p'), ('00000000-0000-0000-0000-0000000405e2', 'item cb');
+-- o portal de P é dono do cliente dele (as views filtram por posso_ver_cliente, real no esboço: esbocos-agencias-portal.sql)
+insert into perfil_clientes (perfil_id, client_id, papel) values ('00000000-0000-0000-0000-0000000405b3', '00000000-0000-0000-0000-0000000405c1', 'dono');
 do $$
 declare r text; v text;
 begin

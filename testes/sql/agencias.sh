@@ -16,6 +16,7 @@ P() { PGOPTIONS=--client-min-messages=warning psql -h "$DIR" -p $PORTA -U postgr
 P -f testes/sql/esbocos-agencias.sql >/dev/null
 P -f testes/sql/esbocos-auth.sql >/dev/null   # auth.sessions/refresh_tokens (zzz403), à parte do esboço gerado
 P -f testes/sql/esbocos-agencias-reais.sql >/dev/null
+P -f testes/sql/esbocos-agencias-portal.sql >/dev/null   # o portal só vê os clientes dele (permissivas do esboço são using (true))
 # ensaio de produção (.github/publicar/ensaio-agencias.sh) sobre o esboço ainda sem as zzz — por arquivo (-f): passou do
 # limite de um argumento (-c, 128 KB); o workflow manda o arquivo inteiro como UMA consulta pela API:
 # tem de abortar devolvendo o resumo (nomes) e não deixar nada (nem agencias, nem guarda na função de amostra)
@@ -24,7 +25,7 @@ bash .github/publicar/ensaio-agencias.sh > "$DIR/ensaio.sql"; saida=$(P -f "$DIR
 if ! printf '%s' "$saida" | grep -q 'ENSAIO: {"protegidas" : 1, ' \
    || ! printf '%s' "$saida" | grep -q '"nomes_protegidas" : \["zz_ensaio()"\]' \
    || ! printf '%s' "$saida" | grep -q '"verificacao" : {"ok": true, ' \
-   || ! printf '%s' "$saida" | grep -Eq '"tempos" : \{"zzz396": [0-9]+, "zzz397": [0-9]+, "zzz398": [0-9]+, "zzz399": [0-9]+, "zzz400": [0-9]+, "zzz401": [0-9]+, "zzz402": [0-9]+, "zzz403": [0-9]+, "zzz404": [0-9]+, "zzz405": [0-9]+, "zzz406": [0-9]+, "verificar": [0-9]+\}\}'; then
+   || ! printf '%s' "$saida" | grep -Eq '"tempos" : \{"zzz396": [0-9]+, "zzz397": [0-9]+, "zzz398": [0-9]+, "zzz399": [0-9]+, "zzz400": [0-9]+, "zzz401": [0-9]+, "zzz402": [0-9]+, "zzz403": [0-9]+, "zzz404": [0-9]+, "zzz405": [0-9]+, "zzz406": [0-9]+, "zzz407": [0-9]+, "verificar": [0-9]+\}\}'; then
   printf '%s\n' "$saida" | head -5; echo "FALHOU: ensaio sem o resumo esperado"; exit 1
 fi
 [ "$(P -tAc "select to_regclass('public.agencias') is null
@@ -59,18 +60,23 @@ for t in testes/sql/agencias-*.test.sql; do
   [ -f "$t" ] || continue
   [ "$t" = testes/sql/agencias-emergencia.test.sql ] && continue   # roda abaixo, num banco novo
   case "$t" in testes/sql/agencias-etapa[2-9]*) continue ;; esac   # roda depois da zzz402 em diante
-  P -f "$t"; echo "passou: $t"
+  PGOPTIONS='--client-min-messages=warning -c esboco.portal_livre=on' psql -h "$DIR" -p $PORTA -U postgres -d postgres -v ON_ERROR_STOP=1 -q -f "$t"
+  echo "passou: $t"   # (etapa 1: escrita sobre o esboço em que o portal vê tudo — veja esbocos-agencias-portal.sql)
 done
 # zzz402 em diante: pelo aplicador (embrulha e confere o isolamento na mesma transação), depois de novo embrulhada
 novas=(); for f in supabase/sql/zzz4[0-9][0-9]_*.sql; do [ -f "$f" ] || continue; n=$(basename "$f"); [ "${n:3:3}" -ge 402 ] && novas+=("$f"); done
 if [ ${#novas[@]} -gt 0 ]; then
   B7_SQL_LOCAL="host=$DIR port=$PORTA user=postgres dbname=postgres" bash .github/publicar/aplicar-sql.sh "${novas[@]}" >/dev/null
+  # de novo, todas numa transação só e o isolamento conferido no fim (como o ensaio): uma sozinha fora de ordem não
+  # converge (ex.: a zzz404 de novo refaz a agencia_camada sem o termo do módulo da zzz405, até a zzz405 rodar de novo)
+  echo 'begin;' > "$DIR/embrulhada.sql"
   for f in "${novas[@]}"; do
     [ "$(P -tAc "select count(*) from public.b7_migracoes where arquivo = '$(basename "$f")'")" = 1 ] || { echo "FALHOU: $f não registrada"; exit 1; }
-    { echo 'begin;'; cat "$f"; printf '\n;\nselect public.agencias_exigir_isolamento();\ncommit;\n'; } > "$DIR/embrulhada.sql"
-    P -f "$DIR/embrulhada.sql" >/dev/null   # idempotente
-    echo "aplicada pelo aplicador e de novo: $f"
+    { cat "$f"; printf '\n;\n'; } >> "$DIR/embrulhada.sql"
   done
+  printf 'select public.agencias_exigir_isolamento();\ncommit;\n' >> "$DIR/embrulhada.sql"
+  P -f "$DIR/embrulhada.sql" >/dev/null   # idempotente
+  for f in "${novas[@]}"; do echo "aplicada pelo aplicador e de novo: $f"; done
 fi
 for t in testes/sql/agencias-etapa[2-9]*.test.sql; do   # etapa 2, depois etapa 3 (zzz404: agencias_dono)
   [ -f "$t" ] || continue

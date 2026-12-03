@@ -31,9 +31,14 @@ do $$ begin perform set_config('teste.uid', '', false); end $$;
 -- ===== o banco real antes da zzz406 (o esboço não tem) =====
 create temp table avisos (dest uuid, titulo text) on commit drop;
 grant all on avisos to public;
--- _acesso_notificar (corpo só no banco real): aqui só anota o destinatário
+-- _acesso_notificar (corpo só no banco real): anota o destinatário e grava a notificação, como no banco real (a sonda
+-- da agencias_verificar(), zzz407, procura o aviso em notificacoes)
 create or replace function public._acesso_notificar(p_dest uuid, p_tipo text, p_titulo text, p_msg text, p_link text, p_pedido uuid, p_dados jsonb)
-returns void language sql as $$ insert into pg_temp.avisos values (p_dest, p_titulo) $$;
+returns void language sql as $$
+  insert into pg_temp.avisos values (p_dest, p_titulo);
+  insert into public.notificacoes (destinatario_id, evento_id, tipo, titulo, mensagem, link, dados)
+  values (p_dest, gen_random_uuid(), p_tipo, p_titulo, p_msg, p_link, p_dados)
+$$;
 
 create or replace function public.cliente_cadastro(p_cliente uuid)
  returns jsonb language plpgsql stable security definer set search_path to 'public'
