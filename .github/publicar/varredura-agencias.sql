@@ -1,7 +1,7 @@
 -- Varredura SOMENTE LEITURA (catálogo) do código que roda como dono e toca dados de cliente. Só NOMES: nunca traz corpo de função
 -- nem comando de cron inteiro. Devolve UMA linha com UMA coluna, "varredura" (json). Usado por .github/workflows/inventario.yml (varredura=true).
 --   funcoes : funções de public cujo corpo cita "clientes" ou tabela com client_id/cliente_id uuid; guardada = tem /* agencias */
---   cron    : por job do pg_cron, os nomes de função de public extraídos do comando ([] se não houver pg_cron)
+--   cron    : por job do pg_cron, os nomes de função de public citados no comando ([] se não houver pg_cron)
 --   gatilhos: gatilhos das tabelas com cliente
 --   donos   : dono de cada função de "funcoes" e se o papel dele ignora RLS
 with tc as (   -- tabelas com cliente (mesma regra da zzz397)
@@ -18,7 +18,7 @@ with tc as (   -- tabelas com cliente (mesma regra da zzz397)
          (select array_agg(tc.nome order by tc.nome) from tc where pr.prosrc ~* ('\m' || tc.nome || '\M')) as tabelas,
          pr.proowner
     from pg_proc pr
-   where pr.pronamespace = 'public'::regnamespace and pr.prokind = 'f'
+   where pr.pronamespace = 'public'::regnamespace and pr.prokind in ('f', 'p')
      and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = pr.oid and d.deptype = 'e')
 ), alvo as (select * from fn where tabelas is not null)
 select json_build_object(
@@ -26,17 +26,16 @@ select json_build_object(
                                                          'guardada', guardada, 'tabelas', to_json(tabelas))
                                        order by nome, args), '[]'::json) from alvo),
   'cron', case when to_regclass('cron.job') is null then '[]'::json else
-    (xpath('/row/j/text()', query_to_xml($q$
+    replace(replace(replace(replace(replace((xpath('/row/j/text()', query_to_xml($q$
       select coalesce(json_agg(json_build_object('job', coalesce(j.jobname, j.jobid::text), 'funcoes', to_json(f.nomes)) order by j.jobname), '[]'::json)::text as j
         from cron.job j
         cross join lateral (
-          select coalesce(array_agg(distinct m.nome order by m.nome), '{}') as nomes
-            from (select lower((x)[1]) as nome from regexp_matches(j.command, 'public\.([a-z_0-9]+)\s*\(', 'gi') as x
-                  union
-                  select lower((x)[1]) from regexp_matches(j.command, 'select\s+([a-z_0-9]+)\s*\(', 'gi') as x) m
-           where exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = m.nome)
+          select coalesce(array_agg(distinct p.proname::text order by p.proname::text), '{}') as nomes
+            from pg_proc p
+           where p.pronamespace = 'public'::regnamespace and p.prokind in ('f', 'p')
+             and j.command ~* ('\m' || regexp_replace(p.proname, '([^a-z0-9_])', '\\\1', 'gi') || '\M')
         ) f
-    $q$, false, true, '')))[1]::text::json end,
+    $q$, false, true, '')))[1]::text, '&lt;', '<'), '&gt;', '>'), '&quot;', '"'), '&apos;', ''''), '&amp;', '&')::json end,
   'gatilhos', (select coalesce(json_agg(g order by g.tabela, g.gatilho), '[]'::json) from (
       select tc.nome as tabela, t.tgname::text as gatilho, p.proname::text as funcao
         from pg_trigger t join tc on tc.oid = t.tgrelid join pg_proc p on p.oid = t.tgfoid
