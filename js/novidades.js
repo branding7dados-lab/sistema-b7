@@ -25,6 +25,10 @@
 window.B7 = window.B7 || {};
 
 B7.NOVIDADES_VERSOES = [
+  { id: 'v-5.23.10', versao: '5.23.10', em: '2026-12-03T10:00:00-03:00', funcao: 'videomaker',
+    titulo: 'Contagem do teleprompter corrigida',
+    itens: ['A contagem regressiva (3, 2, 1) volta a aparecer quando você reinicia o roteiro e dá play de novo do começo.',
+      'Cada número fica exatamente um segundo na tela e não some nem pula quando a tela cheia ou a câmera estão abrindo.'] },
   { id: 'v-5.23.9', versao: '5.23.9', em: '2026-12-01T15:00:00-03:00', rota: 'linhas',
     titulo: 'Direção visual em cada slide do carrossel',
     itens: ['Na linha editorial, cada slide do carrossel agora tem o campo Direção visual, além de Título e Texto.'] },

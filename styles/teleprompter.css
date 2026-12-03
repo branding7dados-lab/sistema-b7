@@ -53,7 +53,7 @@ body.tele-aberto{overflow:hidden;}
   font-family:'B7 Titulo','Inter',sans-serif;font-weight:800;font-size:min(46vh,260px);line-height:1;font-variant-numeric:tabular-nums;}
 .tele-contagem[hidden]{display:none;}
 .tele-contagem.bate{animation:teleBate .9s ease-out both;}
-@keyframes teleBate{0%{transform:scale(1.18);opacity:.2}18%{transform:scale(1);opacity:1}80%{opacity:1}100%{opacity:.55}}
+@keyframes teleBate{0%{transform:scale(1.18);opacity:.2}18%{transform:scale(1);opacity:1}100%{opacity:1}}
 .tele-palco.contando .tele-rolo,.tele-palco.contando .tele-zona{opacity:0;}
 
 .tele-prog{position:absolute;left:0;right:0;top:0;height:3px;z-index:9;background:rgba(255,255,255,.08);}
