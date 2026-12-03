@@ -17,7 +17,9 @@
 --   2) leitura de verdade, num bloco que SEMPRE é desfeito (termina em raise sqlstate 'P0B7F', capturado):
 --      cria a agência P_VERIF (com os módulos da B7), um admin dela (…ff) e um cliente dela; o admin da B7 (…fe)
 --      só é criado DEPOIS da passada da parceira (o "a mais" dela é exatamente o que a P_VERIF criou) (se perfis tiver FK para auth.users, cria os usuários lá também, ali dentro; coluna obrigatória sem padrão
---      que não seja texto → erro "não consegui criar usuário de verificação"). Depois, como authenticated com a
+--      que não seja texto → erro "não consegui criar usuário de verificação"; texto obrigatório sem padrão recebe
+--      'v' + 16 hex, curto e seguro para CHECKs como perfis_username_formato; o admin vai com eh_admin = true e
+--      funcao nula, por perfis_modelo_coerente; clientes ficam nos padrões de servico/modo/contrato). Depois, como authenticated com a
 --      sessão do admin da parceira (request.jwt.claims, request.jwt.claim.sub e teste.uid do esboço local), conta
 --      cada tabela/view/matview de public e storage.objects. Recusa de permissão (42501) conta zero; outro erro é
 --      achado (nome + SQLSTATE). A parceira só pode ver o que é dela: o que a criação da P_VERIF acrescentou
@@ -38,7 +40,7 @@
 --     SET ROLE dentro de função security definer ("cannot set parameter role within security-definer function").
 --     Ninguém além do dono executa (sem grant para public/anon/authenticated/service_role); o workflow chama como postgres.
 --   • Os inserts de verificação (perfis, clientes, auth.users) disparam os gatilhos reais; tudo é desfeito, mas um
---     gatilho que recuse vira "não consegui criar usuário de verificação (SQLSTATE …)".
+--     gatilho ou CHECK que recuse vira "não consegui criar usuário de verificação (SQLSTATE …[, restrição <nome>])".
 --   • O "a mais" da parceira é medido em dois momentos (dentro do bloco e depois de desfeito): gravação alheia
 --     simultânea numa relação que a parceira vê (clientes, perfis, agencias) pode dar falso erro.
 --   • Custo: uma contagem por relação como parceira e até três por tabela de cliente (admin B7 + postgres).
@@ -76,7 +78,7 @@ declare
   n_tabelas int; n_views int; n_funcoes int; n_relacoes int := 0; n_paridade int := 0;
   vistos jsonb := '{}'; depois jsonb := '{}';
   fase int; u uuid; r record; cc record; n bigint; m bigint; col text; vals jsonb; cols text; criado boolean := false;
-  res jsonb;
+  res jsonb; restricao text;
 begin
   -- ===== 1) estrutura =====
   select count(*)::int,
@@ -192,14 +194,16 @@ begin
             if cc.tipo not in ('text', 'character varying') and cc.tipo not like 'character varying(%' then
               raise exception 'coluna obrigatória' using errcode = 'P0B7E';
             end if;
-            vals := vals || jsonb_build_object(cc.attname, 'verificacao_' || u);
+            vals := vals || jsonb_build_object(cc.attname, 'v' || substr(md5(u::text || cc.attname), 1, 16));
           end loop;
           select string_agg(quote_ident(k), ', ') into cols from jsonb_object_keys(vals) k;
           execute format('insert into auth.users (%1$s) select %1$s from jsonb_populate_record(null::auth.users, $1)', cols) using vals;
           delete from public.perfis where id = u;   -- se um gatilho de auth.users já criou o perfil
         end if;
 
+        -- admin coerente com as CHECKs do banco real (perfis_modelo_coerente: admin ⇒ eh_admin, funcao nula)
         vals := jsonb_build_object('id', u, 'nome', 'Verificação agências', 'papel', 'admin', 'estado', 'ativa',
+                                   'eh_admin', true, 'funcao', null,
                                    'agencia_id', case fase when 1 then ag_p else b7 end);
         for cc in select a.attname, format_type(a.atttypid, a.atttypmod) as tipo from pg_attribute a
                   where a.attrelid = 'public.perfis'::regclass and a.attnum > 0 and not a.attisdropped and a.attnotnull
@@ -207,7 +211,7 @@ begin
           if cc.tipo not in ('text', 'character varying') and cc.tipo not like 'character varying(%' then
             raise exception 'coluna obrigatória' using errcode = 'P0B7E';
           end if;
-          vals := vals || jsonb_build_object(cc.attname, 'verificacao_' || u);
+          vals := vals || jsonb_build_object(cc.attname, 'v' || substr(md5(u::text || cc.attname), 1, 16));
         end loop;
         select string_agg(quote_ident(k), ', ') into cols from jsonb_object_keys(vals) k
          where exists (select 1 from pg_attribute a where a.attrelid = 'public.perfis'::regclass and a.attname = k
@@ -219,7 +223,9 @@ begin
         end if;
         criado := true;
       exception when others then
-        erros := erros || format('não consegui criar usuário de verificação (SQLSTATE %s)', sqlstate);
+        get stacked diagnostics restricao = constraint_name;
+        erros := erros || format('não consegui criar usuário de verificação (SQLSTATE %s%s)', sqlstate,
+                                 case when coalesce(restricao, '') <> '' then ', restrição ' || restricao else '' end);
       end;
       exit when not criado;
 

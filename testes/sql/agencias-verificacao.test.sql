@@ -61,6 +61,33 @@ end $$;
 select pg_temp.espera_ok('tudo aplicado');
 select pg_temp.nada_sobrou('depois do ok');
 
+-- 1b) CHECKs do banco real que o esboço não traz (o inventário não copia restrições; ver supabase/sql/migration_auth.sql,
+--     migration_funcoes_e_acessos.sql, migration_cargos_e_modos.sql, migration_perfil_status.sql,
+--     migration_projetos_avulsos.sql). NOT VALID: valem para as linhas novas (as da verificação), sem exigir
+--     que as linhas dos outros testes as cumpram. Tudo numa transação desfeita (os testes seguintes não as têm).
+begin;
+alter table public.perfis
+  add constraint perfis_papel_valido check (papel in ('admin', 'coordenador', 'designer', 'videomaker', 'cliente')) not valid,
+  add constraint perfis_estado_valido check (estado in ('ativa', 'desativada', 'removida')) not valid,
+  add constraint perfis_username_formato check (username ~ '^[a-zA-Z0-9._-]{3,32}$') not valid,
+  add constraint perfis_funcao_valida check (funcao is null or funcao in ('coordenador', 'designer', 'videomaker')) not valid,
+  add constraint perfis_modelo_coerente check (
+    (papel = 'cliente' and eh_admin = false and funcao is null)
+    or (papel = 'admin' and eh_admin = true)
+    or (papel in ('coordenador', 'designer', 'videomaker') and eh_admin = false and funcao = papel)) not valid,
+  add constraint perfis_funcoes_adicionais_validas check (funcoes_adicionais <@ array['coordenador','designer','videomaker']::text[]) not valid,
+  add constraint perfis_status_recado_tam check (status_recado is null or char_length(status_recado) <= 80) not valid;
+alter table public.clientes
+  add constraint clientes_servico_valido check (servico in ('ativo', 'pausado', 'cancelado')) not valid,
+  add constraint clientes_modo_chk check (modo ~ '^(linha|semana|roteiros)(,(linha|semana|roteiros))*$') not valid,
+  add constraint clientes_contrato_ok check (contrato in ('mensal', 'avulso')) not valid;
+select pg_temp.espera_ok('com as CHECKs do banco real');
+select pg_temp.nada_sobrou('com as CHECKs do banco real');
+--    uma CHECK que a verificação não cumpre: erro com o NOME da restrição (sem valores)
+alter table public.perfis add constraint zz_recusa_verificacao check (nome <> 'Verificação agências') not valid;
+select pg_temp.espera_erro('CHECK que recusa', 'não consegui criar usuário de verificação (SQLSTATE 23514, restrição zz_recusa_verificacao)');
+rollback;
+
 -- 2) Review Focus 1 (paridade): tabela com client_id sob a camada, com linhas da B7, nula, órfã e de parceira.
 --    AB vê as da B7 + nula + órfã = o que o postgres conta filtrando pela B7: ok.
 insert into agencias (id, nome, modulos) values ('00000000-0000-0000-0000-0000000401e0', 'P1 verificação', array['clientes']);
