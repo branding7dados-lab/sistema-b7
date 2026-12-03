@@ -445,6 +445,7 @@ begin
   -- _clientes_separar_interno, parceira, INSERT de cliente: FALHA FECHADA (42501). O gatilho é BEFORE INSERT: grava
   -- clientes_interno com o id novo antes de a linha de clientes existir, e para a parceira um client_id que ainda não é
   -- cliente dela não passa na camada (observacoes e whatsapp_grupo têm padrão '', então TODO insert da parceira cai aqui)
+  -- (é o estado que a zzz404 deixa; a zzz405 devolve o gatilho ao postgres com guarda: agencias-etapa3-clientes.test.sql)
   r := pg_temp.chamar('00000000-0000-0000-0000-0000000404b1',
     $q$insert into public.clientes (id, nome, agencia_id) values ('00000000-0000-0000-0000-0000000404d2', 'P nova', '00000000-0000-0000-0000-0000000404aa') returning 'ok'$q$);
   assert r like 'ERRO:42501:%', 'parceira: insert de cliente cai no gatilho de clientes_interno (42501): ' || r;

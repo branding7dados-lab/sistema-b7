@@ -17,6 +17,7 @@ quando uma delas é quebrada.
 | `zzz402_agencias_etapa2.sql` | `agencias_exigir_isolamento()`, cadastro (`agencias_listar`, `agencia_salvar`, `minha_agencia_info`), módulos por agência (`_<nome>_base` + embrulho em `modulos_efetivos`/`modulos_niveis`/`tem_acesso_modulo`/`nivel_modulo`), chaves liberadas de `sistema_config`, guarda fora das RPCs de inicialização sem dado de cliente, perfil novo só em agência ativa |
 | `zzz404_agencias_dono.sql` | papel `agencias_dono` (sem `bypassrls`): toda função `security definer` de `public` do postgres passa a ser dele (fora das exceções em `agencias_funcoes_dono_postgres`), e a `agencia_camada` passa a valer dentro delas — sem sessão (cron, anon, service_role) só a B7; privilégios do postgres por laço, permissiva `agencias_dono_tudo`, `clientes_b7()`, `WHEN` B7 no gatilho `clientes_site_avatar`, verificação do dono e do marcador |
 | `zzz403_encerrar_sessoes.sql` | `auth_encerrar_sessoes(uuid[])`: apaga `auth.sessions` e `auth.refresh_tokens` das pessoas dadas (só `service_role`; usada pelo `b7-auth`, que antes chamava `signOut` com o id e não derrubava nada) |
+| `zzz405_agencias_clientes.sql` | dono do cliente (gatilho `clientes_agencia_dono`: com sessão, `agencia_id` = a minha agência; `agencia_id` sem padrão), `clientes_nome_unico` por `(agencia_id, lower(btrim(nome)))`, mapa `agencias_tabelas_modulo` + `agencia_libera_tabela()` (camada por módulo), construtor único da camada (`agencias_camada_expr`/`agencias_camada_aplicar`), `_clientes_separar_interno` do postgres com guarda, auditoria de exclusão só da B7, logos de cliente da parceira no storage |
 
 ---
 
@@ -25,28 +26,25 @@ quando uma delas é quebrada.
 A `agencia_camada` é **restritiva**: só estreita o que as políticas normais da tabela já liberam.
 Crie as políticas normais da tabela como sempre e acrescente a camada no mesmo arquivo.
 
-Tabela com coluna de cliente (`client_id` uuid — ou `cliente_id`, troque o nome em todos os lugares). Desde a
-`zzz404` a expressão tem os ramos do `agencias_dono` (dentro das funções dele, sem sessão = só a B7):
+Tabela com coluna de cliente (`client_id` uuid — ou `cliente_id`): **não escreva a expressão à mão.** Desde a
+`zzz405` ela sai de um construtor só, `public.agencias_camada_expr(tabela)` (os ramos do `agencias_dono` da `zzz404` mais
+o termo do módulo), e `public.agencias_camada_aplicar(tabela)` grava a `agencia_camada` e a `agencias_dono_tudo`:
 
 ```sql
 alter table public.minha_tabela enable row level security;
-drop policy if exists agencia_camada on public.minha_tabela;
-create policy agencia_camada on public.minha_tabela as restrictive for all to public
-  using (((select public.agencia_livre()) and current_user <> 'agencias_dono')
-         or client_id in (select public.clientes_da_minha_agencia())
-         or (current_user = 'agencias_dono' and (select auth.uid()) is null and client_id in (select public.clientes_b7()))
-         or (current_user = 'agencias_dono' and (select auth.uid()) is not null and (select public.agencia_livre())
-             and client_id in (select public.clientes_da_agencia_da_sessao()))
-         or ((select not public.sou_parceira()) and (client_id is null or public.cliente_orfao(client_id))))
-  with check (((select public.agencia_livre()) and current_user <> 'agencias_dono')
-         or client_id in (select public.clientes_da_minha_agencia())
-         or (current_user = 'agencias_dono' and (select auth.uid()) is null and client_id in (select public.clientes_b7()))
-         or (current_user = 'agencias_dono' and (select auth.uid()) is not null and (select public.agencia_livre())
-             and client_id in (select public.clientes_da_agencia_da_sessao()))
-         or ((select not public.sou_parceira()) and (client_id is null or public.cliente_orfao(client_id))));
-drop policy if exists agencias_dono_tudo on public.minha_tabela;
-create policy agencias_dono_tudo on public.minha_tabela as permissive for all to agencias_dono using (true) with check (true);
+-- (políticas normais da tabela aqui)
+select public.agencias_camada_aplicar('public.minha_tabela');
+-- e, se a parceira deve usá-la, o módulo dela (sem esta linha a tabela fica FECHADA para a parceira):
+insert into public.agencias_tabelas_modulo (tabela, modulo) values ('minha_tabela', 'clientes')
+on conflict (tabela) do update set modulo = excluded.modulo;
 ```
+
+**Regra nova (zzz405): tabela com cliente entra no mapa `agencias_tabelas_modulo` ou fica fechada para a parceira.**
+A expressão gravada é a da `zzz404` com `and (select public.agencia_libera_tabela('<tabela>'))` no fim;
+`agencia_libera_tabela(t)` = não sou parceira, ou sou portal/sem sessão (`agencia_livre()`: portal e `anon` continuam
+livres na camada), ou `t` está no mapa num módulo que a minha agência tem (`agencia_tem_modulo`). Nada muda para a B7.
+`clientes` ganha o mesmo termo; `perfis` não. Em `notificacoes`, a parceira vê também as dela sem cliente
+(`client_id` nulo e `destinatario_id = auth.uid()`). `sistema_config` tem camada própria (zzz402): o aplicador a recusa.
 
 Tabela sem coluna de cliente:
 
@@ -183,8 +181,13 @@ dentro do `agencias_dono` elas perderiam linhas em silêncio (`cron.job` filtra 
 O mesmo fecho de chamadas vale para "privilégio que o postgres não repassa".
 
 Gatilho do `agencias_dono` que grava em tabela fechada para a parceira faz o insert/update **dela** falhar (42501) em
-vez de vazar. Hoje isso acontece no cadastro de cliente pela parceira: o `_clientes_separar_interno` (BEFORE INSERT)
-grava `clientes_interno` antes de a linha de `clientes` existir (ver `testes/sql/agencias-etapa3-dono.test.sql`).
+vez de vazar (ver `testes/sql/agencias-etapa3-dono.test.sql`). Os de `clientes` foram tratados na `zzz405`:
+`_clientes_separar_interno` (BEFORE INSERT/UPDATE, grava `clientes_interno` do `new.id` antes de a linha existir) voltou
+para o postgres com o motivo "gatilho que grava só a linha do próprio cliente" e uma guarda (com sessão, `new.id` que já
+é cliente de outra agência = 42501; sem ela, `insert ... on conflict do nothing` com o id de um cliente da B7 reescreveria
+o `clientes_interno` dela); `zz_auditar_cliente` (grava na `auditoria` da B7) ganhou `WHEN (old.agencia_id = B7)` —
+exclusão de cliente de parceira não é auditada (a auditoria é da B7). Gatilho novo que grava em outra tabela: ou a
+linha é de um cliente da mesma agência (passa na camada), ou `WHEN` B7, ou exceção com motivo e guarda.
 
 O que o postgres não pode repassar ao `agencias_dono` sai em `public.agencias_dono_negados()` (só nomes); função que
 cita um desses objetos fica do postgres ("privilégio que o postgres não repassa").
@@ -264,6 +267,10 @@ a migração inteira volta — nada vaza e nada fica registrado em `b7_migracoes
 rodar (`::error::`) o arquivo com `begin;`, `commit;`, `rollback;` ou `start transaction;` sozinho na
 linha (com `;`, sem diferenciar maiúsculas), ou com `; commit;`/`; rollback;` na mesma linha. O `begin`
 de função plpgsql (sem `;`) e o `end;` do corpo da função são normais e passam. A `zzz401` e anteriores continuam como eram.
+
+**Rodar de novo a `zzz397`, a `zzz400` ou a `zzz404` à mão desfaz o termo do módulo da `zzz405`** na `agencia_camada`
+(e a pasta de logos da parceira em `storage.objects`): rode a `zzz405` de novo logo depois (a ordem certa é sempre
+`zzz402`, `zzz404`, `zzz405`).
 
 **Rodar de novo a `zzz397`, a `zzz400` ou a `zzz401` à mão desfaz o que a `zzz404` mudou nelas** (os ramos do
 `agencias_dono` na `agencia_camada`, a camada de `storage.objects` para o `agencias_dono` e as partes do dono em

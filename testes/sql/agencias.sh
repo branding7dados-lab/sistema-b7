@@ -16,14 +16,15 @@ P() { PGOPTIONS=--client-min-messages=warning psql -h "$DIR" -p $PORTA -U postgr
 P -f testes/sql/esbocos-agencias.sql >/dev/null
 P -f testes/sql/esbocos-auth.sql >/dev/null   # auth.sessions/refresh_tokens (zzz403), à parte do esboço gerado
 P -f testes/sql/esbocos-agencias-reais.sql >/dev/null
-# ensaio de produção (.github/publicar/ensaio-agencias.sh), como UMA consulta sobre o esboço ainda sem as zzz:
+# ensaio de produção (.github/publicar/ensaio-agencias.sh) sobre o esboço ainda sem as zzz — por arquivo (-f): passou do
+# limite de um argumento (-c, 128 KB); o workflow manda o arquivo inteiro como UMA consulta pela API:
 # tem de abortar devolvendo o resumo (nomes) e não deixar nada (nem agencias, nem guarda na função de amostra)
 P -c 'create function public.zz_ensaio() returns int language plpgsql security definer as $$begin return 1; end$$'
-saida=$(P -c "$(bash .github/publicar/ensaio-agencias.sh)" 2>&1 || true)
+bash .github/publicar/ensaio-agencias.sh > "$DIR/ensaio.sql"; saida=$(P -f "$DIR/ensaio.sql" 2>&1 || true)
 if ! printf '%s' "$saida" | grep -q 'ENSAIO: {"protegidas" : 1, ' \
    || ! printf '%s' "$saida" | grep -q '"nomes_protegidas" : \["zz_ensaio()"\]' \
    || ! printf '%s' "$saida" | grep -q '"verificacao" : {"ok": true, ' \
-   || ! printf '%s' "$saida" | grep -Eq '"tempos" : \{"zzz396": [0-9]+, "zzz397": [0-9]+, "zzz398": [0-9]+, "zzz399": [0-9]+, "zzz400": [0-9]+, "zzz401": [0-9]+, "zzz402": [0-9]+, "zzz403": [0-9]+, "zzz404": [0-9]+, "verificar": [0-9]+\}\}'; then
+   || ! printf '%s' "$saida" | grep -Eq '"tempos" : \{"zzz396": [0-9]+, "zzz397": [0-9]+, "zzz398": [0-9]+, "zzz399": [0-9]+, "zzz400": [0-9]+, "zzz401": [0-9]+, "zzz402": [0-9]+, "zzz403": [0-9]+, "zzz404": [0-9]+, "zzz405": [0-9]+, "verificar": [0-9]+\}\}'; then
   printf '%s\n' "$saida" | head -5; echo "FALHOU: ensaio sem o resumo esperado"; exit 1
 fi
 [ "$(P -tAc "select to_regclass('public.agencias') is null
@@ -33,6 +34,7 @@ fi
               and to_regprocedure('public._modulos_efetivos_base(uuid)') is null
               and to_regprocedure('public.auth_encerrar_sessoes(uuid[])') is null
               and to_regrole('agencias_dono') is null
+              and to_regclass('public.agencias_tabelas_modulo') is null
               and pg_get_userbyid((select proowner from pg_proc where oid = 'public.zz_ensaio()'::regprocedure)) = 'postgres'
               and position('agencias' in pg_get_functiondef('public.zz_ensaio()'::regprocedure)) = 0")" = t ] \
   || { echo "FALHOU: o ensaio deixou mudanças"; exit 1; }
@@ -40,7 +42,7 @@ P -c 'drop function public.zz_ensaio()'
 echo "ensaio: abortou com o resumo e não mudou nada"
 # e quando a verificação falha (função quebrada: a zzz399 pula, a verificação acusa "sem guarda"), o resumo traz "erro"
 P -c 'set check_function_bodies = off; create function public.zz_ensaio_quebrada() returns int language sql security definer as $$ select n from public.zz_nao_existe $$'
-saida=$(P -c "$(bash .github/publicar/ensaio-agencias.sh)" 2>&1 || true)
+bash .github/publicar/ensaio-agencias.sh > "$DIR/ensaio.sql"; saida=$(P -f "$DIR/ensaio.sql" 2>&1 || true)
 printf '%s' "$saida" | grep -q '"verificacao" : {\("dono": {[^}]*}, \)\{0,1\}"erro": \[[^]]*zz_ensaio_quebrada() (sem guarda)' \
   || { printf '%s\n' "$saida" | head -5; echo "FALHOU: ensaio não acusou a verificação vermelha"; exit 1; }
 P -c 'drop function public.zz_ensaio_quebrada()'
