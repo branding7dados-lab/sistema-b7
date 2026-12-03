@@ -162,8 +162,62 @@ do $$ begin
   assert pg_temp.dono('public.zz_lista_clientes()') = 'postgres', 'antes: do postgres';
 end $$;
 
+-- b7-auth chama estas com service role e sem sessão; no esboço são stubs invoker — aqui, as definições reais (definer)
+create or replace function public.resolver_login(p_username text)
+returns table (perfil_id uuid, estado text, papel text)
+language sql stable security definer set search_path = public
+as $$
+  select p.id, p.estado, p.papel
+    from public.perfis p
+   where lower(p.username) = lower(p_username)
+$$;
+revoke all on function public.resolver_login(text) from public, anon, authenticated;
+create or replace function public.ponte_usar(p_jti uuid, p_perfil uuid)
+returns boolean language plpgsql security definer set search_path to 'public' as $$
+declare n int;
+begin
+  delete from public.ponte_usados where usado_em < now() - interval '1 day';
+  insert into public.ponte_usados (jti, perfil_id) values (p_jti, p_perfil) on conflict (jti) do nothing;
+  get diagnostics n = row_count;
+  return n = 1;
+end $$;
+revoke all on function public.ponte_usar(uuid, uuid) from public, anon, authenticated;
+-- a modulos_niveis do banco real (zzz216, não versionada) responde à b7-auth sem sessão; a do esboço tem a guarda
+-- "p_id = auth.uid() ou admin" e daria {} sem sessão. Aqui a _base lê perfis direto, sem guarda: sem sessão e dentro
+-- do agencias_dono ela não acharia o perfil da parceira.
+create or replace function public._modulos_niveis_base(p_id uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce((select jsonb_object_agg(m, 3)
+                      from public.perfis p join public.agencias a on a.id = p.agencia_id,
+                           unnest(coalesce(a.modulos, array['clientes'])) m
+                     where p.id = p_id and p.eh_admin), '{}'::jsonb)
+$$;
+
 -- ===== a zzz404 de novo (no banco real: a próxima aplicação acha estas funções do postgres) =====
 \i supabase/sql/zzz404_agencias_dono.sql
+
+-- ===== b7-auth: resolver_login, ponte_usar e modulos_niveis continuam do postgres e enxergam toda agência sem sessão =====
+do $$
+declare f text; r text; mods text[]; ks text[];
+begin
+  foreach f in array array['public.resolver_login(text)', 'public.ponte_usar(uuid, uuid)', 'public.modulos_niveis(uuid)',
+                           'public._modulos_niveis_base(uuid)'] loop
+    assert pg_temp.dono(f::regprocedure) = 'postgres', format('b7-auth: %s continua do postgres', f);
+    assert exists (select 1 from agencias_funcoes_dono_postgres e where e.funcao = f::regprocedure), format('b7-auth: %s nas exceções', f);
+  end loop;
+  assert (select motivo from agencias_funcoes_dono_postgres where funcao = 'public.resolver_login(text)'::regprocedure)
+         = 'chamada sem sessão pela b7-auth (service role), precisa enxergar todas as agências', 'b7-auth: motivo';
+  r := pg_temp.sem_sessao($q$select perfil_id::text from public.resolver_login('E3_PA')$q$);
+  assert r = '00000000-0000-0000-0000-0000000404b1', 'b7-auth: resolver_login acha o usuário da parceira sem sessão: ' || r;
+  r := pg_temp.sem_sessao($q$select perfil_id::text from public.resolver_login('e3_ab')$q$);
+  assert r = '00000000-0000-0000-0000-0000000404a1', 'b7-auth: resolver_login acha o usuário da B7 sem sessão: ' || r;
+  r := pg_temp.sem_sessao($q$select public.modulos_niveis('00000000-0000-0000-0000-0000000404b1')::text$q$);
+  assert r not like 'ERRO:%' and r <> '(nulo)', 'b7-auth: modulos_niveis da parceira sem sessão: ' || r;
+  select modulos into mods from agencias where id = '00000000-0000-0000-0000-0000000404aa';
+  select coalesce(array_agg(k), '{}') into ks from jsonb_object_keys(r::jsonb) k;
+  assert cardinality(ks) > 0, 'b7-auth: modulos_niveis da parceira sem sessão vazio: ' || r;
+  assert mods is null or ks <@ mods, 'b7-auth: modulos_niveis fora dos módulos da agência: ' || r;
+end $$;
 
 -- ===== a) como admin da B7: tem cb, não tem cp =====
 do $$

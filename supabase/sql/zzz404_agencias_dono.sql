@@ -27,6 +27,10 @@
 --        agência/papel e clientes_b7, minhas_empresas, posso_ver_cliente, sou_*;
 --      • "enxerga todas as agências": agencias_listar, agencia_salvar, agencias_verificar, agencias_exigir_isolamento,
 --        minha_agencia_info, minha_sessao, auth_encerrar_sessoes;
+--      • "chamada sem sessão pela b7-auth (service role), precisa enxergar todas as agências": resolver_login(text),
+--        ponte_usar(uuid, uuid), modulos_niveis(uuid) e _modulos_niveis_base(uuid), mais as de public que elas chamam
+--        (fecho por nome); dentro do agencias_dono sem sessão só achariam perfis da B7 e o login da parceira quebraria.
+--        Assinatura que não existe: aviso (notice) e segue;
 --      • "liberada sem guarda": as de public.agencias_funcoes_sem_guarda (a parceira chama: comportamento de hoje);
 --      • "privilégio que o postgres não repassa": corpo cita (esquema.nome, com ou sem aspas; em public também o
 --        nome sozinho) um objeto de agencias_dono_negados();
@@ -254,6 +258,9 @@ declare
     'minhas_empresas', 'clientes_b7', 'clientes_da_agencia_da_sessao'];
   todas_agencias constant text[] := array['agencias_listar', 'agencia_salvar', 'agencias_verificar', 'agencias_exigir_isolamento',
     'minha_agencia_info', 'minha_sessao', 'auth_encerrar_sessoes', 'agencias_dono_negados'];
+  b7auth constant text[] := array['public.resolver_login(text)', 'public.ponte_usar(uuid, uuid)', 'public.modulos_niveis(uuid)',
+    'public._modulos_niveis_base(uuid)'];
+  b7auth_nomes text[] := '{}';
   tipos oid[]; nomes text[]; args text[]; a text; i int; ok boolean;
 begin
   delete from public.agencias_funcoes_dono_postgres e where not exists (select 1 from pg_proc p where p.oid = e.funcao);
@@ -292,6 +299,33 @@ begin
   select p.oid::regprocedure, 'enxerga todas as agências' from pg_proc p
    where p.pronamespace = 'public'::regnamespace and p.proname = any (todas_agencias)
   on conflict (funcao) do nothing;
+
+  -- b7-auth: chama com service role e sem sessão; dentro do agencias_dono só veria a B7. Mais o fecho de chamadas.
+  foreach a in array b7auth loop
+    if to_regprocedure(a) is null then
+      raise notice 'zzz404: % não existe — fica fora da exceção da b7-auth', a;
+    else
+      b7auth_nomes := b7auth_nomes || (select p.proname::text from pg_proc p where p.oid = to_regprocedure(a));
+    end if;
+  end loop;
+  if cardinality(b7auth_nomes) > 0 then
+    loop
+      select array_agg(distinct p.proname::text) into novos
+        from pg_proc p
+       where p.pronamespace = 'public'::regnamespace and not (p.proname = any (b7auth_nomes))
+         and exists (select 1 from pg_proc q
+                      where q.pronamespace = 'public'::regnamespace and q.proname = any (b7auth_nomes)
+                        and (case when q.prosqlbody is null then q.prosrc else pg_get_functiondef(q.oid) end)
+                            ~* ('(^|[^[:alnum:]_$])"?' || regexp_replace(p.proname, '([^[:alnum:]_])', '\\\1', 'g') || '"?[[:space:]]*\('));
+      exit when novos is null;
+      b7auth_nomes := b7auth_nomes || novos;
+    end loop;
+    insert into public.agencias_funcoes_dono_postgres (funcao, motivo)
+    select p.oid::regprocedure, 'chamada sem sessão pela b7-auth (service role), precisa enxergar todas as agências' from pg_proc p
+     where p.pronamespace = 'public'::regnamespace and p.proname = any (b7auth_nomes)
+       and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+    on conflict (funcao) do nothing;
+  end if;
 
   insert into public.agencias_funcoes_dono_postgres (funcao, motivo)
   select to_regprocedure(a.assinatura), 'liberada sem guarda' from public.agencias_funcoes_sem_guarda a
