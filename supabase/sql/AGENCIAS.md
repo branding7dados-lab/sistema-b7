@@ -2,7 +2,7 @@
 
 As migrações `zzz396` a `zzz401` separam os dados da B7 dos dados de cada agência parceira:
 **a B7 nunca vê dado de parceira e a parceira nunca vê dado da B7.** Para a B7, o portal e `anon`
-nada mudou. Essa separação só se mantém se toda migração nova seguir as três regras abaixo. A
+nada mudou. Essa separação só se mantém se toda migração nova seguir as quatro regras abaixo. A
 verificação automática (`public.agencias_verificar()`, no fim do workflow `sql`) barra o deploy
 quando uma delas é quebrada.
 
@@ -15,6 +15,7 @@ quando uma delas é quebrada.
 | `zzz400_agencias_storage.sql` | `agencia_camada` em `storage.objects` |
 | `zzz401_agencias_verificacao.sql` | `agencias_verificar()` e a lista `agencias_funcoes_sem_guarda` |
 | `zzz402_agencias_etapa2.sql` | `agencias_exigir_isolamento()`, cadastro (`agencias_listar`, `agencia_salvar`, `minha_agencia_info`), módulos por agência (`_<nome>_base` + embrulho em `modulos_efetivos`/`modulos_niveis`/`tem_acesso_modulo`/`nivel_modulo`), chaves liberadas de `sistema_config`, guarda fora das RPCs de inicialização sem dado de cliente, perfil novo só em agência ativa |
+| `zzz404_agencias_dono.sql` | papel `agencias_dono` (sem `bypassrls`): toda função `security definer` de `public` do postgres passa a ser dele (fora das exceções em `agencias_funcoes_dono_postgres`), e a `agencia_camada` passa a valer dentro delas — sem sessão (cron, anon, service_role) só a B7; privilégios do postgres por laço, permissiva `agencias_dono_tudo`, `clientes_b7()`, `WHEN` B7 no gatilho `clientes_site_avatar`, verificação do dono e do marcador |
 | `zzz403_encerrar_sessoes.sql` | `auth_encerrar_sessoes(uuid[])`: apaga `auth.sessions` e `auth.refresh_tokens` das pessoas dadas (só `service_role`; usada pelo `b7-auth`, que antes chamava `signOut` com o id e não derrubava nada) |
 
 ---
@@ -24,16 +25,23 @@ quando uma delas é quebrada.
 A `agencia_camada` é **restritiva**: só estreita o que as políticas normais da tabela já liberam.
 Crie as políticas normais da tabela como sempre e acrescente a camada no mesmo arquivo.
 
-Tabela com coluna de cliente (`client_id` uuid — ou `cliente_id`, troque o nome nos quatro lugares):
+Tabela com coluna de cliente (`client_id` uuid — ou `cliente_id`, troque o nome em todos os lugares). Desde a
+`zzz404` a expressão tem os ramos do `agencias_dono` (dentro das funções dele, sem sessão = só a B7):
 
 ```sql
 alter table public.minha_tabela enable row level security;
 drop policy if exists agencia_camada on public.minha_tabela;
 create policy agencia_camada on public.minha_tabela as restrictive for all to public
-  using ((select public.agencia_livre()) or client_id in (select public.clientes_da_minha_agencia())
+  using (((select public.agencia_livre()) and (current_user <> 'agencias_dono' or (select auth.uid()) is not null))
+         or client_id in (select public.clientes_da_minha_agencia())
+         or (current_user = 'agencias_dono' and (select auth.uid()) is null and client_id in (select public.clientes_b7()))
          or ((select not public.sou_parceira()) and (client_id is null or public.cliente_orfao(client_id))))
-  with check ((select public.agencia_livre()) or client_id in (select public.clientes_da_minha_agencia())
+  with check (((select public.agencia_livre()) and (current_user <> 'agencias_dono' or (select auth.uid()) is not null))
+         or client_id in (select public.clientes_da_minha_agencia())
+         or (current_user = 'agencias_dono' and (select auth.uid()) is null and client_id in (select public.clientes_b7()))
          or ((select not public.sou_parceira()) and (client_id is null or public.cliente_orfao(client_id))));
+drop policy if exists agencias_dono_tudo on public.minha_tabela;
+create policy agencias_dono_tudo on public.minha_tabela as permissive for all to agencias_dono using (true) with check (true);
 ```
 
 Tabela sem coluna de cliente:
@@ -44,7 +52,13 @@ drop policy if exists agencia_camada on public.minha_tabela;
 create policy agencia_camada on public.minha_tabela as restrictive for all to public
   using ((select not public.sou_parceira()))
   with check ((select not public.sou_parceira()));
+drop policy if exists agencias_dono_tudo on public.minha_tabela;
+create policy agencias_dono_tudo on public.minha_tabela as permissive for all to agencias_dono using (true) with check (true);
 ```
+
+A `agencias_dono_tudo` é obrigatória em toda tabela com RLS (a verificação acusa `(sem agencias_dono_tudo)`): sem ela
+as funções do `agencias_dono` deixam de enxergar a tabela. Os grants vêm sozinhos (default privileges do postgres em
+`public`).
 
 Os `(select …)` não são enfeite: viram *initplan* e rodam uma vez por consulta, não uma por linha.
 Exceções (sem camada de propósito): `agencias`, `b7_migracoes` e `agencias_funcoes_sem_guarda`.
@@ -129,6 +143,42 @@ bloco de novo depois.
 
 ---
 
+## Regra 4 — função `security definer` nova em `public` é do `agencias_dono`
+
+Desde a `zzz404`, toda função `security definer` de `public` é do papel `agencias_dono` (sem `bypassrls`), e não do
+postgres: assim a `agencia_camada` vale dentro dela e a B7 não enxerga a parceira (nem a parceira a B7) pelo código que
+roda como dono. Função nova (`create function`, ou `drop` + `create`) nasce do postgres — no mesmo arquivo:
+
+```sql
+alter function public.minha_rpc(uuid) owner to agencias_dono;
+```
+
+(`create or replace` de uma que já existe mantém o dono.) A exceção — continuar do postgres — é só com motivo, numa
+migração, quando a função precisa enxergar todas as agências ou é chamada por política (fecho):
+
+```sql
+insert into public.agencias_funcoes_dono_postgres (funcao, motivo)
+values ('public.minha_rpc(uuid)', 'fecho das políticas')
+on conflict (funcao) do nothing;
+```
+
+Função `security definer` do postgres fora dessa lista (e fora de `agencias_funcoes_sem_guarda`) é **erro** na
+verificação, e a migração volta. Função do fecho das políticas que for do `agencias_dono` também é erro.
+
+Como fica dentro de uma função do `agencias_dono` (o `current_user` que a política enxerga é o dono da função):
+admin/equipe da B7 = só a B7; parceira = só a agência dela; portal = como antes (a função do portal já filtra pelo
+cliente); **sem sessão** (rotina agendada, `anon`, `service_role` sem usuário) = só clientes da B7 (e linhas sem
+cliente). `perfis` sem sessão continua vendo todos os perfis. Views de dono (zzz398) não mudam.
+
+Gatilho do `agencias_dono` que grava em tabela fechada para a parceira faz o insert/update **dela** falhar (42501) em
+vez de vazar. Hoje isso acontece no cadastro de cliente pela parceira: o `_clientes_separar_interno` (BEFORE INSERT)
+grava `clientes_interno` antes de a linha de `clientes` existir (ver `testes/sql/agencias-etapa3-dono.test.sql`).
+
+O que o postgres não pode repassar ao `agencias_dono` sai em `public.agencias_dono_negados()` (só nomes); função que
+cita um desses objetos fica do postgres ("privilégio que o postgres não repassa").
+
+---
+
 ## O que `agencias_verificar()` confere
 
 Chamada como postgres pelo passo "Verificar isolamento das agências" do workflow `sql` (e no fim do
@@ -142,6 +192,12 @@ ensaio). Devolve `{"ok": true, …}` ou `{"erro": [nomes], …}` — só nomes d
    dela, conta cada tabela/view/matview de `public` e `storage.objects` como esse admin e exige que
    ele veja só o que a `P_VERIF` criou. Depois cria um admin da B7 e exige que ele não veja nenhum
    cliente/perfil de parceira. `paridade_b7` é só informativa.
+3. **Dono (zzz404):** estrutura (security definer do postgres fora das exceções; fecho do `agencias_dono`; tabela
+   com RLS sem `agencias_dono_tudo`); **marcador**: o cliente da `P_VERIF` se chama `zzverif-<8 hex>` e ganha uma
+   linha em cada tabela com cliente que aceite só o `client_id`; cada função de `agencias_funcoes_marcador` (sem
+   argumento ou só data/mês) é chamada como o admin da B7 e não pode devolver o marcador nem o uuid do cliente (erro
+   na chamada = "pulada"); e uma passada como `agencias_dono` **sem sessão**: toda relação lê sem erro e nenhuma linha
+   de cliente de parceira aparece. Saída `dono: {trocadas, excecoes, negados, marcador_chamadas, marcador_puladas, …}`.
 
 ---
 
@@ -196,6 +252,10 @@ a migração inteira volta — nada vaza e nada fica registrado em `b7_migracoes
 rodar (`::error::`) o arquivo com `begin;`, `commit;`, `rollback;` ou `start transaction;` sozinho na
 linha (com `;`, sem diferenciar maiúsculas), ou com `; commit;`/`; rollback;` na mesma linha. O `begin`
 de função plpgsql (sem `;`) e o `end;` do corpo da função são normais e passam. A `zzz401` e anteriores continuam como eram.
+
+**Rodar de novo a `zzz397`, a `zzz400` ou a `zzz401` à mão desfaz o que a `zzz404` mudou nelas** (os ramos do
+`agencias_dono` na `agencia_camada`, a camada de `storage.objects` para o `agencias_dono` e as partes do dono em
+`agencias_verificar()`): rode a `zzz402` e a `zzz404` de novo logo depois.
 
 **Rodar de novo a `zzz397` ou a `zzz401` à mão desfaz o que a `zzz402` mudou nelas** (a `agencia_camada` de
 `sistema_config` com as chaves liberadas e a contagem da parceira em `agencias_verificar()`): rode a `zzz402` de novo logo depois.

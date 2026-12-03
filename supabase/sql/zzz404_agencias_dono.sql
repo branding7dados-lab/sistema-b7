@@ -1,0 +1,597 @@
+-- AGÊNCIAS PARCEIRAS — ETAPA 3: A B7 CEGA PARA A PARCEIRA NO CÓDIGO QUE RODA COMO DONO (papel agencias_dono)
+-- Sem begin/commit próprios: o aplicador (.github/publicar/aplicar-sql.sh) envolve o arquivo numa transação e confere
+-- public.agencias_exigir_isolamento() antes do commit. Pode rodar mais de uma vez. Nenhum corpo de função é lido para
+-- ser impresso nem reescrito: notices e erros só trazem nomes.
+--
+-- Por quê: as funções security definer de public são do postgres, que tem bypassrls — dentro delas a agencia_camada
+-- (zzz397) não vale, e a B7 enxerga linhas de parceira por elas. Em vez de remendar corpos, essas funções passam a ser
+-- do papel agencias_dono (SEM bypassrls): a camada restritiva passa a valer dentro delas. Para que elas continuem
+-- enxergando o que enxergavam (menos o que a camada corta), o agencias_dono recebe os privilégios do postgres e uma
+-- permissiva "agencias_dono_tudo" em toda tabela com RLS.
+--
+--   1) papel agencias_dono: nologin, nobypassrls, noinherit, membro de ninguém; grant agencias_dono to postgres (o
+--      postgres troca o dono e, herdando, continua executando as funções que perdem o grant dele — rotinas do cron).
+--   2) privilégios, por laço, em public/storage/auth/extensions/net/cron/vault: o que o postgres tem E pode conceder
+--      (has_*_privilege ... with grant option), mais usage nos esquemas e create em public (exigido para receber a
+--      posse de funções). O que o postgres tem e não pode conceder fica em public.agencias_dono_negados() (só nomes).
+--      Default privileges: tabela/sequência/função nova do postgres em public já nasce com o grant.
+--   3) permissiva agencias_dono_tudo (for all to agencias_dono, true) em toda tabela com RLS de public (menos as de
+--      controle) e em storage.objects; a agencia_camada de storage.objects passa a valer também para o agencias_dono.
+--   4) public.clientes_b7(): ids dos clientes da B7. SECURITY INVOKER e executável por todos (veja abaixo): a política
+--      só a CHAMA dentro do agencias_dono sem sessão, mas o Postgres confere o EXECUTE de toda função de uma política
+--      ao INICIAR a consulta (mesmo no ramo que não roda); sem o grant, toda consulta de authenticated/anon numa
+--      tabela com cliente daria 42501. Como invoker ela não dá a ninguém nada além do que o RLS de clientes já dá.
+--   5) exceções — public.agencias_funcoes_dono_postgres(funcao regprocedure, motivo): continuam do postgres:
+--      • "fecho das políticas": toda função chamada numa política (pg_policies) ou numa view de dono de public,
+--        e as que elas chamam, até parar de crescer (a lógica de nomes_fecho da zzz401), mais os ajudantes de
+--        agência/papel e clientes_b7, minhas_empresas, posso_ver_cliente, sou_*;
+--      • "enxerga todas as agências": agencias_listar, agencia_salvar, agencias_verificar, agencias_exigir_isolamento,
+--        minha_agencia_info, minha_sessao, auth_encerrar_sessoes;
+--      • "liberada sem guarda": as de public.agencias_funcoes_sem_guarda (a parceira chama: comportamento de hoje);
+--      • "privilégio que o postgres não repassa": corpo cita (esquema.nome, com ou sem aspas; em public também o
+--        nome sozinho) um objeto de agencias_dono_negados().
+--      Linhas de funções que não existem mais saem; as de fora (motivo escrito numa migração) ficam. Exceção que for
+--      do agencias_dono volta para o postgres.
+--      public.agencias_funcoes_marcador(funcao, chamada): as security definer de public que authenticated executa,
+--      sem argumento ou só com data/mês (date → current_date, timestamptz → now(), p_ano/p_mes inteiros → ano/mês
+--      corrente, p_mes texto → 'AAAA-MM'), com a chamada pronta; refeita a cada aplicação.
+--   6) troca de dono: toda security definer de public do postgres, fora de extensão e das exceções, vira do agencias_dono
+--      (inclusive as de gatilho e de rotina agendada).
+--   7) agencia_camada refeita (o laço da zzz397) nas tabelas com cliente e em clientes:
+--        com cliente: ((select agencia_livre()) and (current_user <> 'agencias_dono' or (select auth.uid()) is not null))
+--                     or <col> in (select clientes_da_minha_agencia())
+--                     or (current_user = 'agencias_dono' and (select auth.uid()) is null and <col> in (select clientes_b7()))
+--                     or ((select not sou_parceira()) and (<col> is null or cliente_orfao(<col>)))
+--        clientes:    o mesmo com agencia_id (= minha_agencia() / = B7).
+--      current_user, avaliado na política, é o dono da função security definer em execução. Fora do agencias_dono nada
+--      muda. Dentro dele: sem sessão (cron, anon, service_role sem usuário) = só a B7 (e nulos/órfãos); com sessão de
+--      portal = como hoje (livre; a função do portal já filtra pelo cliente dele); B7/parceira = a própria agência.
+--   8) gatilho clientes_site_avatar (escreve site_itens, que é da B7): WHEN (new.agencia_id = B7). Sem o WHEN, uma
+--      troca de logo de cliente de parceira sem sessão (service_role) mudaria o site da B7.
+--   9) agencias_verificar() estendida por substituição conferida (como a zzz402): estrutura (security definer do
+--      postgres fora das exceções; fecho do agencias_dono; tabela com RLS sem agencias_dono_tudo), marcador (cli_p com
+--      nome zzverif-<8 hex>, uma linha dele em cada tabela com cliente que aceite só o client_id, e cada função de
+--      agencias_funcoes_marcador chamada como admin da B7: o resultado não pode ter o marcador nem o uuid de cli_p;
+--      erro na chamada = "pulada") e uma passada como agencias_dono sem sessão (toda relação de public; nas de cliente,
+--      nenhuma linha de parceira). Saída: dono: {trocadas, excecoes, negados, marcador_chamadas, marcador_puladas}.
+--
+-- Gatilhos com o dono novo: um gatilho do agencias_dono que tente escrever numa tabela fechada para a parceira faz o
+-- insert/update DELA falhar (42501) em vez de vazar. Veja testes/sql/agencias-etapa3-dono.test.sql.
+
+set local lock_timeout = '5s';
+
+-- ===== 1) papel =====
+do $$
+declare r record;
+begin
+  if to_regrole('agencias_dono') is null then
+    create role agencias_dono nologin nobypassrls noinherit;
+  end if;
+  select rolsuper, rolbypassrls, rolcanlogin, rolinherit into r from pg_roles where rolname = 'agencias_dono';
+  if r.rolsuper or r.rolbypassrls or r.rolcanlogin or r.rolinherit then
+    raise exception 'zzz404: agencias_dono existe com atributos inesperados (superuser/bypassrls/login/inherit).';
+  end if;
+  if exists (select 1 from pg_auth_members m where m.member = 'agencias_dono'::regrole) then
+    raise exception 'zzz404: agencias_dono não pode ser membro de outro papel.';
+  end if;
+end $$;
+grant agencias_dono to postgres;
+do $$ begin
+  if not pg_has_role('postgres', 'agencias_dono', 'usage') then
+    raise exception 'zzz404: o postgres precisa herdar o agencias_dono (as rotinas do cron executam as funções dele).';
+  end if;
+end $$;
+
+-- tabelas de controle: só do dono (RLS ligado sem política para os outros, sem grants); a camada (zzz401 exige em
+-- toda tabela de public) é a de tabela sem cliente
+create table if not exists public.agencias_funcoes_dono_postgres (
+  funcao regprocedure primary key,
+  motivo text not null
+);
+create table if not exists public.agencias_funcoes_marcador (
+  funcao regprocedure primary key,
+  chamada text not null
+);
+do $$
+declare t text;
+begin
+  foreach t in array array['agencias_funcoes_dono_postgres', 'agencias_funcoes_marcador'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('revoke all on table public.%I from public, anon, authenticated, service_role', t);
+    execute format('drop policy if exists agencia_camada on public.%I', t);
+    execute format('create policy agencia_camada on public.%I as restrictive for all to public'
+                   ' using ((select not public.sou_parceira())) with check ((select not public.sou_parceira()))', t);
+  end loop;
+end $$;
+
+-- ===== 2) privilégios =====
+-- o que quem aplica (postgres) tem e o agencias_dono não tem, nos esquemas do laço: o que não deu para conceder
+create or replace function public.agencias_dono_negados()
+returns table (tipo text, esquema text, nome text, privilegio text)
+language sql stable set search_path = pg_catalog as $$
+  with esq as (
+    select n.oid, n.nspname::text as nsp from pg_namespace n
+     where n.nspname in ('public', 'storage', 'auth', 'extensions', 'net', 'cron', 'vault'))
+  select 'esquema', e.nsp, e.nsp, 'USAGE' from esq e
+   where has_schema_privilege(e.oid, 'USAGE') and not has_schema_privilege('agencias_dono', e.oid, 'USAGE')
+  union all
+  select 'relação', e.nsp, c.relname::text, p.priv
+    from esq e join pg_class c on c.relnamespace = e.oid
+   cross join unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) p(priv)
+   where c.relkind in ('r', 'p', 'v', 'm', 'f')
+     and not (e.nsp = 'public' and c.relname in ('b7_migracoes', 'agencias_funcoes_sem_guarda',
+                                                 'agencias_funcoes_dono_postgres', 'agencias_funcoes_marcador'))
+     and has_table_privilege(c.oid, p.priv) and not has_table_privilege('agencias_dono', c.oid, p.priv)
+  union all
+  select 'sequência', e.nsp, c.relname::text, p.priv
+    from esq e join pg_class c on c.relnamespace = e.oid
+   cross join unnest(array['USAGE', 'SELECT', 'UPDATE']) p(priv)
+   where c.relkind = 'S'
+     and has_sequence_privilege(c.oid, p.priv) and not has_sequence_privilege('agencias_dono', c.oid, p.priv)
+  union all
+  select 'função', e.nsp, f.proname::text, 'EXECUTE'
+    from esq e join pg_proc f on f.pronamespace = e.oid
+   where f.prokind in ('f', 'p')
+     and has_function_privilege(f.oid, 'EXECUTE') and not has_function_privilege('agencias_dono', f.oid, 'EXECUTE')
+$$;
+revoke all on function public.agencias_dono_negados() from public, anon, authenticated, service_role;
+
+do $$
+declare
+  r record; p text; privs text[];
+  controle constant text[] := array['b7_migracoes', 'agencias_funcoes_sem_guarda', 'agencias_funcoes_dono_postgres', 'agencias_funcoes_marcador'];
+begin
+  for r in select n.oid, n.nspname from pg_namespace n
+            where n.nspname in ('public', 'storage', 'auth', 'extensions', 'net', 'cron', 'vault') loop
+    if not has_schema_privilege('agencias_dono', r.oid, 'USAGE') and has_schema_privilege(r.oid, 'USAGE WITH GRANT OPTION') then
+      execute format('grant usage on schema %I to agencias_dono', r.nspname);
+    end if;
+  end loop;
+  -- receber a posse de uma função exige CREATE no esquema dela (para quem não é superusuário, como o postgres do Supabase)
+  if not has_schema_privilege('agencias_dono', 'public', 'CREATE') then
+    if has_schema_privilege('public', 'CREATE WITH GRANT OPTION') then
+      grant create on schema public to agencias_dono;
+    else
+      raise exception 'zzz404: o postgres não pode conceder CREATE em public ao agencias_dono (a troca de dono falharia).';
+    end if;
+  end if;
+
+  for r in select c.oid, n.nspname, c.relname, c.relkind from pg_class c join pg_namespace n on n.oid = c.relnamespace
+            where n.nspname in ('public', 'storage', 'auth', 'extensions', 'net', 'cron', 'vault')
+              and c.relkind in ('r', 'p', 'v', 'm', 'f', 'S')
+              and not (n.nspname = 'public' and c.relname = any (controle)) loop
+    privs := '{}';
+    if r.relkind = 'S' then
+      foreach p in array array['USAGE', 'SELECT', 'UPDATE'] loop
+        if not has_sequence_privilege('agencias_dono', r.oid, p) and has_sequence_privilege(r.oid, p || ' WITH GRANT OPTION') then
+          privs := privs || p;
+        end if;
+      end loop;
+      if cardinality(privs) > 0 then
+        execute format('grant %s on sequence %I.%I to agencias_dono', array_to_string(privs, ', '), r.nspname, r.relname);
+      end if;
+    else
+      foreach p in array array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'] loop
+        if not has_table_privilege('agencias_dono', r.oid, p) and has_table_privilege(r.oid, p || ' WITH GRANT OPTION') then
+          privs := privs || p;
+        end if;
+      end loop;
+      if cardinality(privs) > 0 then
+        execute format('grant %s on table %I.%I to agencias_dono', array_to_string(privs, ', '), r.nspname, r.relname);
+      end if;
+    end if;
+  end loop;
+
+  for r in select f.oid, n.nspname, f.proname from pg_proc f join pg_namespace n on n.oid = f.pronamespace
+            where n.nspname in ('public', 'storage', 'auth', 'extensions', 'net', 'cron', 'vault') and f.prokind in ('f', 'p')
+              and not has_function_privilege('agencias_dono', f.oid, 'EXECUTE')
+              and has_function_privilege(f.oid, 'EXECUTE WITH GRANT OPTION') loop
+    execute format('grant execute on routine %I.%I(%s) to agencias_dono', r.nspname, r.proname,
+                   pg_get_function_identity_arguments(r.oid));
+  end loop;
+
+  if exists (select 1 from public.agencias_dono_negados()) then
+    raise notice 'zzz404: o postgres não repassa % privilégio(s) ao agencias_dono: %',
+      (select count(*) from public.agencias_dono_negados()),
+      (select string_agg(format('%s.%s (%s)', n.esquema, n.nome, n.privilegio), ', ' order by n.esquema, n.nome, n.privilegio)
+         from public.agencias_dono_negados() n);
+  end if;
+end $$;
+alter default privileges for role postgres in schema public grant all on tables to agencias_dono;
+alter default privileges for role postgres in schema public grant all on sequences to agencias_dono;
+alter default privileges for role postgres in schema public grant execute on functions to agencias_dono;
+
+-- ===== 3) permissivas =====
+do $$
+declare r record;
+begin
+  for r in select c.relname from pg_class c
+            where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relispartition and c.relrowsecurity
+              and c.relname not in ('b7_migracoes', 'agencias_funcoes_sem_guarda', 'agencias_funcoes_dono_postgres', 'agencias_funcoes_marcador')
+              and not exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'agencias_dono_tudo') loop
+    execute format('create policy agencias_dono_tudo on public.%I as permissive for all to agencias_dono using (true) with check (true)', r.relname);
+  end loop;
+  if to_regclass('storage.objects') is not null then
+    drop policy if exists agencias_dono_tudo on storage.objects;
+    create policy agencias_dono_tudo on storage.objects as permissive for all to agencias_dono using (true) with check (true);
+    -- a camada de storage (zzz400) valia só para authenticated: dentro do agencias_dono, a parceira também não lê arquivo
+    drop policy if exists agencia_camada on storage.objects;
+    create policy agencia_camada on storage.objects
+      as restrictive for all to authenticated, agencias_dono
+      using ((select not public.sou_parceira()))
+      with check ((select not public.sou_parceira()));
+  end if;
+end $$;
+
+-- ===== 4) clientes da B7 (para o agencias_dono sem sessão) =====
+create or replace function public.clientes_b7()
+returns setof uuid language sql stable security invoker set search_path = public as $$
+  select c.id from public.clientes c where c.agencia_id = '00000000-0000-0000-0000-0000000000b7'::uuid
+$$;
+grant execute on function public.clientes_b7() to public;
+
+-- ===== 5) exceções (continuam do postgres) e funções do marcador =====
+do $$
+declare
+  fecho text[]; novos text[]; r record; f record; corpo text; pad text;
+  ajudantes constant text[] := array['minha_agencia', 'sou_parceira', 'agencia_tem_modulo', 'cliente_da_minha_agencia',
+    'clientes_da_minha_agencia', 'agencia_livre', 'cliente_orfao', 'exige_nao_parceira', 'meu_papel', 'posso_ver_cliente',
+    'minhas_empresas', 'clientes_b7'];
+  todas_agencias constant text[] := array['agencias_listar', 'agencia_salvar', 'agencias_verificar', 'agencias_exigir_isolamento',
+    'minha_agencia_info', 'minha_sessao', 'auth_encerrar_sessoes', 'agencias_dono_negados'];
+  tipos oid[]; nomes text[]; args text[]; a text; i int; ok boolean;
+begin
+  delete from public.agencias_funcoes_dono_postgres e where not exists (select 1 from pg_proc p where p.oid = e.funcao);
+
+  -- fecho: a lógica de nomes_fecho da zzz401 (políticas + views de dono de public, e quem elas chamam)
+  select coalesce(array_agg(distinct p.proname::text), '{}') into fecho
+    from pg_proc p,
+         (select coalesce(qual, '') || ' ' || coalesce(with_check, '') as t from pg_policies
+          union all
+          select pg_get_viewdef(c.oid) from pg_class c
+           where c.relnamespace = 'public'::regnamespace and c.relkind = 'v'
+             and not coalesce((select o.option_value::boolean from pg_options_to_table(c.reloptions) o
+                                where o.option_name = 'security_invoker'), false)) s
+   where p.pronamespace = 'public'::regnamespace
+     and s.t ~* ('(^|[^[:alnum:]_$])"?' || regexp_replace(p.proname, '([^[:alnum:]_])', '\\\1', 'g') || '"?[[:space:]]*\(');
+  fecho := fecho || ajudantes;
+  loop
+    select array_agg(distinct p.proname::text) into novos
+      from pg_proc p
+     where p.pronamespace = 'public'::regnamespace and not (p.proname = any (fecho))
+       and exists (select 1 from pg_proc q
+                    where q.pronamespace = 'public'::regnamespace and q.proname = any (fecho)
+                      and (case when q.prosqlbody is null then q.prosrc else pg_get_functiondef(q.oid) end)
+                          ~* ('(^|[^[:alnum:]_$])"?' || regexp_replace(p.proname, '([^[:alnum:]_])', '\\\1', 'g') || '"?[[:space:]]*\('));
+    exit when novos is null;
+    fecho := fecho || novos;
+  end loop;
+
+  insert into public.agencias_funcoes_dono_postgres (funcao, motivo)
+  select p.oid::regprocedure, 'fecho das políticas' from pg_proc p
+   where p.pronamespace = 'public'::regnamespace and (p.proname = any (fecho) or p.proname like 'sou\_%')
+     and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+  on conflict (funcao) do nothing;
+
+  insert into public.agencias_funcoes_dono_postgres (funcao, motivo)
+  select p.oid::regprocedure, 'enxerga todas as agências' from pg_proc p
+   where p.pronamespace = 'public'::regnamespace and p.proname = any (todas_agencias)
+  on conflict (funcao) do nothing;
+
+  insert into public.agencias_funcoes_dono_postgres (funcao, motivo)
+  select to_regprocedure(a.assinatura), 'liberada sem guarda' from public.agencias_funcoes_sem_guarda a
+   where to_regprocedure(a.assinatura) is not null
+  on conflict (funcao) do nothing;
+
+  -- corpo que cita objeto que o postgres não repassa (esquema.nome; em public também o nome sozinho)
+  for r in select distinct n.esquema, n.nome, n.tipo = 'esquema' as so_esquema from public.agencias_dono_negados() n loop
+    if r.so_esquema then
+      pad := '(^|[^[:alnum:]_$])"?' || regexp_replace(r.esquema, '([^[:alnum:]_])', '\\\1', 'g') || '"?[[:space:]]*\.';
+    else
+      pad := '(^|[^[:alnum:]_$])' || case when r.esquema = 'public' then '("?public"?[[:space:]]*\.[[:space:]]*)?'
+                                          else '"?' || regexp_replace(r.esquema, '([^[:alnum:]_])', '\\\1', 'g') || '"?[[:space:]]*\.[[:space:]]*' end
+             || '"?' || regexp_replace(r.nome, '([^[:alnum:]_])', '\\\1', 'g') || '"?($|[^[:alnum:]_$])';
+    end if;
+    insert into public.agencias_funcoes_dono_postgres (funcao, motivo)
+    select p.oid::regprocedure, 'privilégio que o postgres não repassa' from pg_proc p
+     where p.pronamespace = 'public'::regnamespace and p.prosecdef
+       and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+       and (case when p.prosqlbody is null then p.prosrc else pg_get_functiondef(p.oid) end) ~* pad
+    on conflict (funcao) do nothing;
+  end loop;
+
+  -- exceção que é do agencias_dono volta para o postgres (ex.: função que entrou no fecho depois), com o execute dele
+  for r in select e.funcao from public.agencias_funcoes_dono_postgres e join pg_proc p on p.oid = e.funcao
+            where p.proowner = 'agencias_dono'::regrole loop
+    execute format('alter routine %s owner to postgres', r.funcao);
+    -- a troca de dono leva junto o grant que o agencias_dono tinha (vira do postgres): devolve o execute
+    execute format('grant execute on routine %s to agencias_dono', r.funcao);
+    raise notice 'zzz404: % voltou para o postgres (exceção)', r.funcao;
+  end loop;
+
+  -- marcador: security definer de public que authenticated executa, sem argumento ou só com data/mês
+  delete from public.agencias_funcoes_marcador;
+  for f in select p.oid, p.proname, p.pronargs, p.pronargdefaults, p.proargnames, p.proargmodes from pg_proc p
+            where p.pronamespace = 'public'::regnamespace and p.prosecdef and p.prokind = 'f'
+              and p.prorettype not in ('void'::regtype, 'trigger'::regtype, 'event_trigger'::regtype, 'internal'::regtype)
+              and not (p.prorettype = 'record'::regtype and p.proallargtypes is null)
+              and has_function_privilege('authenticated', p.oid, 'execute')
+              and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e') loop
+    select coalesce(array_agg(t order by o), '{}') into tipos from pg_proc p, unnest(p.proargtypes::oid[]) with ordinality u(t, o) where p.oid = f.oid;
+    nomes := case when f.proargmodes is null then f.proargnames
+                  else (select array_agg(u.n order by u.o) from unnest(f.proargnames, f.proargmodes) with ordinality u(n, m, o)
+                         where u.m in ('i', 'b', 'v')) end;
+    args := '{}'; ok := true;
+    for i in 1 .. f.pronargs loop
+      a := case
+        when tipos[i] = 'date'::regtype then 'current_date'
+        when tipos[i] = 'timestamptz'::regtype then 'now()'
+        when tipos[i] = 'timestamp'::regtype then 'localtimestamp'
+        when tipos[i] in ('int2'::regtype, 'int4'::regtype, 'int8'::regtype) and lower(coalesce(nomes[i], '')) ~ '(^|_)ano$'
+          then format('extract(year from current_date)::%s', format_type(tipos[i], null))
+        when tipos[i] in ('int2'::regtype, 'int4'::regtype, 'int8'::regtype) and lower(coalesce(nomes[i], '')) ~ '(^|_)mes$'
+          then format('extract(month from current_date)::%s', format_type(tipos[i], null))
+        when tipos[i] = 'text'::regtype and lower(coalesce(nomes[i], '')) ~ '(^|_)mes$' then 'to_char(current_date, ''YYYY-MM'')'
+        end;
+      if a is null then ok := false; exit; end if;
+      args := args || a;
+    end loop;
+    if not ok then
+      if f.pronargdefaults = f.pronargs then args := '{}'; else continue; end if;
+    end if;
+    insert into public.agencias_funcoes_marcador (funcao, chamada)
+    values (f.oid::regprocedure, format('public.%I(%s)', f.proname, array_to_string(args, ', ')));
+  end loop;
+end $$;
+
+-- ===== 6) troca de dono =====
+do $$
+declare r record; n int := 0;
+begin
+  for r in select p.oid::regprocedure as f from pg_proc p
+            where p.pronamespace = 'public'::regnamespace and p.prosecdef and p.proowner = 'postgres'::regrole
+              and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+              and not exists (select 1 from public.agencias_funcoes_dono_postgres e where e.funcao = p.oid)
+            order by 1 loop
+    execute format('alter routine %s owner to agencias_dono', r.f);
+    n := n + 1;
+  end loop;
+  raise notice 'zzz404: % função(ões) passaram a ser do agencias_dono; % do agencias_dono no total; % exceção(ões)', n,
+    (select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proowner = 'agencias_dono'::regrole),
+    (select count(*) from public.agencias_funcoes_dono_postgres);
+end $$;
+
+-- ===== 7) agencia_camada com o agencias_dono (tabelas com cliente e clientes; as outras ficam como na zzz397/zzz402) =====
+do $$
+declare r record; col text; expr text;
+begin
+  for r in
+    select c.oid, c.relname from pg_class c
+     where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relispartition
+       and c.relname not in ('agencias', 'b7_migracoes', 'agencias_funcoes_sem_guarda', 'agencias_funcoes_dono_postgres', 'agencias_funcoes_marcador')
+     order by c.relname
+  loop
+    select a.attname into col from pg_attribute a
+     where a.attrelid = r.oid and a.attnum > 0 and not a.attisdropped
+       and a.attname in ('client_id', 'cliente_id') and a.atttypid = 'uuid'::regtype
+     order by a.attname = 'client_id' desc limit 1;
+
+    if r.relname = 'clientes' then
+      expr := '((select public.agencia_livre()) and (current_user <> ''agencias_dono'' or (select auth.uid()) is not null))'
+              ' or agencia_id = (select public.minha_agencia())'
+              ' or (current_user = ''agencias_dono'' and (select auth.uid()) is null and agencia_id = ''00000000-0000-0000-0000-0000000000b7''::uuid)';
+    elsif col is not null and r.relname <> 'perfis' then
+      expr := format('((select public.agencia_livre()) and (current_user <> ''agencias_dono'' or (select auth.uid()) is not null))'
+                     ' or %1$I in (select public.clientes_da_minha_agencia())'
+                     ' or (current_user = ''agencias_dono'' and (select auth.uid()) is null and %1$I in (select public.clientes_b7()))'
+                     ' or ((select not public.sou_parceira()) and (%1$I is null or public.cliente_orfao(%1$I)))', col);
+    else
+      col := null;
+      continue;
+    end if;
+
+    execute format('drop policy if exists agencia_camada on public.%I', r.relname);
+    execute format('create policy agencia_camada on public.%I as restrictive for all to public using (%s) with check (%s)',
+                   r.relname, expr, expr);
+    col := null;
+  end loop;
+end $$;
+
+-- ===== 8) gatilho do site: só cliente da B7 mexe em site_itens =====
+do $$
+declare d text; n text;
+begin
+  select pg_get_triggerdef(t.oid) into d from pg_trigger t
+   where t.tgrelid = 'public.clientes'::regclass and t.tgname = 'clientes_site_avatar' and not t.tgisinternal;
+  if d is null then
+    raise notice 'zzz404: gatilho clientes_site_avatar não existe — nada a fazer';
+    return;
+  end if;
+  if position('agencia_id' in d) > 0 then return; end if;   -- já tem o WHEN
+  if position(' FOR EACH ROW WHEN (' in d) > 0 then
+    n := regexp_replace(d, ' FOR EACH ROW WHEN \((.*)\) EXECUTE ',
+                        ' FOR EACH ROW WHEN ((\1) AND (new.agencia_id = ''00000000-0000-0000-0000-0000000000b7''::uuid)) EXECUTE ');
+  else
+    n := replace(d, ' FOR EACH ROW EXECUTE ', ' FOR EACH ROW WHEN (new.agencia_id = ''00000000-0000-0000-0000-0000000000b7''::uuid) EXECUTE ');
+  end if;
+  if n = d or left(n, 15) <> 'CREATE TRIGGER ' then raise exception 'zzz404: definição inesperada do gatilho clientes_site_avatar.'; end if;
+  execute 'CREATE OR REPLACE TRIGGER ' || substr(n, 16);
+  if position('agencia_id' in (select pg_get_triggerdef(t.oid) from pg_trigger t
+                                where t.tgrelid = 'public.clientes'::regclass and t.tgname = 'clientes_site_avatar')) = 0 then
+    raise exception 'zzz404: o gatilho clientes_site_avatar não recebeu o WHEN.';
+  end if;
+end $$;
+
+-- ===== 9) agencias_verificar(): dono, marcador e agencias_dono sem sessão (substituição conferida, como a zzz402) =====
+do $$
+declare
+  d text; n text; i int;
+  trocas constant text[][] := array[
+    -- declarações
+    [$v$  res jsonb; restricao text;
+$v$, $v$  res jsonb; restricao text;
+  /* zzz404: dono */ marcador constant text := 'zzverif-' || substr(md5(gen_random_uuid()::text), 1, 8);
+  n_trocadas int := 0; n_excecoes int := 0; n_negados int := 0; n_marc_chamadas int := 0; n_marc_puladas int := 0;
+  n_marc_linhas int := 0; n_marc_sem_linha int := 0; txt text; negados_sel text[];
+$v$],
+    -- o cliente da P_VERIF leva o nome-marcador
+    [$v$values (cli_p, 'P_VERIF', ag_p);$v$, $v$values (cli_p, marcador, ag_p);  /* zzz404: nome-marcador */$v$],
+    -- estrutura
+    [$v$
+  -- relações contadas como parceira;$v$, $v$
+  -- zzz404: toda security definer de public do postgres (fora de extensão) está nas exceções (ou liberada sem guarda);
+  -- nenhuma função do fecho é do agencias_dono; toda tabela com RLS tem a permissiva agencias_dono_tudo
+  select coalesce(array_agg(p.oid::regprocedure::text || ' (security definer do postgres fora de agencias_funcoes_dono_postgres)'
+                            order by p.oid::regprocedure::text), '{}')
+    into novos
+    from pg_proc p
+   where p.pronamespace = 'public'::regnamespace and p.prosecdef and p.proowner = to_regrole('postgres')
+     and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+     and not exists (select 1 from public.agencias_funcoes_dono_postgres e where e.funcao = p.oid)
+     and not exists (select 1 from public.agencias_funcoes_sem_guarda a where to_regprocedure(a.assinatura) = p.oid);
+  erros := erros || novos;
+  select coalesce(array_agg(p.oid::regprocedure::text || ' (no fecho das políticas, mas é do agencias_dono)'
+                            order by p.oid::regprocedure::text), '{}')
+    into novos
+    from pg_proc p
+   where p.pronamespace = 'public'::regnamespace and p.proowner = to_regrole('agencias_dono') and p.proname = any (fecho);
+  erros := erros || novos;
+  select coalesce(array_agg(c.oid::regclass::text || ' (sem agencias_dono_tudo)' order by c.relname), '{}')
+    into novos
+    from pg_class c
+   where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relispartition and c.relrowsecurity
+     and c.relname not in ('b7_migracoes', 'agencias_funcoes_sem_guarda', 'agencias_funcoes_dono_postgres', 'agencias_funcoes_marcador')
+     and not exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'agencias_dono_tudo' and p.polpermissive);
+  erros := erros || novos;
+  if to_regclass('storage.objects') is not null and not exists (
+       select 1 from pg_policy p where p.polrelid = 'storage.objects'::regclass and p.polname = 'agencias_dono_tudo' and p.polpermissive) then
+    erros := erros || 'storage.objects (sem agencias_dono_tudo)'::text;
+  end if;
+  select count(*)::int into n_trocadas from pg_proc p
+   where p.pronamespace = 'public'::regnamespace and p.proowner = to_regrole('agencias_dono');
+  select count(*)::int into n_excecoes from public.agencias_funcoes_dono_postgres e join pg_proc p on p.oid = e.funcao;
+  select count(*)::int into n_negados from public.agencias_dono_negados();
+
+  -- relações contadas como parceira;$v$],
+    -- marcador e agencias_dono sem sessão (fase 2 completa: o admin da B7 e o cliente da P_VERIF existem)
+    [$v$
+    raise sqlstate 'P0B7F';
+$v$, $v$
+    /* zzz404: marcador e agencias_dono sem sessão */
+    if criado then
+      -- uma linha de cli_p em cada tabela com cliente que aceite só o client_id (as outras são puladas e contadas)
+      for r in select c.oid, (select a.attname from pg_attribute a
+                               where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+                                 and a.attname in ('client_id', 'cliente_id') and a.atttypid = 'uuid'::regtype
+                               order by a.attname = 'client_id' desc limit 1) as col
+                 from pg_class c
+                where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relispartition
+                  and c.relname not in ('agencias', 'b7_migracoes', 'agencias_funcoes_sem_guarda', 'agencias_funcoes_dono_postgres',
+                                        'agencias_funcoes_marcador')
+                order by c.relname loop
+        continue when r.col is null;
+        begin
+          execute format('insert into %s (%I) values ($1)', r.oid::regclass, r.col) using cli_p;
+          n_marc_linhas := n_marc_linhas + 1;
+        exception when others then
+          n_marc_sem_linha := n_marc_sem_linha + 1;
+        end;
+      end loop;
+
+      -- cada função do marcador, como o admin da B7: nada do cliente da parceira pode voltar
+      for r in select m.funcao, m.chamada from public.agencias_funcoes_marcador m join pg_proc p on p.oid = m.funcao
+                order by m.funcao::text loop
+        perform set_config('request.jwt.claims', json_build_object('sub', uid_ab, 'role', 'authenticated')::text, true);
+        perform set_config('request.jwt.claim.sub', uid_ab::text, true);
+        perform set_config('request.jwt.claim.role', 'authenticated', true);
+        perform set_config('teste.uid', uid_ab::text, true);
+        execute 'set local role authenticated';
+        txt := null;
+        begin
+          execute format('select coalesce(string_agg(x::text, '' ''), '''') from %s x', r.chamada) into txt;
+        exception when others then
+          txt := null;
+        end;
+        execute 'reset role';
+        perform set_config('request.jwt.claims', '', true);
+        perform set_config('request.jwt.claim.sub', '', true);
+        perform set_config('request.jwt.claim.role', '', true);
+        perform set_config('teste.uid', '', true);
+        if txt is null then
+          n_marc_puladas := n_marc_puladas + 1;
+        else
+          n_marc_chamadas := n_marc_chamadas + 1;
+          if position(marcador in txt) > 0 or position(cli_p::text in txt) > 0 then
+            erros := erros || format('%s (devolve dado da parceira ao admin B7)', r.funcao);
+          end if;
+        end if;
+      end loop;
+
+      -- como o agencias_dono, sem sessão (rotina agendada): toda relação de public e storage.objects lê sem erro e,
+      -- nas tabelas com cliente e em clientes, nenhuma linha de parceira
+      select coalesce(array_agg(quote_ident(g.esquema) || '.' || quote_ident(g.nome)), '{}') into negados_sel
+        from public.agencias_dono_negados() g where g.tipo = 'relação' and g.privilegio = 'SELECT';
+      execute 'set local role agencias_dono';
+      for r in select c.oid, c.relname, c.relkind, quote_ident(s.nspname) || '.' || quote_ident(c.relname) as qn,
+                      (select a.attname from pg_attribute a
+                        where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+                          and a.attname in ('client_id', 'cliente_id') and a.atttypid = 'uuid'::regtype
+                        order by a.attname = 'client_id' desc limit 1) as col
+                 from pg_class c join pg_namespace s on s.oid = c.relnamespace
+                where ((s.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm'))
+                       or c.oid = coalesce(to_regclass('storage.objects'), 0))
+                  and not (s.nspname = 'public' and c.relname in ('b7_migracoes', 'agencias_funcoes_sem_guarda',
+                                                                   'agencias_funcoes_dono_postgres', 'agencias_funcoes_marcador'))
+                order by 4 loop
+        rv := 0;
+        begin
+          if r.relname = 'clientes' and r.relkind in ('r', 'p') and r.qn = 'public.clientes' then
+            execute 'select count(*) from public.clientes t where t.agencia_id <> $1' into rv using b7;
+          elsif r.col is not null and r.relkind in ('r', 'p') and r.relname <> 'perfis' then
+            execute format('select count(*) from %s t where t.%I = any ($1)', r.qn, r.col) into rv using parc_cli;
+          else
+            execute format('select count(*) from %s', r.qn) into n;
+          end if;
+        exception
+          when insufficient_privilege then
+            rv := 0;
+            if not (r.qn = any (negados_sel)) then
+              erros := erros || format('%s (agencias_dono sem acesso)', r.qn);
+            end if;
+          when others then
+            rv := 0;
+            erros := erros || format('%s (SQLSTATE %s como agencias_dono)', r.qn, sqlstate);
+        end;
+        if rv > 0 then erros := erros || format('%s (agencias_dono sem sessão vê %s linhas de parceira)', r.qn, rv); end if;
+      end loop;
+      execute 'reset role';
+    end if;
+
+    raise sqlstate 'P0B7F';
+$v$],
+    -- saída
+    [$v$'sem_guarda_aceitas', to_jsonb(aceitas));$v$,
+     $v$'sem_guarda_aceitas', to_jsonb(aceitas))
+    || jsonb_build_object('dono', jsonb_build_object('trocadas', n_trocadas, 'excecoes', n_excecoes, 'negados', n_negados,  /* zzz404 */
+         'marcador_chamadas', n_marc_chamadas, 'marcador_puladas', n_marc_puladas,
+         'marcador_linhas', n_marc_linhas, 'marcador_tabelas_puladas', n_marc_sem_linha));$v$]
+  ];
+begin
+  d := pg_get_functiondef('public.agencias_verificar()'::regprocedure);
+  if position('zzz404: dono' in d) = 0 then
+    n := d;
+    for i in 1 .. array_length(trocas, 1) loop
+      if (length(n) - length(replace(n, trocas[i][1], ''))) / length(trocas[i][1]) <> 1 then
+        raise exception 'zzz404: não achei o ponto % de agencias_verificar.', i;
+      end if;
+      n := replace(n, trocas[i][1], trocas[i][2]);
+    end loop;
+    execute n;
+  end if;
+  d := pg_get_functiondef('public.agencias_verificar()'::regprocedure);
+  if position('zzz404: dono' in d) = 0 or position('zzz404: marcador e agencias_dono sem sessão' in d) = 0
+     or position('zzz404: nome-marcador' in d) = 0 then
+    raise exception 'zzz404: agencias_verificar não recebeu as partes do dono.';
+  end if;
+end $$;
+revoke all on function public.agencias_verificar() from public, anon, authenticated, service_role;

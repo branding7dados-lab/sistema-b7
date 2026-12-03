@@ -23,7 +23,7 @@ jobs:
       PROJETO: rartcafydsaocdzshqcx
     steps:
       - uses: actions/checkout@v4
-      - name: Ensaiar zzz396..zzz403 (aborta no fim)
+      - name: Ensaiar zzz396..zzz404 (aborta no fim)
         run: |
           if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then echo "::error::SUPABASE_ACCESS_TOKEN não configurado"; exit 1; fi
           sqlf=$(mktemp); corpo=$(mktemp); resp=$(mktemp)
@@ -55,6 +55,7 @@ jobs:
           print('--- verificacao:', 'ok' if v.get('ok') else 'ERRO')
           for k in ('tabelas', 'views_de_dono', 'funcoes_alvo', 'relacoes_contadas', 'paridade_conferidas'):
               print(f'  {k}: {v.get(k)}')
+          print('  dono:', json.dumps(v.get('dono')))   # zzz404: contagens do agencias_dono (só números)
           for n in v.get('sem_guarda_aceitas') or []:   # informativo: listadas em agencias_funcoes_sem_guarda
               print('  sem_guarda_aceitas:', n)
           print('--- tempos (ms):', ', '.join(f'{k}={t}' for k, t in (r.get('tempos') or {}).items()))
