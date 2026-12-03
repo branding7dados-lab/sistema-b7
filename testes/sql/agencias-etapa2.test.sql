@@ -322,6 +322,54 @@ begin
   assert not pg_temp.guardada(r.oid::regprocedure) and (select prosrc from pg_proc where oid = r.oid) = r.prosrc, 'sistema_avisos segue sem guarda';
 end $$;
 select pg_temp.recusa('00000000-0000-0000-0000-0000000402b1', 'select public.textos_padrao()::text', '42501');
+-- lista de permissão (falha fechado): também fica com a guarda quem lê tabela só-da-B7 sem coluna de cliente,
+-- chama outra função de public ou usa execute; e sai a de quem só lê sistema_config com ajudantes de papel
+create function public.zz_e2_definer() returns int language sql stable security definer set search_path = public as $$ select 1 $$;
+grant execute on function public.zz_e2_definer() to authenticated;
+insert into agencias_funcoes_sem_guarda (assinatura, motivo) values ('public.zz_e2_definer()', 'teste');
+delete from agencias_funcoes_sem_guarda where assinatura = 'public.textos_padrao()';
+create or replace function public.textos_padrao() returns jsonb language sql stable security definer set search_path = public
+as $$select public.exige_nao_parceira(); /* agencias */
+select to_jsonb((select count(*) from public.modulos))$$;
+\i supabase/sql/zzz402_agencias_etapa2.sql
+do $$ begin
+  assert pg_temp.guardada('public.textos_padrao()'), 'lê tabela sem coluna de cliente (modulos): fica com a guarda';
+  assert not exists (select 1 from agencias_funcoes_sem_guarda where assinatura = 'public.textos_padrao()'), 'modulos: fora da lista';
+end $$;
+create or replace function public.textos_padrao() returns jsonb language sql stable security definer set search_path = public
+as $$select public.exige_nao_parceira(); /* agencias */
+select to_jsonb(public.zz_e2_definer())$$;
+\i supabase/sql/zzz402_agencias_etapa2.sql
+do $$ begin
+  assert pg_temp.guardada('public.textos_padrao()'), 'chama outra função de public: fica com a guarda';
+  assert not exists (select 1 from agencias_funcoes_sem_guarda where assinatura = 'public.textos_padrao()'), 'função: fora da lista';
+end $$;
+drop function public.textos_padrao();
+create function public.textos_padrao() returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare _guarda_parceira boolean := public.exige_nao_parceira() is null; /* agencias */
+begin
+  execute 'select ''{}''::jsonb';
+  return '{}'::jsonb;
+end $$;
+grant execute on function public.textos_padrao() to authenticated;
+\i supabase/sql/zzz402_agencias_etapa2.sql
+do $$ begin
+  assert pg_temp.guardada('public.textos_padrao()'), 'execute: fica com a guarda';
+  assert not exists (select 1 from agencias_funcoes_sem_guarda where assinatura = 'public.textos_padrao()'), 'execute: fora da lista';
+end $$;
+create or replace function public.textos_padrao() returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare _guarda_parceira boolean := public.exige_nao_parceira() is null; /* agencias */
+begin
+  return case when public.sou_admin() and public.sessao_valida()
+              then (select c.valor from public.sistema_config c where c.chave = 'textos') else now()::text::jsonb end;
+end $$;
+\i supabase/sql/zzz402_agencias_etapa2.sql
+do $$ begin
+  assert not pg_temp.guardada('public.textos_padrao()'), 'só sistema_config + ajudantes (plpgsql): guarda tirada';
+  assert position('/* agencias */' in (select prosrc from pg_proc where oid = 'public.textos_padrao()'::regprocedure)) = 0, 'sem marcador';
+  assert (select motivo from agencias_funcoes_sem_guarda where assinatura = 'public.textos_padrao()') = 'inicialização: sem dado de cliente (zzz402)',
+    'plpgsql: registrada';
+end $$;
 do $$ begin
   assert pg_temp.foto('00000000-0000-0000-0000-0000000402b1') -> 'me' = '["clientes"]', 'reaplicada: parceira segue com clientes';
   assert pg_temp.foto('00000000-0000-0000-0000-0000000402a2') - 's_me' - 's_mn' = pg_temp.foto_base('00000000-0000-0000-0000-0000000402a2'),

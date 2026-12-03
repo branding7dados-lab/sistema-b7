@@ -34,6 +34,13 @@ fi
   || { echo "FALHOU: o ensaio deixou mudanças"; exit 1; }
 P -c 'drop function public.zz_ensaio()'
 echo "ensaio: abortou com o resumo e não mudou nada"
+# e quando a verificação falha (função quebrada: a zzz399 pula, a verificação acusa "sem guarda"), o resumo traz "erro"
+P -c 'set check_function_bodies = off; create function public.zz_ensaio_quebrada() returns int language sql security definer as $$ select n from public.zz_nao_existe $$'
+saida=$(P -c "$(bash .github/publicar/ensaio-agencias.sh)" 2>&1 || true)
+printf '%s' "$saida" | grep -q '"verificacao" : {"erro": \[[^]]*zz_ensaio_quebrada() (sem guarda)' \
+  || { printf '%s\n' "$saida" | head -5; echo "FALHOU: ensaio não acusou a verificação vermelha"; exit 1; }
+P -c 'drop function public.zz_ensaio_quebrada()'
+echo "ensaio: verificação vermelha aparece no resumo"
 # etapa 2: definições realistas das funções que a zzz402 embrulha/destrava (antes das migrações, como no banco real)
 P -f testes/sql/esbocos-agencias-etapa2.sql >/dev/null
 for f in supabase/sql/zzz39[6-9]_*.sql supabase/sql/zzz40[01]_*.sql; do

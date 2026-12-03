@@ -1,7 +1,7 @@
 -- AGÊNCIAS PARCEIRAS — ETAPA 2 (cadastro da agência, módulos por agência, inicialização da parceira)
--- Sem begin/commit próprios: o aplicador (.github/publicar/aplicar-sql.sh) envolve o arquivo numa transação e, da
--- zzz403 em diante, chama public.agencias_exigir_isolamento() antes do commit. Esta migração cria essa função e a
--- chama ela mesma no fim (a zzz402 também é conferida na mesma transação). Pode rodar mais de uma vez.
+-- Sem begin/commit próprios: o aplicador (.github/publicar/aplicar-sql.sh) envolve o arquivo numa transação e, quando
+-- public.agencias_exigir_isolamento() já existe (reaplicação; zzz403 em diante), a chama antes do commit. Esta migração
+-- cria a função; a própria zzz402 é conferida pelo passo de verificação do workflow sql. Pode rodar mais de uma vez.
 -- Nada muda para a B7, o portal ou anon.
 --
 --   1) agencias_exigir_isolamento(): agencias_verificar() + raise 'vazamento: <nomes>' se vier "erro"; só o dono.
@@ -21,9 +21,10 @@
 --      Para a B7 (e portal/anon) o embrulho devolve exatamente a _base. As _base perdem o execute de
 --      public/anon/authenticated (só os embrulhos, security definer, chamam). Os embrulhos estão no fecho das
 --      políticas/minha_sessao (zzz399): não levam guarda.
---   6) sistema_avisos(), textos_padrao(), minhas_acoes(): se o corpo NÃO cita tabela de cliente (coluna client_id/
---      cliente_id), clientes nem perfis, a linha de guarda sai (regex do cabeçalho da zzz399) e a função entra em
---      agencias_funcoes_sem_guarda; se cita, fica com a guarda (notice só com o nome). Sem guarda hoje: nada a fazer.
+--   6) sistema_avisos(), textos_padrao(), minhas_acoes(): a linha de guarda sai (regex do cabeçalho da zzz399) e a
+--      função entra em agencias_funcoes_sem_guarda SÓ se o corpo passa na lista de permissão (falha fechado: nenhuma
+--      relação de public além de sistema_config, nenhuma função de public fora dos ajudantes de papel/agência, sem
+--      execute); senão fica com a guarda (notice só com o nome). Sem guarda hoje: nada a fazer.
 -- Nenhum corpo é impresso: notices e erros só trazem nomes.
 
 set local lock_timeout = '5s';
@@ -277,17 +278,23 @@ $e$)) v(nome, args, ret, expr)
   end loop;
 end $$;
 
--- ===== 6) inicialização da parceira: tirar a guarda de quem não lê dado de cliente =====
+-- ===== 6) inicialização da parceira: tirar a guarda SÓ de quem comprovadamente não lê dado da B7 =====
+-- Lista de permissão (falha FECHADO): a guarda sai só se o corpo, já sem a linha de guarda,
+--   • não cita (palavra inteira) nenhuma relação de public (tabela, view, matview, estrangeira) além de sistema_config;
+--   • não chama ("nome(") nenhuma função de public fora de sou_*, meu_papel, sessao_valida, minha_agencia, sou_parceira,
+--     agencia_tem_modulo (funções de pg_catalog/auth, como now/coalesce/auth.uid, não são de public);
+--   • não tem "execute" (SQL dinâmico).
+-- Qualquer outra coisa: fica com a guarda (notice só com o nome).
 do $$
 declare
-  nome text; o oid; d text; n text; s text; re text; lang text; atom boolean; guardada boolean;
+  nome text; o oid; d text; n text; s text; corpo text; lang text; atom boolean; guardada boolean;
+  rels text[]; funcs text[]; motivo text;
 begin
-  select '(^|[^[:alnum:]_])(' || string_agg(regexp_replace(t, '([^[:alnum:]_])', '\\\1', 'g'), '|' order by t) || ')($|[^[:alnum:]_])'
-    into re
-    from (select distinct c.relname::text as t from pg_class c join pg_attribute a on a.attrelid = c.oid
-           where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and a.attnum > 0 and not a.attisdropped
-             and a.attname in ('client_id', 'cliente_id')
-          union select 'clientes' union select 'perfis') x;
+  select coalesce(array_agg(c.relname::text), '{}') into rels from pg_class c
+   where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm', 'f') and c.relname <> 'sistema_config';
+  select coalesce(array_agg(distinct p.proname::text), '{}') into funcs from pg_proc p
+   where p.pronamespace = 'public'::regnamespace and p.proname not like 'sou\_%'
+     and p.proname not in ('meu_papel', 'sessao_valida', 'minha_agencia', 'sou_parceira', 'agencia_tem_modulo');
 
   foreach nome in array array['sistema_avisos', 'textos_padrao', 'minhas_acoes'] loop
     o := to_regprocedure(format('public.%s()', nome));
@@ -303,24 +310,42 @@ begin
       into lang, atom, guardada
       from pg_proc p join pg_language l on l.oid = p.prolang where p.oid = o;
     if not guardada then raise notice 'zzz402: %() sem guarda — nada a tirar', nome; continue; end if;
-    if (select case when atom then pg_get_functiondef(o) else prosrc end from pg_proc where oid = o) ~* re then
-      raise notice 'zzz402: %() lê tabela de cliente/perfis — fica com a guarda', nome;
-      continue;
-    end if;
 
+    -- definição sem a guarda (regex do cabeçalho da zzz399) e o corpo que sobra
     d := pg_get_functiondef(o);
     if atom then
       n := regexp_replace(d, E'\n SELECT (public\\.)?exige_nao_parceira\\(\\) AS "/\\* agencias \\*/";', '');
+      corpo := n;
     else
       select prosrc into s from pg_proc where oid = o;
       if (length(d) - length(replace(d, s, ''))) / length(s) <> 1 then
         raise exception 'zzz402: definição inesperada em %().', nome;
       end if;
-      n := replace(d, s, case lang
+      corpo := case lang
         when 'plpgsql' then regexp_replace(s, E'declare _guarda_parceira boolean := public\\.exige_nao_parceira\\(\\) is null; /\\* agencias \\*/\n', '')
-        else regexp_replace(s, E'^select public\\.exige_nao_parceira\\(\\); /\\* agencias \\*/\n', '') end);
+        else regexp_replace(s, E'^select public\\.exige_nao_parceira\\(\\); /\\* agencias \\*/\n', '') end;
+      n := replace(d, s, corpo);
     end if;
     if n = d then raise exception 'zzz402: não achei a guarda de %().', nome; end if;
+    if atom then  -- no corpo padrão, o que conta é só o que vem depois do cabeçalho
+      corpo := substr(corpo, greatest(position(E'\nBEGIN ATOMIC\n' in corpo), position(E'\nRETURN ' in corpo), 1));
+    end if;
+
+    motivo := null;
+    if corpo ~* '(^|[^[:alnum:]_$])execute($|[^[:alnum:]_$])' then
+      motivo := 'execute';
+    elsif exists (select 1 from unnest(rels) r
+                   where corpo ~* ('(^|[^[:alnum:]_$])"?' || regexp_replace(r, '([^[:alnum:]_])', '\\\1', 'g') || '"?($|[^[:alnum:]_$])')) then
+      motivo := 'relação';
+    elsif exists (select 1 from unnest(funcs) f
+                   where corpo ~* ('(^|[^[:alnum:]_$])"?' || regexp_replace(f, '([^[:alnum:]_])', '\\\1', 'g') || '"?[[:space:]]*\(')) then
+      motivo := 'função';
+    end if;
+    if motivo is not null then
+      raise notice 'zzz402: %() fica com a guarda (cita % fora da lista de permissão)', nome, motivo;
+      continue;
+    end if;
+
     execute n;
     if position('/* agencias */' in (select prosrc from pg_proc where oid = o)) > 0
        or position('/* agencias */' in pg_get_functiondef(o)) > 0 then
@@ -329,9 +354,6 @@ begin
     insert into public.agencias_funcoes_sem_guarda (assinatura, motivo)
     values (format('public.%s()', nome), 'inicialização: sem dado de cliente (zzz402)')
     on conflict (assinatura) do nothing;
-    raise notice 'zzz402: %() sem dado de cliente — guarda tirada', nome;
+    raise notice 'zzz402: %() só lê sistema_config — guarda tirada', nome;
   end loop;
 end $$;
-
--- ===== 7) confere o isolamento nesta mesma transação =====
-select public.agencias_exigir_isolamento();
