@@ -189,6 +189,7 @@ uma migração nova (número novo) repor a camada. Teste: `bash testes/sql/agenc
 **Da zzz402 em diante, sem `begin`/`commit` próprios; o aplicador envolve e verifica na mesma
 transação.** O `aplicar-sql.sh` manda `begin; <arquivo>; select public.agencias_exigir_isolamento();
 commit;` numa consulta só (a verificação entra assim que a função existir). Se a verificação falhar,
-a migração inteira volta — nada vaza e nada fica registrado em `b7_migracoes`. Arquivo com
-`begin;`, `commit;`, `rollback;` ou `start transaction;` sozinho na linha é recusado antes de rodar
-(`::error::`). A `zzz401` e anteriores continuam como eram.
+a migração inteira volta — nada vaza e nada fica registrado em `b7_migracoes`. É recusado antes de
+rodar (`::error::`) o arquivo com `begin;`, `commit;`, `rollback;` ou `start transaction;` sozinho na
+linha (com `;`, sem diferenciar maiúsculas), ou com `; commit;`/`; rollback;` na mesma linha. O `begin`
+de função plpgsql (sem `;`) e o `end;` do corpo da função são normais e passam. A `zzz401` e anteriores continuam como eram.

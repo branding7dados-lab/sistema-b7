@@ -9,6 +9,7 @@
 # Falha da API: imprime só o código HTTP e a 1ª linha da mensagem (até 200 caracteres), nunca a resposta crua.
 # Teste local: B7_SQL_LOCAL="<conexão psql>" (testes/sql/aplicar.sh)
 set -euo pipefail
+tmps=(); trap 'rm -f "${tmps[@]}"' EXIT
 VERSAO="${GITHUB_SHA:-local}"
 
 consulta() {   # $1 = arquivo com o SQL; imprime a resposta
@@ -17,7 +18,7 @@ consulta() {   # $1 = arquivo com o SQL; imprime a resposta
     return
   fi
   local corpo resp codigo
-  corpo=$(mktemp); resp=$(mktemp)
+  corpo=$(mktemp); resp=$(mktemp); tmps+=("$corpo" "$resp")
   python3 -c "import json,sys; print(json.dumps({'query': open(sys.argv[1]).read()}))" "$1" > "$corpo"
   codigo=$(curl -sS -o "$resp" -w '%{http_code}' -X POST "https://api.supabase.com/v1/projects/$PROJETO/database/query" \
     -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data @"$corpo")
@@ -37,7 +38,7 @@ PY
         return 1 ;;
   esac
 }
-sql() { local f; f=$(mktemp); printf '%s' "$1" > "$f"; consulta "$f"; }
+sql() { local f; f=$(mktemp); tmps+=("$f"); printf '%s' "$1" > "$f"; consulta "$f"; }
 
 if [ "${1:-}" = "--verificar" ]; then
   if ! r=$(sql "select public.agencias_verificar() as verificacao;"); then
@@ -87,12 +88,13 @@ for a in "${lista[@]}"; do
   if [ "$num" -ge 402 ]; then
     # zzz402 em diante: o aplicador embrulha em begin/commit e confere o isolamento das agências na MESMA transação
     # (se a verificação falhar, tudo volta). Por isso o arquivo não pode ter begin/commit/rollback próprios.
-    if grep -Eiq '^[[:space:]]*(begin|commit|rollback|start[[:space:]]+transaction)([[:space:]]+(transaction|work))?[[:space:]]*;?[[:space:]]*(--.*)?$' "$a"; then
+    if grep -Eiq '^[[:space:]]*(begin|start[[:space:]]+transaction|commit|rollback)([[:space:]]+(work|transaction))?[[:space:]]*;[[:space:]]*(--.*)?$' "$a" \
+      || grep -Eiq ';[[:space:]]*(commit|rollback)([[:space:]]+(work|transaction))?[[:space:]]*;' "$a"; then
       echo "::error::$nome tem begin/commit/rollback próprio — da zzz402 em diante o aplicador envolve a transação; tire essas linhas"; exit 1
     fi
     ex=$(sql "select (to_regprocedure('public.agencias_exigir_isolamento()') is not null)::int as t;" || echo ERRO)
     if printf '%s' "$ex" | grep -q ERRO; then echo "::error::não consegui falar com o banco"; exit 1; fi
-    alvo=$(mktemp)
+    alvo=$(mktemp); tmps+=("$alvo")
     { printf 'begin;\n'; cat "$a"; printf '\n;\n'
       if printf '%s' "$ex" | grep -Eq '(^|[^0-9])1([^0-9]|$)'; then printf 'select public.agencias_exigir_isolamento();\n'; fi
       printf 'commit;\n'; } > "$alvo"

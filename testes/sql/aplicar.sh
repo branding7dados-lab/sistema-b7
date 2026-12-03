@@ -70,6 +70,11 @@ printf 'create table efeito_924 (n int);\n  COMMIT;\n' > "$T/supabase/sql/zzz924
 if s=$(cd "$T" && bash "$A" supabase/sql/zzz924_teste_commit.sql 2>&1); then falha "arquivo com COMMIT; é recusado"; fi
 printf '%s' "$s" | grep -q '::error::' || falha "recusa com ::error::"
 [ "$(P "select to_regclass('public.efeito_924') is null")" = "t" ] || falha "arquivo com COMMIT; recusado sem rodar"
+printf 'select 1; commit;\n' > "$T/supabase/sql/zzz925_teste_commit_na_linha.sql"
+if (cd "$T" && bash "$A" supabase/sql/zzz925_teste_commit_na_linha.sql) >/dev/null 2>&1; then falha "; commit; na mesma linha é recusado"; fi
+printf 'create function public.f926() returns int language plpgsql as $$\nbegin\n  return 1;\nend;\n$$;\n' > "$T/supabase/sql/zzz926_teste_plpgsql.sql"
+(cd "$T" && bash "$A" supabase/sql/zzz926_teste_plpgsql.sql) >/dev/null || falha "begin de plpgsql sem ; é aplicado"
+[ "$(P "select count(*) from b7_migracoes where arquivo = 'zzz926_teste_plpgsql.sql'")" = "1" ] || falha "plpgsql registrada"
 # zzz401 e anteriores: nada muda (begin/commit próprios continuam valendo)
 printf 'begin;\ncreate table antiga_350 (n int);\ncommit;\n' > "$T/supabase/sql/zzz350_teste_antiga.sql"
 (cd "$T" && bash "$A" supabase/sql/zzz350_teste_antiga.sql) >/dev/null || falha "zzz350 com begin/commit próprios ainda aplica"
