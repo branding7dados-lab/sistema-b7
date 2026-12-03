@@ -14,6 +14,7 @@ $SU "$BIN/initdb -D $DIR/d -A trust -U postgres >/dev/null"
 $SU "$BIN/pg_ctl -D $DIR/d -o '-p $PORTA -k $DIR -c listen_addresses=' -l $DIR/log -w start >/dev/null"
 P() { PGOPTIONS=--client-min-messages=warning psql -h "$DIR" -p $PORTA -U postgres -d postgres -v ON_ERROR_STOP=1 -q "$@"; }
 P -f testes/sql/esbocos-agencias.sql >/dev/null
+P -f testes/sql/esbocos-auth.sql >/dev/null   # auth.sessions/refresh_tokens (zzz403), à parte do esboço gerado
 P -f testes/sql/esbocos-agencias-reais.sql >/dev/null
 # ensaio de produção (.github/publicar/ensaio-agencias.sh), como UMA consulta sobre o esboço ainda sem as zzz:
 # tem de abortar devolvendo o resumo (nomes) e não deixar nada (nem agencias, nem guarda na função de amostra)

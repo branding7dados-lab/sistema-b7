@@ -118,8 +118,17 @@ const iSR = sa.indexOf("if (acao === 'seg_resetar') {");
 ok(iSR > 0 && iSR < sa.indexOf('nivelSuper(') && iSR < sa.indexOf('DF.acaoAdmin('), 'seg_resetar: recusa antes da checagem de super e do reset');
 /* caminho autenticado: agência suspensa barrada logo depois do autorAg */
 const iAut = src.indexOf('const autorAg = await agenciaDe(sb, autor.id)');
-const iSusp = src.indexOf('agenciaSuspensa(sb, autor.id)');
-ok(iSusp > iAut && iSusp < src.indexOf("if (acao === 'meu_perfil') {\n      const patch"), 'sessão de agência suspensa barrada antes de qualquer ação autenticada');
+const iSusp = src.indexOf('agenciaSuspensa(admin(), autor.id)');
+ok(iSusp > iAut && iSusp < src.indexOf("if (acao === 'meu_avatar') {"), 'sessão de agência suspensa barrada antes de qualquer ação autenticada');
+/* fix round 3: TODO ramo que chama quemChamou confere a suspensão logo depois (service role) */
+const chamadasQC = [...src.matchAll(/const (\w+) = await quemChamou\(req\);/g)];
+ok(chamadasQC.length >= 4, 'ramos com quemChamou encontrados (' + chamadasQC.length + ')');
+for (const m of chamadasQC) {
+  const depois = src.slice(m.index, m.index + 700);
+  const re = new RegExp('agenciaSuspensa\\(admin\\(\\), ' + m[1] + '\\.id\\)');
+  ok(re.test(depois), 'suspensão conferida depois de quemChamou (' + m[1] + ' @' + src.slice(0, m.index).split('\n').length + ')');
+}
+ok((src.match(/if \(acao === 'meu_perfil'\) \{/g) || []).length === 1, 'meu_perfil: um ramo só (o duplicado morto saiu)');
 /* login: só a sessão nova cai (local, pelo token), nunca signOut global pelo id */
 ok(/signOut\(sessao\.session\.access_token, 'local'\)/.test(lg) && !/signOut\(perfil\.perfil_id/.test(lg), 'login: recusa derruba só a sessão nova');
 const l2 = blocoDe('login_2fa')[0]?.corpo || '';
@@ -139,7 +148,7 @@ const dr = B.find((b) => b.cab.trim() === "acao === 'agencia_derrubar' || acao =
 ok(/ban_duration: banir \? '876000h' : 'none'/.test(dr) && /const banir = acao === 'agencia_derrubar'/.test(dr), 'derrubar bane / religar tira o banimento de cada conta da agência');
 ok(dr.indexOf('updateUserById(') < dr.indexOf('encerrarSessoes(ids)'), 'derrubar: bane antes de apagar as sessões');
 ok(/validarAgenciaAlvo\(agencia, acao !== 'agencia_derrubar'\)/.test(src), 'religar e primeiro admin exigem agência ativa; derrubar não');
-ok(/\(error as any\)\.code === 'user_banned'[\s\S]{0,120}agenciaSuspensa\(admin\(\), perfil\.perfil_id\)/.test(lg), 'login de conta banida mostra agencia_suspensa');
+ok(!/user_banned/.test(lg) && /if \(error \|\| !sessao\.session\) \{[\s\S]{0,300}registrarFalha\(chave\);\s*return json\(\{ erro: ACESSO_NEGADO \}, 401\)/.test(lg), 'login de conta banida: resposta genérica e conta a falha');
 ok(/const suspensa = await agenciaSuspensa\(admin\(\), perfil\.perfil_id\)/.test(lg), 'login: suspensão lida com o service role (o sb fala como a pessoa depois do signIn)');
 
 if (falhas) { console.log('\n' + falhas + ' falha(s)'); process.exit(1); }

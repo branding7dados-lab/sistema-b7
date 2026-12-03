@@ -604,13 +604,8 @@ Deno.serve(comCors(async (req) => {
         password: senha
       });
       if (error || !sessao.session) {
-        /* etapa 2: conta de agência suspensa fica banida no Auth (agencia_derrubar); o GoTrue só diz
-           "banido" depois de a senha conferir, então aí dá para mostrar o motivo de verdade */
-        // deno-lint-ignore no-explicit-any
-        if (error && (error as any).code === 'user_banned') {
-          const suspensaBan = await agenciaSuspensa(admin(), perfil.perfil_id);
-          if (suspensaBan) return suspensaBan;
-        }
+        /* conta banida (agência suspensa, agencia_derrubar) cai aqui também, com a resposta genérica:
+           o GoTrue pode acusar o banimento antes de conferir a senha, e o motivo não sai sem ela */
         registrarFalha(chave);
         return json({ erro: ACESSO_NEGADO }, 401);
       }
@@ -845,6 +840,8 @@ Deno.serve(comCors(async (req) => {
     if (DF.ACOES_SEG.includes(acao)) {
       const eu = await quemChamou(req);
       if (!eu) return json({ erro: 'Sessão inválida ou expirada.' }, 401);
+      const suspensaEu = await agenciaSuspensa(admin(), eu.id);   /* etapa 2: agência suspensa não usa nada daqui */
+      if (suspensaEu) return suspensaEu;
       /* conferir a senha num cliente descartável (signIn troca a identidade do cliente) */
       const confere = async (senha: string) => {
         if (!senha) return false;
@@ -863,6 +860,8 @@ Deno.serve(comCors(async (req) => {
     if (DF.ACOES_SEG_ADMIN.includes(acao)) {
       const eu = await quemChamou(req);
       if (!eu || eu.papel !== 'admin') return json({ erro: 'Só o administrador pode fazer isso.' }, 403);
+      const suspensaEu = await agenciaSuspensa(admin(), eu.id);   /* etapa 2: agência suspensa não usa nada daqui */
+      if (suspensaEu) return suspensaEu;
       /* 4.86.0: verificação em 2 etapas de outras pessoas é Pessoas e acessos — não é do Financeiro */
       if (eu.financeiro) return json({ erro: 'Pessoas e acessos é só do administrador.' }, 403);
       const euAg = await agenciaDe(admin(), eu.id);
@@ -895,6 +894,8 @@ Deno.serve(comCors(async (req) => {
     if (acao === 'meu_perfil' || acao === 'minha_senha') {
       const eu = await quemChamou(req);
       if (!eu) return json({ erro: 'Sessão inválida ou expirada.' }, 401);
+      const suspensaEu = await agenciaSuspensa(admin(), eu.id);   /* etapa 2: agência suspensa não usa nada daqui */
+      if (suspensaEu) return suspensaEu;
 
       if (acao === 'meu_perfil') {
         const nome = String(corpo.nome || '').trim();
@@ -974,54 +975,8 @@ Deno.serve(comCors(async (req) => {
     /* etapa 2: agência de quem chamou, lida do banco (service role); '?' recusa (503) o que mexe em outra conta */
     const autorAg = await agenciaDe(sb, autor.id);
     /* agência suspensa não usa nada daqui, nem a própria conta (B7 nunca fica inativa: agencia_salvar recusa) */
-    const suspensaAutor = await agenciaSuspensa(sb, autor.id);
+    const suspensaAutor = await agenciaSuspensa(admin(), autor.id);
     if (suspensaAutor) return suspensaAutor;
-    // =================================================================
-    // MINHA CONTA — nome e senha da própria pessoa
-    //
-    // O id vem sempre da sessão, nunca do corpo: assim ninguém edita a
-    // conta de outra pessoa mandando outro id. Papel, estado e empresas
-    // não entram aqui — quem muda isso é o administrador.
-    // =================================================================
-    if (acao === 'meu_perfil') {
-      const patch: Record<string, unknown> = {};
-      if (typeof corpo.nome === 'string' && corpo.nome.trim()) {
-        patch.nome = corpo.nome.trim();
-      }
-
-      if (corpo.senha) {
-        const fraca = senhaFraca(String(corpo.senha));
-        if (fraca) return json({ erro: fraca }, 400);
-
-        /* trocar a própria senha exige provar que sabe a atual: sem isso,
-           quem pegasse a máquina destravada trocaria a senha e tomaria a
-           conta */
-        if (!corpo.senha_atual) {
-          return json({ erro: 'Informe a senha atual para definir uma nova.' }, 400);
-        }
-        const conferir = await sb.auth.signInWithPassword({
-          email: identidadeTecnica(autor.id),
-          password: String(corpo.senha_atual)
-        });
-        if (conferir.error) return json({ erro: 'A senha atual não confere.' }, 403);
-
-        const { error } = await sb.auth.admin
-          .updateUserById(autor.id, { password: String(corpo.senha) });
-        if (error) return json({ erro: 'Não foi possível alterar a senha.' }, 500);
-        patch.senha_provisoria = false;
-      }
-
-      if (Object.keys(patch).length) {
-        await sb.from('perfis').update(patch).eq('id', autor.id);
-      }
-
-      await auditar(sb, autor, 'meu_perfil',
-        { tipo: 'perfil', id: autor.id, descricao: autor.username },
-        { alterou_senha: !!corpo.senha, alterou_nome: !!patch.nome });
-
-      return json({ ok: true });
-    }
-
     // =================================================================
     // MINHA FOTO
     // O id vem da sessão. Mandar outro id no corpo não muda nada — é

@@ -8,10 +8,6 @@ do $$ begin create role "service_role" nologin; exception when duplicate_object 
 grant usage on schema public, auth, storage to authenticated, anon;
 create or replace function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('teste.uid', true), '')::uuid $$;
 grant execute on function auth.uid() to authenticated, anon;
--- auth.sessions / auth.refresh_tokens mínimos (zzz403: auth_encerrar_sessoes), com as colunas do GoTrue que importam
-create table if not exists auth.sessions (id uuid primary key, user_id uuid not null);
-create table if not exists auth.refresh_tokens (id bigserial primary key, token text, user_id varchar(255),
-  session_id uuid references auth.sessions (id) on delete cascade);
 create table if not exists storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid);
 alter table storage.objects enable row level security;
 grant select, insert, update, delete on storage.objects to authenticated;
