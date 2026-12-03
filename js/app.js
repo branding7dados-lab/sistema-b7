@@ -109,6 +109,8 @@ B7.Rota = (function () {
       }
       /* 5.24.0: a casa "#/" fechada (agência parceira sem o módulo) leva ao início dela, sem aviso */
       if (!partes[0] && B7.Perm.inicio() !== '#/') { location.replace(B7.Perm.inicio()); return; }
+      /* 5.25.0: agência parceira numa rota fechada (ex.: #/cliente sem o módulo Clientes) volta para a casa dela */
+      if (B7.Auth && B7.Auth.ehParceira && B7.Auth.ehParceira()) { location.replace(B7.Perm.inicio()); return; }
       mostrar('tela-dashboard');
       return B7.Dashboard.semPermissao(partes[0] || '');
     }
@@ -190,6 +192,8 @@ B7.Rota = (function () {
          Onboarding saiu do produto (02/10): link antigo cai no cliente. */
       const sec = partes[2] || '';
       if (sec === 'onboarding') { location.replace('#/cliente/' + partes[1]); return; }
+      /* 5.25.0: a agência parceira só tem Visão geral e Cadastro (as outras seções são de módulos ainda não liberados) */
+      if (sec && sec !== 'cadastro' && B7.Auth && B7.Auth.ehParceira && B7.Auth.ehParceira()) { location.replace('#/cliente/' + partes[1]); return; }
       if (sec === 'inteligencia') return B7.Conteudo.abrirInteligencia(partes[1]);
       if (sec === 'linhas')       return B7.Conteudo.abrirLinhas(partes[1]);
       if (sec === 'ideias')       return B7.Conteudo.abrirIdeias(partes[1]);

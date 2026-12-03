@@ -1003,7 +1003,7 @@ B7.Dashboard = (function () {
     const icx = d => '<svg class="clx-ic" viewBox="0 0 24 24" aria-hidden="true">' + d + '</svg>';
     const acoesCab = '<div class="clx-acoes">' +
       /* 4.89.0: preencher o cadastro dos clientes com o que já está no Núcleo 7 (administrador) */
-      (B7.N7Puxar && B7.Auth && B7.Auth.ehAdmin && B7.Auth.ehAdmin() ? '<button class="b contorno fina" data-n7-todos>' + icx('<path d="M12 4v11M7 10l5 5 5-5M4 20h16"/>') + '<span>Puxar cadastros do Núcleo 7</span></button>' : '') +
+      (B7.N7Puxar && B7.Auth && B7.Auth.ehAdmin && B7.Auth.ehAdmin() && !souParceira() ? '<button class="b contorno fina" data-n7-todos>' + icx('<path d="M12 4v11M7 10l5 5 5-5M4 20h16"/>') + '<span>Puxar cadastros do Núcleo 7</span></button>' : '') +
       '<button class="b pri fina clx-novo" data-novo-cliente>' + icx('<path d="M12 5v14M5 12h14"/>') + '<span>Novo cliente</span></button></div>';
     painel().innerHTML = '<div class="conteudo cl2 clx">' +
       '<div class="cab-conteudo clx-cab"><div class="clx-tit"><p class="v4-sobre">' + clientes.length + ' marca' + (clientes.length === 1 ? '' : 's') + ' na carteira</p><h1>Clientes</h1></div>' +
@@ -1142,7 +1142,10 @@ B7.Dashboard = (function () {
   ];
   const podeIrRota = r => !B7.Perm || B7.Perm.podeRota(r);
   const souEquipeCli = () => !(B7.Auth && B7.Auth.usuario()) || (B7.Auth.ehEquipe && B7.Auth.ehEquipe());
-  const secaoVisivel = s => (!s.rota || podeIrRota(s.rota)) && (!s.equipe || souEquipeCli()) && (!s.cadastro || !!B7.Cadastro);
+  /* 5.25.0: agência parceira com Clientes — só Visão geral e Cadastro (os outros módulos ainda não foram liberados) */
+  const souParceira = () => !!(B7.Auth && B7.Auth.ehParceira && B7.Auth.ehParceira());
+  const secaoVisivel = s => (!s.rota || podeIrRota(s.rota)) && (!s.equipe || souEquipeCli()) && (!s.cadastro || !!B7.Cadastro) &&
+    (!souParceira() || s.k === 'geral' || s.k === 'cadastro');
   /* zzz164: como a B7 trabalha com o cliente — linha editorial (padrão),
      conteúdo por semana ou só roteiros. Só muda o que a tela mostra. */
   /* zzz166: as formas de trabalho SOMAM — um cliente pode ter linha
@@ -1184,7 +1187,7 @@ B7.Dashboard = (function () {
     const gestor = souEquipeCli();
     const criaGravacao = gestor;
     const quandoTx = c.ultima_atividade ? 'atualizado ' + B7.UI.quando(c.ultima_atividade) : '';
-    const resumoMes = B7.ResumoMes && gestor && c.contrato !== 'avulso';
+    const resumoMes = B7.ResumoMes && gestor && c.contrato !== 'avulso' && !souParceira();
     const avulso = c.contrato === 'avulso';
     const criaProjeto = gestor && B7.Projetos && B7.Projetos.podeGerir();
     /* Espectro (quadros "Cliente"): trilha em caixa-alta no lugar do "‹ Clientes"; na visão geral o título é
@@ -1415,14 +1418,15 @@ B7.Dashboard = (function () {
     /* cada seção carrega só o que mostra: abrir "Vídeos" não busca
        gravações, roteiros, linhas e status */
     let cliente, gravacoes = [], roteiros = [], linhas = [], semanas = [], lista = null;
+    const parc = souParceira();   /* 5.25.0: a visão geral da parceira não lê gravações, roteiros, linhas nem status */
     try {
       const [c, g, r] = await Promise.all([
         B7.DB.cliente(id),
-        sec === 'geral' || sec === 'gravacoes' ? B7.DB.listarGravacoes(id) : Promise.resolve([]),
-        sec === 'geral' || sec === 'roteiros' ? B7.DB.roteirosDoCliente(id, sec === 'roteiros' ? 40 : 5) : Promise.resolve([])
+        (sec === 'geral' && !parc) || sec === 'gravacoes' ? B7.DB.listarGravacoes(id) : Promise.resolve([]),
+        (sec === 'geral' && !parc) || sec === 'roteiros' ? B7.DB.roteirosDoCliente(id, sec === 'roteiros' ? 40 : 5) : Promise.resolve([])
       ]);
       cliente = c; gravacoes = g; roteiros = r;
-      if (sec === 'geral') {
+      if (sec === 'geral' && !parc) {
         /* extras: se falharem, o resto da visão geral continua de pé */
         [linhas, semanas] = await Promise.all([
           B7.DB.listarLinhas(id).catch(() => []),
@@ -1483,14 +1487,14 @@ B7.Dashboard = (function () {
     if (sec === 'cadastro' && B7.Cadastro) { const el = document.getElementById('cli-cadastro'); if (el) montarCadastro(el, cliente); }
     if (sec === 'video' || sec === 'design') ligarFiltroSecao();
     /* zzz274: projetos avulsos — seção própria e, no cliente avulso, logo no topo da visão geral */
-    if (B7.Projetos && (sec === 'projetos' || (sec === 'geral' && cliente.contrato === 'avulso'))) {
+    if (B7.Projetos && !parc && (sec === 'projetos' || (sec === 'geral' && cliente.contrato === 'avulso'))) {
       let el = document.getElementById('cli-projetos');
       const cx = painel().querySelector('.cli-corpo');
       if (!el && cx) { el = document.createElement('div'); el.id = 'cli-projetos'; cx.prepend(el); }
       if (el) B7.Projetos.secaoCliente(el, cliente);
     }
     /* Oportunidades do cliente (fase 7): segmentos + próximas datas */
-    if (sec === 'geral' && B7.Oportunidades) {
+    if (sec === 'geral' && B7.Oportunidades && !parc) {
       const cx = painel().querySelector('.cli-corpo');
       if (cx) { const el = document.createElement('div'); el.id = 'cli-oportunidades'; cx.appendChild(el); B7.Oportunidades.secaoCliente(el, id); }
     }
@@ -1746,6 +1750,11 @@ B7.Dashboard = (function () {
       numero(conta('Gravado'), 'gravadas', 'verde', 'de ' + gravacoes.length + (gravacoes.length === 1 ? ' gravação' : ' gravações')) + '</div>';
     /* atalhos: o que era "Ações rápidas" (mesmas ações e handlers) */
     const atalho = (attrs, ic, rot, pri) => '<button type="button" class="vg-atalho' + (pri ? ' pri' : '') + '" ' + attrs + '>' + ic + '<span>' + rot + '</span></button>';
+    const blocoObs = c.observacoes ? '<div class="bloco"><h3>Observações</h3>' +
+      '<p style="font-size:13px;line-height:1.6;color:var(--ink-2)">' + esc(c.observacoes) + '</p></div>' : '';
+    /* 5.25.0: agência parceira — só os blocos do módulo Clientes */
+    if (souParceira()) return '<div class="vg-atalhos" role="toolbar" aria-label="Atalhos do cliente">' +
+      atalho('data-editar-cli="' + esc(c.id) + '"', IC.pessoa, 'Editar cliente', true) + '</div>' + blocoObs;
     const atalhos = '<div class="vg-atalhos" role="toolbar" aria-label="Atalhos do cliente">' +
       atalho('data-nova-gravacao="' + esc(c.id) + '"', IC.mais, 'Nova gravação', true) +
       (ultima ? atalho('data-gravacao="' + esc(ultima.id) + '"', IC.play, 'Continuar ' + esc(ultima.nome)) +
@@ -1793,8 +1802,7 @@ B7.Dashboard = (function () {
           '<div class="grade">' + gravacoes.slice(1, 4).map(cardGravacao).join('') + '</div></div>' : '') +
       '</div><div class="apoio">' +
         '<div class="bloco vg-atividade"><h3>Atividade recente</h3><div class="atividade">' + atividade + '</div></div>' +
-        (c.observacoes ? '<div class="bloco"><h3>Observações</h3>' +
-          '<p style="font-size:13px;line-height:1.6;color:var(--ink-2)">' + esc(c.observacoes) + '</p></div>' : '') +
+        blocoObs +
       '</div></div>';
   }
   /* números contam de 0 ao valor quando a visão geral entra */
@@ -3364,7 +3372,7 @@ B7.Dashboard = (function () {
       (f.hora_inicio ? ', das ' + hh(f.hora_inicio) + (f.hora_fim ? ' às ' + hh(f.hora_fim) : '') : '') + ' · criada ' + (f.antecedencia_dias || 7) + ' dias antes';
   }
   async function montarCadastro(el, cliente) {
-    const id = cliente.id, podeFixa = !!(B7.Auth && B7.Auth.ehEquipe && B7.Auth.ehEquipe());
+    const id = cliente.id, podeFixa = !!(B7.Auth && B7.Auth.ehEquipe && B7.Auth.ehEquipe()) && !souParceira();   /* 5.25.0: gravação fixa não é da parceira */
     let fixa = null;
     if (podeFixa) { try { fixa = await B7.DB.gravacaoFixaDoCliente(id); } catch (e) { fixa = null; } }
     if (!el.isConnected) return;

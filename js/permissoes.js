@@ -161,8 +161,14 @@ B7.Perm = (function () {
   const parceira = () => !!(B7.Auth && B7.Auth.ehParceira && B7.Auth.ehParceira());
   const daAgencia = id => { if (!parceira()) return true; const a = B7.Auth.agencia && B7.Auth.agencia(); return !!(a && Array.isArray(a.modulos) && a.modulos.includes(id)); };
   /* rotas sem módulo que mostram dados da agência inteira: fechadas para a parceira nesta etapa, ou só com o módulo ligado */
-  const SO_B7 = ['gestao', 'super', 'tv', 'arquivados', 'pedidos'];
-  const CONTEXTO_PARCEIRA = { diaria: 'gravacoes', previa: 'clientes' };
+  /* 5.25.0: 'projetos' (projetos avulsos) também, mesmo com Clientes: Gravações ainda não foi liberado */
+  const SO_B7 = ['gestao', 'super', 'tv', 'arquivados', 'pedidos', 'projetos'];
+  /* rota de contexto → o módulo que ela exige da parceira (lista = qualquer um deles) */
+  const CONTEXTO_PARCEIRA = { diaria: 'gravacoes', previa: 'clientes', cliente: 'clientes', gravacao: ['gravacoes', 'roteiros'] };
+  /* 5.25.0: portal de cliente da parceira — Pedidos e Suporte são da B7 */
+  const SO_B7_PORTAL = ['pedidos', 'suporte'];
+  /* ações que a parceira ainda não tem nesta etapa (Gravações e projetos avulsos não foram liberados) */
+  const ACOES_SO_B7 = ['gravacao.criar', 'projeto.gerir'];
   /* a casa "#/" (Panorama; Central de Design para o designer) só com o módulo dela */
   const moduloDaCasa = () => (papel() === 'designer' ? 'design' : 'clientes');
   function modulosEfetivos() {
@@ -191,6 +197,7 @@ B7.Perm = (function () {
   function pode(acao) {
     if (semSessao()) return true;
     if (papel() === 'cliente') return false;
+    if (parceira() && ACOES_SO_B7.includes(acao)) return false;
     if (souAdmin()) return true;
     const a = B7.Auth && B7.Auth.acoes ? B7.Auth.acoes() : null;
     if (!a || !Object.prototype.hasOwnProperty.call(a, acao)) return true;
@@ -318,14 +325,14 @@ B7.Perm = (function () {
   function podeRota(rota) {
     if (semSessao()) return true;
     const base = String(rota || '').replace(/^#\//, '').split('/')[0];
-    if (papel() === 'cliente') return ROTAS.cliente.includes(base);
+    if (papel() === 'cliente') return ROTAS.cliente.includes(base) && !(parceira() && SO_B7_PORTAL.includes(base));
     if (base === 'painel') return painelElegivel();
     if (desligado(ROTA_MODULO[base])) return false;   /* 4.92.0: desligado para a agência, admin inclusive */
     if (souAdmin() && souFinanceiro() && SEM_FINANCEIRO.includes(base)) return false;
     if (parceira()) {
       if (SO_B7.includes(base)) return false;
       const m = ROTA_MODULO[base] || CONTEXTO_PARCEIRA[base] || (base === '' ? moduloDaCasa() : null);
-      if (m && !temModulo(m)) return false;
+      if (m && ![].concat(m).some(temModulo)) return false;
     }
     if (souAdmin()) return true;
     if (ROTAS_INTERNAS.includes(base)) return true;

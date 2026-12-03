@@ -161,7 +161,10 @@ B7.Portal = (function () {
     ['suporte', 'suporte', 'Suporte']
   ];
   /* zzz261: "Equipe" é do dono da empresa (na prévia, o admin também vê) */
+  /* 5.25.0: portal de cliente de agência parceira — sem Pedidos, Satisfação, Comunicação e Suporte (são da B7) */
+  const daParceira = () => !!(B7.Auth && B7.Auth.ehParceira && B7.Auth.ehParceira());
   const navVisivel = (secao, emp) => {
+    if (daParceira() && (secao === 'pedidos' || secao === 'suporte')) return false;
     if (secao === 'suporte') return !previa;
     if (secao === 'equipe') return !!emp && (previa ? (!previa.pessoa || previa.pessoa.papel === 'dono') : !!(B7.PortalEquipe && B7.PortalEquipe.souDonoDe(emp.id)));
     return true;
@@ -487,8 +490,8 @@ B7.Portal = (function () {
     '</div>';
 
     ligar();
-    if (B7.PortalSatisfacao && !silencioso) B7.PortalSatisfacao.talvez(emp, document.getElementById('ph-pesquisa'));
-    if (B7.PortalComunicacao && !silencioso) B7.PortalComunicacao.recados(emp, document.getElementById('ph-recados'));
+    if (B7.PortalSatisfacao && !silencioso && !daParceira()) B7.PortalSatisfacao.talvez(emp, document.getElementById('ph-pesquisa'));
+    if (B7.PortalComunicacao && !silencioso && !daParceira()) B7.PortalComunicacao.recados(emp, document.getElementById('ph-recados'));
   }
 
   function cartaoPendente(a) {
@@ -1208,7 +1211,7 @@ B7.Portal = (function () {
       '</div>');
     conteudo().classList.add('pa-tela');
 
-    if (B7.PortalComunicacao && !previa) B7.PortalComunicacao.blocoEmail(document.getElementById('pt-resumo-email'));
+    if (B7.PortalComunicacao && !previa && !daParceira()) B7.PortalComunicacao.blocoEmail(document.getElementById('pt-resumo-email'));
     const bt = document.getElementById('pt-editar-perfil');
     if (bt && !previa) bt.onclick = () => {
       if (B7.Perfil) B7.Perfil.abrir(); else B7.Auth.abrirPerfil();

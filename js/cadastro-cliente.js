@@ -38,6 +38,9 @@ B7.Cadastro = (function () {
     ['equipe', 'Equipe', 'quem cuida', 'Quem cuida da conta aqui na B7.'],
     ['obs', 'Observações', 'o combinado', 'O que foi combinado e o que é bom lembrar.']
   ];
+  /* 5.25.0: agência parceira — sem Serviços contratados (pacotes não foram liberados; o banco recusa a chave "pacote") */
+  const parceira = () => !!(B7.Auth && B7.Auth.ehParceira && B7.Auth.ehParceira());
+  const blocosDaConta = () => (parceira() ? BLOCOS.filter(b => b[0] !== 'pacote') : BLOCOS);
   const FUNCOES = [['coordenador', 'Coordenação'], ['designer', 'Design'], ['videomaker', 'Vídeo']];
   const VAZIO = () => ({
     cliente: { nome: '', contrato: 'mensal', modo: 'linha', logo_url: null, logo_path: null },
@@ -227,13 +230,14 @@ B7.Cadastro = (function () {
     B7.UI.toast(/duplicate|23505/.test(t + (e && e.code)) ? 'Já existe um cliente com esse nome' : (t || 'Não foi possível salvar'), { tipo: 'erro' }); };
   async function apoio() {
     const [pacotes, pessoas] = await Promise.all([
-      B7.Pacotes ? B7.Pacotes.listar().catch(() => []) : [],
+      B7.Pacotes && !parceira() ? B7.Pacotes.listar().catch(() => []) : [],
       B7.DB.pessoasCadastro().catch(() => ({}))]);
     return { pacotes: pacotes || [], pessoas: pessoas || {} };
   }
 
   /* ================================================================ NOVO CLIENTE (etapas) */
   function novo(aoCriar) {
+    const BLOCOS = blocosDaConta();
     let passo = 0, criado = null, d = VAZIO(), ler = null, cx = { pacotes: [], pessoas: {} }, ocupado = false, fechou = false;
     apoio().then(a => { cx = a; if (passo >= 2 && m.isConnected) pintar(); });
     const m = B7.UI.modal(
@@ -367,6 +371,7 @@ B7.Cadastro = (function () {
 
   async function ficha(alvo, id, op) {
     op = op || {};
+    const BLOCOS = blocosDaConta();
     alvo.innerHTML = B7.UI.skeleton('lista', { n: 4 });
     let d, cx;
     try { [d, cx] = await Promise.all([B7.DB.cadastroCliente(id), apoio()]); }
@@ -399,12 +404,12 @@ B7.Cadastro = (function () {
         '<ol class="cd-prog" aria-label="Partes do cadastro">' + BLOCOS.map(([k, r]) => '<li class="' + (temAlgo(k, d) ? 'ok' : '') + '">' +
           (pode && !temAlgo(k, d) ? '<button type="button" data-cd-editar="' + k + '" title="Completar ' + esc(r) + '">' + esc(r) + '</button>' : '<span>' + esc(r) + '</span>') + '</li>').join('') + '</ol>' +
         /* 4.89.0: o que já está preenchido no Núcleo 7 vem para cá */
-        (pode && B7.N7Puxar ? '<button type="button" class="b fina contorno cd-n7" data-cd-n7>Puxar do Núcleo 7</button>' : '') + '</header>';
+        (pode && B7.N7Puxar && !parceira() ? '<button type="button" class="b fina contorno cd-n7" data-cd-n7>Puxar do Núcleo 7</button>' : '') + '</header>';
     }
     function pintar() {
       /* editando: o bloco ocupa a largura toda, no topo; os outros continuam nas duas colunas */
       const emEdicao = aberto ? (aberto === 'fixa' ? fixa() : bloco(aberto)) : '';
-      const col = ks => ks.filter(k => k !== aberto).map(k => (k === 'fixa' ? fixa() : bloco(k))).join('');
+      const col = ks => ks.filter(k => k !== aberto && (k === 'fixa' || BLOCOS.some(b => b[0] === k))).map(k => (k === 'fixa' ? fixa() : bloco(k))).join('');
       alvo.innerHTML = '<div class="cd-ficha">' + resumo() + emEdicao +
         '<div class="cd-cols"><div class="cd-col">' + col(['cliente', 'obs']) + '</div><div class="cd-col">' + col(['pacote', 'equipe', 'marca', 'fixa']) + '</div></div></div>';
       alvo.querySelectorAll('[data-cd-editar]').forEach(b => b.onclick = () => { aberto = b.dataset.cdEditar; pintar(); const ed = alvo.querySelector('[data-cd-ed]'); const f = ed && ed.querySelector('input, select, textarea'); if (f) f.focus();
