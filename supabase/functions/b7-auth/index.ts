@@ -597,10 +597,11 @@ Deno.serve(comCors(async (req) => {
         registrarFalha(chave);
         return json({ erro: ACESSO_NEGADO }, 401);
       }
-      /* etapa 2: agência suspensa não entra; a sessão recém-aberta não sai daqui e cai */
+      /* etapa 2: agência suspensa (403) ou não confirmada (503) não entra; só a sessão recém-aberta
+         cai (escopo local, pelo token dela) — as outras sessões da pessoa não são tocadas aqui */
       const suspensa = await agenciaSuspensa(sb, perfil.perfil_id);
       if (suspensa) {
-        await sb.auth.admin.signOut(perfil.perfil_id, 'global').catch(() => {});
+        await sb.auth.admin.signOut(sessao.session.access_token, 'local').catch(() => {});
         return suspensa;
       }
 
@@ -813,10 +814,11 @@ Deno.serve(comCors(async (req) => {
       catch (e) { return json({ erro: (e as Error).message || 'Falha ao confirmar.' }, 503); }
     }
     if (acao === 'login_2fa' || acao === 'login_2fa_reenviar' || acao === 'login_2fa_status') {
-      /* etapa 2: agência suspensa não conclui a entrada (desafio inválido segue para o DF, que responde "expirou") */
+      /* etapa 2: agência suspensa não conclui a entrada. Desafio com formato inválido segue para o DF
+         (que responde "expirou"); com formato válido, falha na leitura ou desafio sumido => 503 (fecha) */
       if (typeof corpo.desafio === 'string' && /^[0-9a-f-]{36}$/i.test(corpo.desafio)) {
-        const { data: des } = await sb.from('seguranca_codigos').select('perfil_id').eq('id', corpo.desafio).eq('finalidade', 'login').maybeSingle();
-        const suspensa = des ? await agenciaSuspensa(sb, des.perfil_id) : null;
+        const { data: des, error: erroDes } = await sb.from('seguranca_codigos').select('perfil_id').eq('id', corpo.desafio).eq('finalidade', 'login').maybeSingle();
+        const suspensa = erroDes || !des ? recusaCruzada(AGENCIA_DESCONHECIDA, AGENCIA_DESCONHECIDA) : await agenciaSuspensa(sb, des.perfil_id);
         if (suspensa) return suspensa;
       }
       try { const r = await DF.acaoLogin(admin(), acao, corpo); return json(r.corpo, r.status); }
@@ -951,6 +953,9 @@ Deno.serve(comCors(async (req) => {
     }
     /* etapa 2: agência de quem chamou, lida do banco (service role); '?' recusa (503) o que mexe em outra conta */
     const autorAg = await agenciaDe(sb, autor.id);
+    /* agência suspensa não usa nada daqui, nem a própria conta (B7 nunca fica inativa: agencia_salvar recusa) */
+    const suspensaAutor = await agenciaSuspensa(sb, autor.id);
+    if (suspensaAutor) return suspensaAutor;
     // =================================================================
     // MINHA CONTA — nome e senha da própria pessoa
     //
@@ -1075,8 +1080,8 @@ Deno.serve(comCors(async (req) => {
         .eq('perfil_id', perfilId).eq('client_id', clientId).maybeSingle();
       if (!alvo || !vAlvo || alvo.papel !== 'cliente') return json({ erro: 'Essa pessoa não é desta empresa.' }, 404);
       if (acao === 'cliente_nova_senha' || acao === 'cliente_remover') {
-        /* etapa 2: pessoa de outra agência não se mexe daqui */
-        const recusa = recusaCruzada(autorAg, await agenciaDe(sb, perfilId));
+        /* etapa 2: empresa e pessoa de outra agência não se mexem daqui */
+        const recusa = recusaCruzada(autorAg, cli.agencia_id) || recusaCruzada(autorAg, await agenciaDe(sb, perfilId));
         if (recusa) return recusa;
       }
 
@@ -1175,6 +1180,10 @@ Deno.serve(comCors(async (req) => {
         return json({ ok: true, contas: n });
       }
 
+      /* mesmo limite de criar_usuario (a B7 continua sujeita aos limites dela; criar conta não vai para aprovação).
+         Pode ser chamada de novo: a agência pode ter mais de um administrador. */
+      const limAg = limiteParaAgencia(autorAg, await limiteDe(sb, autor.id, 'acessos') as LimiteAgencia);
+      if (limAg !== 'livre') return json({ erro: 'Criar contas e mudar acessos está liberado só para super admin.' }, 403);
       const username = String(corpo.username || '').trim();
       const nome = String(corpo.nome || '').trim();
       if (!/^[a-zA-Z0-9._-]{3,32}$/.test(username)) {
@@ -1260,6 +1269,9 @@ Deno.serve(comCors(async (req) => {
         const id = String(corpo.perfil_id || ''), fn = await resolverFuncao(sb, corpo.funcao);
         if (!id || id === autor.id) return json({ erro: 'Escolha outra pessoa.' }, 400);
         if (fn.erro || !fn.funcao) return json({ erro: fn.erro || 'Escolha a função que a pessoa passa a ter.' }, 400);
+        /* etapa 2: super admin só mexe em conta da B7 */
+        const recusa = recusaCruzada(AGENCIA_B7, await agenciaDe(sb, id));
+        if (recusa) return recusa;
         const antes = await fotoAcesso(sb, id);
         const { error } = await sb.from('perfis').update({ superadmin: null, eh_admin: false, funcao: fn.funcao, funcao_personalizada: fn.personalizada }).eq('id', id);
         if (error) return json({ erro: 'Não foi possível: ' + error.message }, 400);
@@ -1268,10 +1280,22 @@ Deno.serve(comCors(async (req) => {
         return json({ ok: true });
       }
       if (acao === 'super_transferir_iniciar') {
+        /* etapa 2: o cargo de supremo só vai para conta da B7 */
+        const recusa = recusaCruzada(AGENCIA_B7, await agenciaDe(sb, String(corpo.para || '')));
+        if (recusa) return recusa;
         const r = await DF.transferirIniciar(sb, autor, String(corpo.para || ''));
         return json(r.corpo, r.status);
       }
       if (acao === 'super_transferir_confirmar') {
+        /* etapa 2: confere de novo o alvo guardado no pedido (o mesmo que o DF vai usar) antes de concluir */
+        const { data: pedido, error: erroPedido } = await sb.from('seguranca_codigos').select('alvo').eq('perfil_id', autor.id)
+          .eq('finalidade', 'transferir_supremo').eq('usado', false).gt('expira_em', new Date().toISOString())
+          .order('created_at', { ascending: false }).limit(1).maybeSingle();
+        if (erroPedido) return recusaCruzada(AGENCIA_DESCONHECIDA, AGENCIA_DESCONHECIDA);
+        if (pedido) {
+          const recusa = recusaCruzada(AGENCIA_B7, await agenciaDe(sb, String(pedido.alvo || '')));
+          if (recusa) return recusa;
+        }
         const r = await DF.transferirConfirmar(sb, autor, corpo.codigo);
         if (r.status === 200) await auditar(sb, autor, 'supremo_transferido', { tipo: 'perfil', id: String(r.corpo.para || '') }, {});
         return json(r.corpo, r.status);

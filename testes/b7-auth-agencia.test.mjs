@@ -94,5 +94,37 @@ ok(!!ag && /validarAgenciaAlvo\(/.test(ag.corpo) && /from\('agencias'\)/.test(ag
 ok(!!ag && /papel: 'admin'/.test(ag.corpo) && /eh_admin: true/.test(ag.corpo) && /agenciaId: agId/.test(ag.corpo) && /senhaProvisoria\(\)/.test(ag.corpo), 'agencia_primeiro_admin: cria admin na agência com senha provisória');
 ok(!!ag && /\.eq\('agencia_id', agId\)/.test(ag.corpo) && /signOut\(/.test(ag.corpo) && /seguranca_aparelhos/.test(ag.corpo), 'agencia_derrubar: derruba as sessões dos perfis da agência');
 
+// ---- fix round 1
+/* super_*: toda escrita cujo alvo vem do corpo passa antes por recusaCruzada (ou pelo filtro só-B7) */
+const ESCRITA = /\.update\(|signOut\(|deleteUser\(|DF\.transferir(Iniciar|Confirmar)\(/;
+const subSuper = B.filter((b) => /acao === 'super_/.test(b.cab) && /corpo\.(perfil_id|para)|DF\.transferirConfirmar/.test(b.corpo) && ESCRITA.test(b.corpo));
+ok(subSuper.length >= 4, 'super_*: blocos com alvo do corpo encontrados (' + subSuper.length + ')');
+for (const b of subSuper) {
+  const iW = b.corpo.search(ESCRITA);
+  const iG = Math.min(...[b.corpo.indexOf('recusaCruzada('), b.corpo.indexOf(".eq('agencia_id', AGENCIA_B7)")].filter((i) => i >= 0));
+  ok(Number.isFinite(iG) && iG < iW, 'super_*: agência do alvo conferida antes da escrita (' + b.cab.trim().slice(0, 60) + ')');
+}
+const tc = corpoDe('super_transferir_confirmar');
+ok(/finalidade', 'transferir_supremo'/.test(tc) && tc.indexOf('recusaCruzada(AGENCIA_B7') < tc.indexOf('DF.transferirConfirmar'), 'super_transferir_confirmar: alvo guardado conferido antes de concluir');
+/* ordem em cliente_* e seg_resetar */
+const dono = B.find((b) => b.cab.trim() === 'ACOES_DONO.includes(acao)')?.corpo || '';
+const cn = dono.indexOf("acao === 'cliente_nova_senha' || acao === 'cliente_remover'");
+ok(cn > 0 && /recusaCruzada\(autorAg, cli\.agencia_id\) \|\| recusaCruzada\(autorAg, await agenciaDe\(sb, perfilId\)\)/.test(dono), 'cliente_nova_senha/remover: empresa e pessoa da agência do autor');
+ok(cn > 0 && cn < dono.indexOf('updateUserById(perfilId') && cn < dono.indexOf("from('perfil_clientes').delete()"), 'cliente_*: recusa antes de qualquer escrita');
+const cc = blocoDe('cliente_convidar')[0]?.corpo || '';
+ok(cc.indexOf('recusaCruzada(') >= 0 && cc.indexOf('recusaCruzada(') < cc.indexOf('criarConta('), 'cliente_convidar: recusa antes de criar a conta');
+const sa = B.find((b) => b.cab.includes('DF.ACOES_SEG_ADMIN.includes(acao)'))?.corpo || '';
+const iSR = sa.indexOf("if (acao === 'seg_resetar') {");
+ok(iSR > 0 && iSR < sa.indexOf('nivelSuper(') && iSR < sa.indexOf('DF.acaoAdmin('), 'seg_resetar: recusa antes da checagem de super e do reset');
+/* caminho autenticado: agência suspensa barrada logo depois do autorAg */
+const iAut = src.indexOf('const autorAg = await agenciaDe(sb, autor.id)');
+const iSusp = src.indexOf('agenciaSuspensa(sb, autor.id)');
+ok(iSusp > iAut && iSusp < src.indexOf("if (acao === 'meu_perfil') {\n      const patch"), 'sessão de agência suspensa barrada antes de qualquer ação autenticada');
+/* login: só a sessão nova cai (local, pelo token), nunca signOut global pelo id */
+ok(/signOut\(sessao\.session\.access_token, 'local'\)/.test(lg) && !/signOut\(perfil\.perfil_id/.test(lg), 'login: recusa derruba só a sessão nova');
+const l2 = blocoDe('login_2fa')[0]?.corpo || '';
+ok(/erroDes \|\| !des \? recusaCruzada\(AGENCIA_DESCONHECIDA/.test(l2), 'login_2fa*: falha ao ler o desafio fecha com 503');
+ok(!!ag && /limiteParaAgencia\(autorAg, await limiteDe\(sb, autor\.id, 'acessos'\)/.test(ag.corpo) && ag.corpo.indexOf("'acessos'") < ag.corpo.indexOf('criarConta('), 'agencia_primeiro_admin: limite de acessos da B7 vale');
+
 if (falhas) { console.log('\n' + falhas + ' falha(s)'); process.exit(1); }
 console.log('\nOK');
