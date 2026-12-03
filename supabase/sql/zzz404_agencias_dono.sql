@@ -47,6 +47,8 @@
 --                         and <col> in (select clientes_da_agencia_da_sessao()))
 --                     or ((select not sou_parceira()) and (<col> is null or cliente_orfao(<col>)))
 --        clientes:    o mesmo com agencia_id (= minha_agencia() / = B7).
+--        perfis:      agencia_id = minha_agencia() or (minha_agencia() is null and (current_user <> 'agencias_dono'
+--                     or agencia_id = B7)) — sem sessão dentro do agencias_dono, só a equipe da B7.
 --      current_user, avaliado na política, é o dono da função security definer em execução. Fora do agencias_dono nada
 --      muda. Dentro dele: sem sessão (cron, anon, service_role sem usuário) = só a B7 (e nulos/órfãos); portal = os
 --      clientes da agência do perfil (clientes_da_agencia_da_sessao(), invoker); B7/parceira = a própria agência.
@@ -421,7 +423,13 @@ begin
       expr := '((select public.agencia_livre()) and current_user <> ''agencias_dono'')'
               ' or agencia_id = (select public.minha_agencia())'
               ' or (current_user = ''agencias_dono'' and (select auth.uid()) is null and agencia_id = ''00000000-0000-0000-0000-0000000000b7''::uuid)';
-    elsif col is not null and r.relname <> 'perfis' then
+    elsif r.relname = 'perfis' then
+      -- zzz397: a minha agência; sem perfil/sessão, todos. Dentro do agencias_dono sem sessão (cron): só a equipe da B7
+      -- (uma rotina que avisa todo admin não avisa admin de parceira sobre dado da B7)
+      expr := 'agencia_id = (select public.minha_agencia())'
+              ' or ((select public.minha_agencia()) is null'
+              ' and (current_user <> ''agencias_dono'' or agencia_id = ''00000000-0000-0000-0000-0000000000b7''::uuid))';
+    elsif col is not null then
       expr := format('((select public.agencia_livre()) and current_user <> ''agencias_dono'')'
                      ' or %1$I in (select public.clientes_da_minha_agencia())'
                      ' or (current_user = ''agencias_dono'' and (select auth.uid()) is null and %1$I in (select public.clientes_b7()))'
@@ -650,7 +658,7 @@ $v$, $v$
       end if;
 
       -- como o agencias_dono, sem sessão (rotina agendada): toda relação de public e storage.objects lê sem erro e,
-      -- nas tabelas com cliente e em clientes, nenhuma linha de parceira
+      -- nas tabelas com cliente, em clientes e em perfis, nenhuma linha de parceira
       select coalesce(array_agg(quote_ident(g.esquema) || '.' || quote_ident(g.nome)), '{}') into negados_sel
         from public.agencias_dono_negados() g where g.tipo = 'relação' and g.privilegio = 'SELECT';
       execute 'set local role agencias_dono';
@@ -669,6 +677,8 @@ $v$, $v$
         begin
           if r.relname = 'clientes' and r.relkind in ('r', 'p') and r.qn = 'public.clientes' then
             execute 'select count(*) from public.clientes t where t.agencia_id <> $1' into rv using b7;
+          elsif r.qn = 'public.perfis' then
+            execute 'select count(*) from public.perfis t where t.agencia_id <> $1' into rv using b7;
           elsif r.col is not null and r.relkind in ('r', 'p') and r.relname <> 'perfis' then
             execute format('select count(*) from %s t where t.%I = any ($1)', r.qn, r.col) into rv using parc_cli;
           elsif r.relkind in ('v', 'm') then

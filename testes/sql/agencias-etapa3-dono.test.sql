@@ -87,6 +87,10 @@ as $$ select count(*) from "zz_fora"."registros" $$;
 create function public.zz_chama_ajuda() returns bigint language sql stable security definer set search_path = public
 as $$ select public.zz_ajuda_fora() $$;
 revoke all on function public.zz_le_fora(), public.zz_chama_ajuda() from public, anon, authenticated;
+-- lista a equipe (como um cron que avisa todo admin)
+create function public.zz_lista_perfis() returns text language sql stable security definer set search_path = public
+as $$ select string_agg(username, ',' order by username) from public.perfis where username like 'e3\_%' $$;
+revoke all on function public.zz_lista_perfis() from public, anon, authenticated;
 -- quem é current_user dentro de uma security definer (é o que a agencia_camada enxerga)
 create function public.zz_quem() returns text language sql stable security definer set search_path = public
 as $$ select current_user::text $$;
@@ -230,6 +234,25 @@ begin
   perform pg_temp.sou('00000000-0000-0000-0000-0000000404a1');
   assert public.zz_quem() = 'agencias_dono', 'c) current_user dentro da função é o dono (com sessão)';
   perform pg_temp.sou(null);
+end $$;
+
+-- ===== perfis dentro do agencias_dono: sem sessão só a equipe da B7; com sessão, a própria agência =====
+do $$
+declare r text;
+begin
+  r := pg_temp.sem_sessao('select public.zz_lista_perfis()');
+  assert r = 'e3_ab,e3_po', 'perfis, agencias_dono sem sessão: só a B7: ' || r;
+  perform pg_temp.sou('00000000-0000-0000-0000-0000000404a1');
+  r := public.zz_lista_perfis();
+  assert r = 'e3_ab,e3_po', 'perfis, admin B7: só a B7: ' || r;
+  perform pg_temp.sou('00000000-0000-0000-0000-0000000404b1');
+  r := public.zz_lista_perfis();
+  assert r = 'e3_pa,e3_pp', 'perfis, admin P: só a P: ' || r;
+  perform pg_temp.sou(null);
+  -- fora do agencias_dono, sem sessão: como hoje (todos)
+  assert (select string_agg(username, ',' order by username) from perfis where username like 'e3\_%') = 'e3_ab,e3_pa,e3_po,e3_pp',
+    'perfis fora do agencias_dono: como antes';
+  assert pg_temp.dono('public.zz_lista_perfis()') = 'agencias_dono', 'zz_lista_perfis do agencias_dono';
 end $$;
 
 -- ===== d) donos: as funções "da B7" são do agencias_dono; ajudantes/fecho continuam do postgres =====
@@ -516,6 +539,16 @@ begin
     'g) view de dono sem a camada do dono: ' || v::text;
 end $$;
 drop view public.zz_v_cli;
+-- perfis com a expressão antiga (zzz397): a passada sem sessão do agencias_dono acusa os perfis da parceira
+drop policy agencia_camada on public.perfis;
+create policy agencia_camada on public.perfis as restrictive for all to public
+  using (agencia_id = (select public.minha_agencia()) or (select public.minha_agencia()) is null)
+  with check (agencia_id = (select public.minha_agencia()) or (select public.minha_agencia()) is null);
+do $$
+declare v jsonb := public.agencias_verificar();
+begin
+  assert v ? 'erro' and (v -> 'erro')::text like '%public.perfis (agencias_dono sem sessão vê%', 'perfis antigo: ' || v::text;
+end $$;
 -- nenhuma função chamada no marcador: erro
 delete from agencias_funcoes_marcador;
 do $$

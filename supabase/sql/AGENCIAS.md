@@ -172,7 +172,7 @@ verificação, e a migração volta. Função do fecho das políticas que for do
 Como fica dentro de uma função do `agencias_dono` (o `current_user` que a política enxerga é o dono da função):
 admin/equipe da B7 = só a B7; parceira = só a agência dela; portal = só os clientes da agência do perfil dele;
 **sem sessão** (rotina agendada, `anon`, `service_role` sem usuário) = só clientes da B7 (e linhas sem cliente).
-`perfis` sem sessão continua vendo todos os perfis. Fora das funções do `agencias_dono` (portal/anon lendo a tabela
+`perfis` sem sessão = só a equipe da B7 (`agencia_id` = B7); com sessão, a própria agência. Fora das funções do `agencias_dono` (portal/anon lendo a tabela
 direto) nada muda. As views de dono (zzz398) com cliente ganham por fora uma segunda camada (marcador
 `'/* agencias dono */'`) que aplica o mesmo corte dentro do `agencias_dono`; `create or replace view` perde as duas —
 rode o bloco da `zzz398` e depois o da `zzz404` (seção 7b) de novo (a verificação acusa a view sem a camada do dono).
