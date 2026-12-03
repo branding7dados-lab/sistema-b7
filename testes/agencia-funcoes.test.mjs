@@ -1,7 +1,8 @@
 /* Etapa 1 (agências parceiras): as funções que a parceira não usa recusam com 403.
    Rodar com: node --experimental-strip-types --no-warnings testes/agencia-funcoes.test.mjs */
 globalThis.Deno = { env: { get: () => undefined } }; // cors.ts lê secrets via Deno.env
-const { AGENCIA_B7, AGENCIA_DESCONHECIDA, agenciaDe, recusaParceira, mesmaAgencia, ehB7, recusaCruzada, limiteParaAgencia } = await import('../supabase/functions/_shared/agencia.ts');
+const { AGENCIA_B7, AGENCIA_DESCONHECIDA, agenciaDe, recusaParceira, mesmaAgencia, ehB7, recusaCruzada, limiteParaAgencia,
+  recusaSuspensa, podeGerenciarAgencias, validarAgenciaAlvo, recusaVinculos } = await import('../supabase/functions/_shared/agencia.ts');
 
 let falhas = 0;
 const ok = (c, m) => { console.log((c ? '✓ ' : '✗ ') + m); if (!c) falhas++; };
@@ -63,6 +64,40 @@ for (const l of ['livre', 'aprovacao', 'bloqueado']) {
   ok(limiteParaAgencia(null, l) === l, 'limite agência nula mantém (' + l + ')');
   ok(limiteParaAgencia(AGENCIA_DESCONHECIDA, l) === l, 'limite agência desconhecida mantém (' + l + ')');
 }
+
+// b7-auth (tarefa 4): agência suspensa não entra
+ok(recusaSuspensa(AGENCIA_B7, null) === null, 'suspensa: B7 passa sem ler agencias');
+ok(recusaSuspensa(null, null) === null, 'suspensa: coluna ausente (null) passa');
+ok(recusaSuspensa(PA, true) === null, 'suspensa: parceira ativa passa');
+{
+  const rs = recusaSuspensa(PA, false); const cs = rs ? await rs.json() : {};
+  ok(rs instanceof Response && rs.status === 403 && cs.ok === false && cs.categoria === 'agencia_suspensa' && cs.erro === 'Esta agência está suspensa. Fale com a B7.' && !!rs.headers.get('Access-Control-Allow-Origin'), 'suspensa: parceira inativa 403 agencia_suspensa');
+  ok(recusaSuspensa(AGENCIA_DESCONHECIDA, null)?.status === 503, 'suspensa: agência desconhecida 503');
+  ok(recusaSuspensa(PA, null)?.status === 503, 'suspensa: não deu para ler agencias 503');
+}
+// b7-auth (tarefa 4): agencia_primeiro_admin / agencia_derrubar só para admin pleno da B7
+const pleno = { papel: 'admin', eh_admin: true, financeiro: false };
+ok(podeGerenciarAgencias(pleno, AGENCIA_B7) === true, 'gerenciar: admin pleno da B7 pode');
+ok(podeGerenciarAgencias(pleno, PA) === false, 'gerenciar: admin de parceira não pode');
+ok(podeGerenciarAgencias(pleno, AGENCIA_DESCONHECIDA) === false && podeGerenciarAgencias(pleno, null) === false, 'gerenciar: agência desconhecida/nula não pode');
+ok(podeGerenciarAgencias({ ...pleno, financeiro: true }, AGENCIA_B7) === false, 'gerenciar: Financeiro da B7 não pode');
+ok(podeGerenciarAgencias({ ...pleno, eh_admin: false }, AGENCIA_B7) === false, 'gerenciar: sem eh_admin não pode');
+ok(podeGerenciarAgencias({ ...pleno, papel: 'coordenador' }, AGENCIA_B7) === false, 'gerenciar: não admin não pode');
+ok(podeGerenciarAgencias(null, AGENCIA_B7) === false, 'gerenciar: sem autor não pode');
+ok(validarAgenciaAlvo({ id: PA, ativa: true }, true) === null, 'alvo: parceira ativa ok');
+ok(validarAgenciaAlvo(null, true)?.status === 404, 'alvo: inexistente 404');
+ok(validarAgenciaAlvo({ id: AGENCIA_B7, ativa: true }, true)?.status === 400, 'alvo: B7 recusada (primeiro admin)');
+ok(validarAgenciaAlvo({ id: AGENCIA_B7, ativa: true }, false)?.status === 400, 'alvo: B7 recusada (derrubar)');
+ok(validarAgenciaAlvo({ id: PA, ativa: false }, true)?.status === 400, 'alvo: inativa recusada no primeiro admin');
+ok(validarAgenciaAlvo({ id: PA, ativa: false }, false) === null, 'alvo: inativa aceita no derrubar (chamado ao suspender)');
+// b7-auth (tarefa 4): vínculo com empresa só da própria agência (criar_usuario / alterar_conta)
+ok(recusaVinculos(PA, [], {}) === null, 'vínculos: lista vazia passa');
+ok(recusaVinculos(AGENCIA_B7, ['c1', 'c2'], { c1: AGENCIA_B7, c2: AGENCIA_B7 }) === null, 'vínculos: B7 com empresas da B7 passa');
+ok(recusaVinculos(PA, ['c1'], { c1: PA }) === null, 'vínculos: parceira com empresa dela passa');
+ok(recusaVinculos(PA, ['c1', 'c2'], { c1: PA, c2: AGENCIA_B7 })?.status === 403, 'vínculos: parceira com empresa da B7 403');
+ok(recusaVinculos(AGENCIA_B7, ['c1'], { c1: PA })?.status === 403, 'vínculos: B7 com empresa de parceira 403');
+ok(recusaVinculos(PA, ['cx'], {})?.status === 403, 'vínculos: empresa inexistente 403');
+ok(recusaVinculos(AGENCIA_DESCONHECIDA, ['c1'], { c1: PA })?.status === 503, 'vínculos: autor desconhecido 503');
 
 if (falhas) { console.log('\n' + falhas + ' falha(s)'); process.exit(1); }
 console.log('\nOK');
