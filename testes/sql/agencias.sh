@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Testa as migrações de agências parceiras (zzz396 a zzz401) num Postgres 16 local (e o ensaio de produção
+# Testa as migrações de agências parceiras (zzz396 em diante) num Postgres 16 local (e o ensaio de produção
 # e o destrava de emergência).
-# Esboço do banco real + definições reais dos ajudantes de papel, cada zzz aplicada 2× (idempotência),
-# depois cada testes/sql/agencias-*.test.sql. Tarefas novas só acrescentam arquivos.
+# Esboço do banco real + definições reais dos ajudantes de papel, cada zzz396..zzz401 aplicada 2× (idempotência),
+# depois os testes da etapa 1 (agencias-*.test.sql); então a zzz402 em diante pelo aplicador de verdade
+# (.github/publicar/aplicar-sql.sh: begin + arquivo + agencias_exigir_isolamento() + commit), de novo embrulhada
+# (idempotência), e os testes da etapa 2 (agencias-etapa2*.test.sql).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 BIN=/usr/lib/postgresql/16/bin; DIR=$(mktemp -d); PORTA=55441
@@ -20,16 +22,20 @@ saida=$(P -c "$(bash .github/publicar/ensaio-agencias.sh)" 2>&1 || true)
 if ! printf '%s' "$saida" | grep -q 'ENSAIO: {"protegidas" : 1, ' \
    || ! printf '%s' "$saida" | grep -q '"nomes_protegidas" : \["zz_ensaio()"\]' \
    || ! printf '%s' "$saida" | grep -q '"verificacao" : {"ok": true, ' \
-   || ! printf '%s' "$saida" | grep -Eq '"tempos" : \{"zzz396": [0-9]+, "zzz397": [0-9]+, "zzz398": [0-9]+, "zzz399": [0-9]+, "zzz400": [0-9]+, "zzz401": [0-9]+, "verificar": [0-9]+\}\}'; then
+   || ! printf '%s' "$saida" | grep -Eq '"tempos" : \{"zzz396": [0-9]+, "zzz397": [0-9]+, "zzz398": [0-9]+, "zzz399": [0-9]+, "zzz400": [0-9]+, "zzz401": [0-9]+, "zzz402": [0-9]+, "verificar": [0-9]+\}\}'; then
   printf '%s\n' "$saida" | head -5; echo "FALHOU: ensaio sem o resumo esperado"; exit 1
 fi
 [ "$(P -tAc "select to_regclass('public.agencias') is null
               and to_regprocedure('public.exige_nao_parceira()') is null
               and to_regprocedure('public.agencias_verificar()') is null
+              and to_regprocedure('public.agencias_listar()') is null
+              and to_regprocedure('public._modulos_efetivos_base(uuid)') is null
               and position('agencias' in pg_get_functiondef('public.zz_ensaio()'::regprocedure)) = 0")" = t ] \
   || { echo "FALHOU: o ensaio deixou mudanças"; exit 1; }
 P -c 'drop function public.zz_ensaio()'
 echo "ensaio: abortou com o resumo e não mudou nada"
+# etapa 2: definições realistas das funções que a zzz402 embrulha/destrava (antes das migrações, como no banco real)
+P -f testes/sql/esbocos-agencias-etapa2.sql >/dev/null
 for f in supabase/sql/zzz39[6-9]_*.sql supabase/sql/zzz40[01]_*.sql; do
   [ -f "$f" ] || continue
   P -f "$f" >/dev/null; P -f "$f" >/dev/null   # idempotente
@@ -38,6 +44,22 @@ done
 for t in testes/sql/agencias-*.test.sql; do
   [ -f "$t" ] || continue
   [ "$t" = testes/sql/agencias-emergencia.test.sql ] && continue   # roda abaixo, num banco novo
+  case "$t" in testes/sql/agencias-etapa2*) continue ;; esac     # roda depois da zzz402
+  P -f "$t"; echo "passou: $t"
+done
+# zzz402 em diante: pelo aplicador (embrulha e confere o isolamento na mesma transação), depois de novo embrulhada
+novas=(); for f in supabase/sql/zzz4[0-9][0-9]_*.sql; do [ -f "$f" ] || continue; n=$(basename "$f"); [ "${n:3:3}" -ge 402 ] && novas+=("$f"); done
+if [ ${#novas[@]} -gt 0 ]; then
+  B7_SQL_LOCAL="host=$DIR port=$PORTA user=postgres dbname=postgres" bash .github/publicar/aplicar-sql.sh "${novas[@]}" >/dev/null
+  for f in "${novas[@]}"; do
+    [ "$(P -tAc "select count(*) from public.b7_migracoes where arquivo = '$(basename "$f")'")" = 1 ] || { echo "FALHOU: $f não registrada"; exit 1; }
+    { echo 'begin;'; cat "$f"; printf '\n;\nselect public.agencias_exigir_isolamento();\ncommit;\n'; } > "$DIR/embrulhada.sql"
+    P -f "$DIR/embrulhada.sql" >/dev/null   # idempotente
+    echo "aplicada pelo aplicador e de novo: $f"
+  done
+fi
+for t in testes/sql/agencias-etapa2*.test.sql; do
+  [ -f "$t" ] || continue
   P -f "$t"; echo "passou: $t"
 done
 # destrava de emergência (supabase/sql/agencias-emergencia.sql): num banco NOVO só com o esboço (precisa do "antes")

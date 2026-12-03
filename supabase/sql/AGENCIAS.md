@@ -14,6 +14,7 @@ quando uma delas é quebrada.
 | `zzz399_agencias_rpcs.sql` | linha de guarda nas funções `security definer` que `authenticated` executa |
 | `zzz400_agencias_storage.sql` | `agencia_camada` em `storage.objects` |
 | `zzz401_agencias_verificacao.sql` | `agencias_verificar()` e a lista `agencias_funcoes_sem_guarda` |
+| `zzz402_agencias_etapa2.sql` | `agencias_exigir_isolamento()`, cadastro (`agencias_listar`, `agencia_salvar`, `minha_agencia_info`), módulos por agência (`_<nome>_base` + embrulho em `modulos_efetivos`/`modulos_niveis`/`tem_acesso_modulo`/`nivel_modulo`), chaves liberadas de `sistema_config`, guarda fora das RPCs de inicialização sem dado de cliente, perfil novo só em agência ativa |
 
 ---
 
