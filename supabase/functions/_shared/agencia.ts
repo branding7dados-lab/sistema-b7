@@ -49,15 +49,16 @@ export function recusaParceira(agenciaId: string | null): Response | null {
 
 /** Falso se qualquer lado for nulo: sem agência conhecida nunca é "a mesma". */
 export function mesmaAgencia(a: string | null, b: string | null): boolean {
-  return !!a && !!b && a === b;
+  return !!a && !!b && a !== AGENCIA_DESCONHECIDA && b !== AGENCIA_DESCONHECIDA && a === b;
 }
 
 export function ehB7(agenciaId: string | null): boolean {
   return agenciaId === AGENCIA_B7;
 }
 
-/** null se autor e alvo são da mesma agência; senão 403 (mesmo corpo/CORS de recusaParceira). */
+/** null se autor e alvo são da mesma agência; 503 se algum lado é AGENCIA_DESCONHECIDA; senão 403 (mesmo corpo/CORS de recusaParceira). */
 export function recusaCruzada(autorAg: string | null, alvoAg: string | null): Response | null {
+  if (autorAg === AGENCIA_DESCONHECIDA || alvoAg === AGENCIA_DESCONHECIDA) return resposta(503, 'Não foi possível confirmar a sua agência. Tente de novo.');
   if (mesmaAgencia(autorAg, alvoAg)) return null;
   return resposta(403, 'Recurso não liberado para a sua agência.');
 }

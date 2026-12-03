@@ -49,6 +49,14 @@ for (const [a, b, n] of [[PA, PB, 'A x B'], [PA, AGENCIA_B7, 'parceira x B7'], [
   const cc = rc ? await rc.json() : {};
   ok(rc instanceof Response && rc.status === 403 && cc.ok === false && cc.categoria === 'agencia' && cc.erro === 'Recurso não liberado para a sua agência.' && !!rc.headers.get('Access-Control-Allow-Origin'), 'recusaCruzada 403 (' + n + ')');
 }
+ok(mesmaAgencia(AGENCIA_DESCONHECIDA, AGENCIA_DESCONHECIDA) === false, 'mesmaAgencia: ? x ? falso');
+ok(mesmaAgencia(AGENCIA_DESCONHECIDA, AGENCIA_B7) === false, 'mesmaAgencia: ? x B7 falso');
+for (const [a, b, n2] of [[AGENCIA_DESCONHECIDA, AGENCIA_DESCONHECIDA, '? x ?'], [AGENCIA_B7, AGENCIA_DESCONHECIDA, 'B7 x ?'], [AGENCIA_DESCONHECIDA, PA, '? x parceira']]) {
+  const r5 = recusaCruzada(a, b);
+  const c5 = r5 ? await r5.json() : {};
+  ok(r5 instanceof Response && r5.status === 503 && c5.categoria === 'agencia' && c5.erro === 'Não foi possível confirmar a sua agência. Tente de novo.' && !!r5.headers.get('Access-Control-Allow-Origin'), 'recusaCruzada 503 (' + n2 + ')');
+}
+ok(recusaCruzada(AGENCIA_B7, PA)?.status === 403, 'recusaCruzada B7 x parceira 403');
 for (const l of ['livre', 'aprovacao', 'bloqueado']) {
   ok(limiteParaAgencia(PA, l) === 'livre', 'limite parceira => livre (' + l + ')');
   ok(limiteParaAgencia(AGENCIA_B7, l) === l, 'limite B7 mantém (' + l + ')');
