@@ -75,6 +75,15 @@ if (cd "$T" && bash "$A" supabase/sql/zzz925_teste_commit_na_linha.sql) >/dev/nu
 printf 'create function public.f926() returns int language plpgsql as $$\nbegin\n  return 1;\nend;\n$$;\n' > "$T/supabase/sql/zzz926_teste_plpgsql.sql"
 (cd "$T" && bash "$A" supabase/sql/zzz926_teste_plpgsql.sql) >/dev/null || falha "begin de plpgsql sem ; é aplicado"
 [ "$(P "select count(*) from b7_migracoes where arquivo = 'zzz926_teste_plpgsql.sql'")" = "1" ] || falha "plpgsql registrada"
+# a migração que CRIA a função de exigência (como a zzz402) também é conferida por ela, na mesma transação
+P "drop function public.agencias_exigir_isolamento()"
+printf 'create function public.agencias_exigir_isolamento() returns void language plpgsql as $$ begin if to_regclass($q$public.vazou$q$) is not null then raise exception $q$vazou$q$; end if; end; $$;\ncreate table vazou (n int);\n' > "$T/supabase/sql/zzz927_teste_cria_exigencia.sql"
+if (cd "$T" && bash "$A" supabase/sql/zzz927_teste_cria_exigencia.sql) >/dev/null 2>&1; then falha "a que cria a exigência e vaza é recusada"; fi
+[ "$(P "select to_regprocedure('public.agencias_exigir_isolamento()') is null and to_regclass('public.vazou') is null")" = "t" ] || falha "a que cria a exigência e vaza volta inteira"
+# sem a função (antes da zzz402), a migração limpa aplica normalmente
+echo "create table limpa_928 (n int);" > "$T/supabase/sql/zzz928_teste_sem_exigencia.sql"
+(cd "$T" && bash "$A" supabase/sql/zzz928_teste_sem_exigencia.sql) >/dev/null || falha "sem a função de exigência, a limpa aplica"
+[ "$(P "select to_regclass('public.limpa_928') is not null")" = "t" ] || falha "sem a função, a limpa criou a tabela"
 # zzz401 e anteriores: nada muda (begin/commit próprios continuam valendo)
 printf 'begin;\ncreate table antiga_350 (n int);\ncommit;\n' > "$T/supabase/sql/zzz350_teste_antiga.sql"
 (cd "$T" && bash "$A" supabase/sql/zzz350_teste_antiga.sql) >/dev/null || falha "zzz350 com begin/commit próprios ainda aplica"

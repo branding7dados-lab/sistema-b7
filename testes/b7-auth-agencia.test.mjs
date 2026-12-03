@@ -118,14 +118,18 @@ const iSR = sa.indexOf("if (acao === 'seg_resetar') {");
 ok(iSR > 0 && iSR < sa.indexOf('nivelSuper(') && iSR < sa.indexOf('DF.acaoAdmin('), 'seg_resetar: recusa antes da checagem de super e do reset');
 /* caminho autenticado: agência suspensa barrada logo depois do autorAg */
 const iAut = src.indexOf('const autorAg = await agenciaDe(sb, autor.id)');
-const iSusp = src.indexOf('agenciaSuspensa(admin(), autor.id)');
+const iSusp = src.indexOf('agenciaSuspensa(admin(), autor.id, autorAg)');
 ok(iSusp > iAut && iSusp < src.indexOf("if (acao === 'meu_avatar') {"), 'sessão de agência suspensa barrada antes de qualquer ação autenticada');
+ok(!/agenciaDe\(/.test(src.slice(iAut + 'const autorAg = await agenciaDe(sb, autor.id)'.length, iSusp)), 'a suspensão reusa o autorAg (uma leitura de perfis só)');
+const fnSusp = src.slice(src.indexOf('async function agenciaSuspensa('), src.indexOf('async function auditar('));
+ok(/agLida === undefined \? await agenciaDe\(sb, perfilId\) : agLida/.test(fnSusp) && /recusaSuspensa\(ag, ativa\)/.test(fnSusp),
+  'agenciaSuspensa: usa a agência já lida e continua fechando (503) quando ela é desconhecida');
 /* fix round 3: TODO ramo que chama quemChamou confere a suspensão logo depois (service role) */
 const chamadasQC = [...src.matchAll(/const (\w+) = await quemChamou\(req\);/g)];
 ok(chamadasQC.length >= 4, 'ramos com quemChamou encontrados (' + chamadasQC.length + ')');
 for (const m of chamadasQC) {
   const depois = src.slice(m.index, m.index + 700);
-  const re = new RegExp('agenciaSuspensa\\(admin\\(\\), ' + m[1] + '\\.id\\)');
+  const re = new RegExp('agenciaSuspensa\\(admin\\(\\), ' + m[1] + '\\.id(, \\w+Ag)?\\)');
   ok(re.test(depois), 'suspensão conferida depois de quemChamou (' + m[1] + ' @' + src.slice(0, m.index).split('\n').length + ')');
 }
 ok((src.match(/if \(acao === 'meu_perfil'\) \{/g) || []).length === 1, 'meu_perfil: um ramo só (o duplicado morto saiu)');

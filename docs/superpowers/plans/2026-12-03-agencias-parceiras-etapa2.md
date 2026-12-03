@@ -82,7 +82,7 @@
     - Os módulos são validados contra a lista de `zzz393` (`c_modulos`), com nome entre 1 e 80 letras.
   - **`public.minha_agencia_info() returns jsonb`**, para qualquer usuário autenticado: `{id, nome, parceira boolean, modulos text[], recursos jsonb, ativa boolean}` da própria agência. Vai sem guarda e entra em `agencias_funcoes_sem_guarda` com o motivo "só a própria agência".
   - **`modulos_efetivos(uuid)`, `tem_acesso_modulo(text)` e `nivel_modulo(text)`** passam a cruzar com `agencia_tem_modulo(<módulo>)`. Recriar a partir da definição em produção, como na zzz394. Para a B7 o resultado é idêntico.
-  - **`sistema_config`:** a `agencia_camada` dessa tabela passa a ser `using (not (select sou_parceira()) or chave = any (array['aparencia','modulos_desligados','recursos','ia','novidades','novidades_ocultas','atualizacao']))`, só leitura. A escrita continua fechada para parceira.
+  - **`sistema_config`:** a `agencia_camada` dessa tabela passa a ser `using (not (select sou_parceira()) or chave = any (array['aparencia','modulos_desligados','recursos','ia','novidades_ocultas','atualizacao']))`, só leitura. A escrita continua fechada para parceira.
   - **RPCs de inicialização liberadas para parceira:** tirar a linha de guarda pela regex do cabeçalho da `zzz399` e registrar cada uma em `agencias_funcoes_sem_guarda` com o motivo.
     - `sistema_avisos()`: sem dado de cliente. Confirmar lendo a definição em produção.
     - `textos_padrao()`: textos globais.

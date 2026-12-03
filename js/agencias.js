@@ -9,7 +9,8 @@
        a senha provisória aparece uma vez (B7.Usuarios.mostrarSenha);
      • Editar: nome e módulos;
      • Suspender: agencia_salvar(ativa=false) e depois agencia_derrubar;
-       Reativar: agencia_salvar(ativa=true) e depois agencia_religar.
+       Reativar: agencia_salvar(ativa=true) e depois agencia_religar;
+       Encerrar sessões (só na suspensa): agencia_derrubar de novo.
    O agencia_salvar regrava nome e módulos: quem só muda a situação manda
    os dois como estão.
    ===================================================================== */
@@ -34,7 +35,9 @@ B7.Agencias = (function () {
         /* sem ninguém (o primeiro administrador falhou): dá para criar daqui */
         (a.ativa && !(Number(a.usuarios) > 0) ? '<button type="button" class="b fina pri" data-ag-admin>Criar administrador</button>' : '') +
         (a.ativa ? '<button type="button" class="b fina perigo" data-ag-suspender>Suspender</button>'
-          : '<button type="button" class="b fina contorno" data-ag-reativar>Reativar</button>') + '</div>' +
+          : '<button type="button" class="b fina contorno" data-ag-reativar>Reativar</button>' +
+            /* suspensa: derrubar de novo (idempotente) quem ainda ficou com sessão */
+            '<button type="button" class="b fina contorno" data-ag-encerrar>Encerrar sessões</button>') + '</div>' +
     '</article>';
   }
 
@@ -59,6 +62,7 @@ B7.Agencias = (function () {
       const adm = el.querySelector('[data-ag-admin]'); if (adm) adm.onclick = () => janelaAdmin(a, recarregar);
       const sus = el.querySelector('[data-ag-suspender]'); if (sus) sus.onclick = () => situacao(a, false, recarregar);
       const rea = el.querySelector('[data-ag-reativar]'); if (rea) rea.onclick = () => situacao(a, true, recarregar);
+      const enc = el.querySelector('[data-ag-encerrar]'); if (enc) enc.onclick = () => encerrar(a, enc);
     });
   }
 
@@ -115,6 +119,7 @@ B7.Agencias = (function () {
       '<span class="rot">Módulos liberados</span>' +
       '<div class="ag-mods-grade">' + MODULOS().map(md => '<label class="ag-mod"><input type="checkbox" data-ag-mod="' + esc(md.id) + '"' +
         (marcados.includes(md.id) ? ' checked' : '') + '><span>' + esc(md.rotulo) + '</span></label>').join('') + '</div>' +
+      '<p class="ag-aviso" data-ag-etapas>Liberação por etapas: os módulos marcados já aparecem para a agência, mas ainda não funcionam para ela. Clientes, Linha editorial e Roteiros chegam nas próximas etapas.</p>' +
       (nova ? '<span class="rot">Primeiro administrador</span>' + camposAdmin()
         : '<p class="ag-aviso">As mudanças de módulos valem quando a equipe da agência abrir o sistema de novo.</p>') +
       '<p class="ajuda erro-txt" data-ag-erro></p>' +
@@ -175,6 +180,18 @@ B7.Agencias = (function () {
       B7.UI.toast((ativa ? 'A agência foi reativada, mas as contas não foram liberadas. ' : 'A agência foi suspensa, mas as contas não saíram todas. ') + ((e && e.message) || ''),
         { tipo: 'erro', tempo: 12000, acao: 'Tentar de novo', aoClicar: () => contas(a, ativa) });
     }
+  }
+
+  /* agência suspensa: encerra de novo as sessões das contas dela (agencia_derrubar pode repetir) */
+  async function encerrar(a, bt) {
+    bt.disabled = true;
+    try {
+      await B7.DB.chamarAuth({ acao: 'agencia_derrubar', agencia_id: a.id });
+      B7.UI.toast('Sessões da agência encerradas.');
+    } catch (e) {
+      B7.UI.toast('Não foi possível encerrar as sessões. ' + ((e && e.message) || ''), { tipo: 'erro' });
+    }
+    bt.disabled = false;
   }
 
   return { montar };

@@ -19,9 +19,10 @@ as $$
 declare n integer;
 begin
   if p_ids is null or cardinality(p_ids) = 0 then
-    -- mesmo sem ninguém, toca nas duas tabelas: falta de permissão em auth.* aparece já na aplicação
-    delete from auth.refresh_tokens where false;
-    delete from auth.sessions where false;
+    -- mesmo sem ninguém, toca nas duas tabelas (delete + leitura de user_id, como o caminho de verdade):
+    -- falta de permissão em auth.* aparece já na aplicação
+    delete from auth.refresh_tokens where user_id = any ('{}'::text[]);
+    delete from auth.sessions where user_id = any ('{}'::uuid[]);
     return 0;
   end if;
   /* refresh_tokens.user_id é texto; os de sessão também caem pelo cascade de session_id */

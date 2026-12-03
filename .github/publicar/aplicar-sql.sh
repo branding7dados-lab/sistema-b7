@@ -92,11 +92,10 @@ for a in "${lista[@]}"; do
       || grep -Eiq ';[[:space:]]*(commit|rollback)([[:space:]]+(work|transaction))?[[:space:]]*;' "$a"; then
       echo "::error::$nome tem begin/commit/rollback próprio — da zzz402 em diante o aplicador envolve a transação; tire essas linhas"; exit 1
     fi
-    ex=$(sql "select (to_regprocedure('public.agencias_exigir_isolamento()') is not null)::int as t;" || echo ERRO)
-    if printf '%s' "$ex" | grep -q ERRO; then echo "::error::não consegui falar com o banco"; exit 1; fi
     alvo=$(mktemp); tmps+=("$alvo")
+    # a existência da função é decidida DEPOIS do arquivo, na mesma transação: a migração que a cria (zzz402) também é conferida
     { printf 'begin;\n'; cat "$a"; printf '\n;\n'
-      if printf '%s' "$ex" | grep -Eq '(^|[^0-9])1([^0-9]|$)'; then printf 'select public.agencias_exigir_isolamento();\n'; fi
+      printf 'do $$ begin if to_regprocedure($f$public.agencias_exigir_isolamento()$f$) is not null then perform public.agencias_exigir_isolamento(); end if; end $$;\n'
       printf 'commit;\n'; } > "$alvo"
   fi
   echo "▶ aplicando $nome"

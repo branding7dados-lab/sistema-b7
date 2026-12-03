@@ -398,9 +398,10 @@ async function encerrarSessoes(ids: string[]): Promise<number | null> {
 }
 
 /* etapa 2 (agências): agência suspensa não entra (login, ponte, 2 etapas). B7 nem lê agencias. */
+/* agLida: a agência já lida de perfilId (agenciaDe), para não ler perfis de novo */
 // deno-lint-ignore no-explicit-any
-async function agenciaSuspensa(sb: any, perfilId: string): Promise<Response | null> {
-  const ag = await agenciaDe(sb, perfilId);
+async function agenciaSuspensa(sb: any, perfilId: string, agLida?: string | null): Promise<Response | null> {
+  const ag = agLida === undefined ? await agenciaDe(sb, perfilId) : agLida;
   let ativa: boolean | null = null;
   if (ag && ag !== AGENCIA_B7 && ag !== AGENCIA_DESCONHECIDA) {
     const { data, error } = await sb.from('agencias').select('ativa').eq('id', ag).maybeSingle();
@@ -975,7 +976,7 @@ Deno.serve(comCors(async (req) => {
     /* etapa 2: agência de quem chamou, lida do banco (service role); '?' recusa (503) o que mexe em outra conta */
     const autorAg = await agenciaDe(sb, autor.id);
     /* agência suspensa não usa nada daqui, nem a própria conta (B7 nunca fica inativa: agencia_salvar recusa) */
-    const suspensaAutor = await agenciaSuspensa(admin(), autor.id);
+    const suspensaAutor = await agenciaSuspensa(admin(), autor.id, autorAg);
     if (suspensaAutor) return suspensaAutor;
     // =================================================================
     // MINHA FOTO

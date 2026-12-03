@@ -138,7 +138,7 @@ create trigger perfis_agencia_ativa before insert on public.perfis
 drop policy if exists agencia_camada on public.sistema_config;
 create policy agencia_camada on public.sistema_config as restrictive for all to public
   using (not (select public.sou_parceira())
-         or chave = any (array['aparencia', 'modulos_desligados', 'recursos', 'ia', 'novidades', 'novidades_ocultas', 'atualizacao']))
+         or chave = any (array['aparencia', 'modulos_desligados', 'recursos', 'ia', 'novidades_ocultas', 'atualizacao']))
   with check ((select not public.sou_parceira()));
 drop policy if exists agencia_camada_apagar on public.sistema_config;
 create policy agencia_camada_apagar on public.sistema_config as restrictive for delete to public
@@ -152,7 +152,7 @@ declare
   velho constant text := $v$execute format('select count(*) from %s', r.oid::regclass) into n;$v$;
   novo constant text := $v$execute format('select count(*) from %s%s', r.oid::regclass,  /* zzz402: chaves liberadas de sistema_config */
               case when r.oid = to_regclass('public.sistema_config')
-                   then ' where not (chave = any (array[''aparencia'', ''modulos_desligados'', ''recursos'', ''ia'', ''novidades'', ''novidades_ocultas'', ''atualizacao'']))'
+                   then ' where not (chave = any (array[''aparencia'', ''modulos_desligados'', ''recursos'', ''ia'', ''novidades_ocultas'', ''atualizacao'']))'
                    else '' end) into n;$v$;
 begin
   d := pg_get_functiondef('public.agencias_verificar()'::regprocedure);

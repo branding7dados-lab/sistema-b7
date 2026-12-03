@@ -25,7 +25,7 @@ const SESSOES = {
 const nav = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
 
 /* abrir({ sessao, agencia, recusar }) — recusar: as leituras globais que o banco pode recusar à parceira (42501) */
-let AGS = [], pedidos = [], auth = [];
+let AGS = [], pedidos = [], auth = [], falharDerrubar = false;
 async function abrir({ sessao, agencia, recusar = false, larg = 1360, alt = 900 }) {
   const ctx = await nav.newContext({ viewport: { width: larg, height: alt }, deviceScaleFactor: process.env.PRINT ? 2 : 1 });
   await ctx.route(/supabase\.co\//, async rota => {
@@ -35,6 +35,7 @@ async function abrir({ sessao, agencia, recusar = false, larg = 1360, alt = 900 
     if (url.pathname.includes('/functions/v1/b7-auth')) {
       const c = JSON.parse(req.postData() || '{}'); auth.push(c);
       if (c.acao === 'agencia_primeiro_admin') return json({ ok: true, id: 'p9', username: c.username, senha: 'Prov-1234-xyz', nome: c.nome });
+      if (c.acao === 'agencia_derrubar' && falharDerrubar) return json({ erro: 'Falha ao encerrar sessões.' }, 503);
       if (c.acao === 'agencia_derrubar' || c.acao === 'agencia_religar') return json({ ok: true, contas: 2, sessoes: 1 });
       if (c.acao === 'seg_status') return json({ politica: 'ninguem' });
       return json({ ok: true });
@@ -164,6 +165,7 @@ for (const p of ['admin', 'coordenador']) {
   await pg.click('[data-ag-nova]'); await pg.waitForSelector('.ag-janela #ag-nome', { timeout: 4000 }).catch(() => null);
   const caixas = await pg.$$eval('.ag-janela [data-ag-mod]', l => l.map(e => e.checked));
   ok(caixas.length === 18 && caixas.every(c => !c), 'nova agência: as 18 caixas de módulo vêm desmarcadas');
+  ok(/Liberação por etapas/.test(await texto(pg, '.ag-janela [data-ag-etapas]')), 'nova agência: avisa da liberação por etapas');
   ok(!!(await pg.$('.ag-janela #ag-adm-nome')) && !!(await pg.$('.ag-janela #ag-adm-usuario')), 'nova agência: pede o primeiro administrador (nome e usuário)');
   await print(pg, 'agencias-nova');
   await pg.click('.ag-janela [data-ag-salvar]'); await pg.waitForTimeout(300);
@@ -186,6 +188,8 @@ for (const p of ['admin', 'coordenador']) {
   ok(await pg.$eval('#ag-nome', e => e.value) === 'Agência Alfa' && await pg.$eval('[data-ag-mod="clientes"]', e => e.checked) && await pg.$eval('[data-ag-mod="linhas"]', e => e.checked) &&
     !(await pg.$eval('[data-ag-mod="roteiros"]', e => e.checked)) && !(await pg.$('.ag-janela #ag-adm-nome')), 'editar abre o nome e os módulos marcados, sem o administrador');
   ok(/valem quando a equipe da agência abrir o sistema de novo/.test(await texto(pg, '.ag-janela')), 'editar avisa quando os módulos novos passam a valer');
+  ok(/Liberação por etapas/.test(await texto(pg, '.ag-janela [data-ag-etapas]')) && (await pg.$$('.ag-janela [data-ag-mod]')).length === 18,
+    'editar avisa da liberação por etapas e mantém as 18 caixas');
   await pg.check('[data-ag-mod="roteiros"]'); await pg.click('.ag-janela [data-ag-salvar]'); await pg.waitForTimeout(600);
   const ed = pedidos.filter(p => p[0] === 'agencia_salvar').pop()[1];
   ok(ed.p_id === 'ag1' && igual(ed.p_modulos, ['clientes', 'linhas', 'roteiros']) && ed.p_nome === 'Agência Alfa', 'editar salva os módulos novos (' + JSON.stringify(ed) + ')');
@@ -205,6 +209,17 @@ for (const p of ['admin', 'coordenador']) {
     'confirmar: agencia_salvar com ativa=false, mantendo nome e módulos');
   ok(der && der.agencia_id === 'ag1', 'e depois agencia_derrubar da agência');
   ok(/Suspensa/.test(await texto(pg, '[data-ag="ag1"]')) && !!(await pg.$('[data-ag="ag1"] [data-ag-reativar]')), 'a linha mostra "Suspensa" e o botão "Reativar"');
+  ok(!!(await pg.$('[data-ag="ag1"] [data-ag-encerrar]')) && !(await pg.$('[data-ag="ag3"] [data-ag-encerrar]')), '"Encerrar sessões" só na linha suspensa');
+  /* encerrar sessões de novo: agencia_derrubar (idempotente), aviso de sucesso e de falha */
+  const nE = auth.length;
+  await pg.click('[data-ag="ag1"] [data-ag-encerrar]'); await pg.waitForTimeout(500);
+  ok(auth.slice(nE).filter(a => a.acao === 'agencia_derrubar' && a.agencia_id === 'ag1').length === 1 && /Sessões da agência encerradas/.test(await texto(pg, '#toasts')),
+    'encerrar sessões chama agencia_derrubar e avisa');
+  falharDerrubar = true;
+  await pg.click('[data-ag="ag1"] [data-ag-encerrar]'); await pg.waitForTimeout(500);
+  falharDerrubar = false;
+  ok(/Não foi possível encerrar as sessões\. Falha ao encerrar sessões/.test(await texto(pg, '#toasts .toast.erro')) && /Suspensa/.test(await texto(pg, '[data-ag="ag1"]')),
+    'falha ao encerrar: aviso de erro com o motivo, a agência continua suspensa');
   const nA2 = auth.length;
   await pg.click('[data-ag="ag1"] [data-ag-reativar]'); await pg.waitForTimeout(400);
   await pg.$$eval('.fundo-modal .acoes .b.pri, .fundo-modal .acoes .b.perigo', l => l.length && l[l.length - 1].click()); await pg.waitForTimeout(800);

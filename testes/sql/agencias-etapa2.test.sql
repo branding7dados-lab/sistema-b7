@@ -215,9 +215,10 @@ begin
 end $$;
 
 -- ===== 5) sistema_config: a parceira lê só as chaves liberadas e não escreve =====
-delete from sistema_config where chave in ('aparencia', 'modulos_desligados', 'limites_admin', 'recado', 'textos');
+delete from sistema_config where chave in ('aparencia', 'modulos_desligados', 'limites_admin', 'recado', 'textos', 'novidades');
 insert into sistema_config (chave, valor) values ('aparencia', '{"p": "b7"}'), ('modulos_desligados', '{}'),
-  ('limites_admin', '{"x": 1}'), ('recado', '"oi"'), ('textos', '{"portal_a": "A", "b": "B"}');
+  ('limites_admin', '{"x": 1}'), ('recado', '"oi"'), ('textos', '{"portal_a": "A", "b": "B"}'),
+  ('novidades', '[{"id": "b7-interna", "titulo": "texto interno da B7"}]');
 -- permissiva provisória de escrita: prova que é a camada (e não a falta de permissiva) que fecha a escrita da parceira
 create policy zz_e2_escreve on sistema_config for all to authenticated using (true) with check (true);
 do $$
@@ -225,6 +226,12 @@ declare r text;
 begin
   r := pg_temp.passa('00000000-0000-0000-0000-0000000402b1', $q$select string_agg(chave, ',' order by chave) from public.sistema_config$q$);
   assert r = 'aparencia,modulos_desligados', 'parceira lê só as liberadas: ' || r::text;
+  -- novidades da B7 (texto interno) ficam fechadas para a parceira (spec §5)
+  r := pg_temp.passa('00000000-0000-0000-0000-0000000402b1',
+    $q$select count(*)::text from public.sistema_config where chave = 'novidades'$q$);
+  assert r = '0', 'parceira não lê novidades da B7: ' || r::text;
+  assert pg_temp.passa('00000000-0000-0000-0000-0000000402a1',
+    $q$select count(*)::text from public.sistema_config where chave = 'novidades'$q$) = '1', 'B7 lê novidades';
   r := pg_temp.passa('00000000-0000-0000-0000-0000000402a1',
     $q$select string_agg(chave, ',' order by chave) from public.sistema_config where chave in ('aparencia','limites_admin','recado')$q$);
   assert r = 'aparencia,limites_admin,recado', 'B7 lê tudo: ' || r::text;
