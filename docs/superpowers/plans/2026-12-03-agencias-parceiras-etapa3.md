@@ -77,43 +77,72 @@
 - [ ] **Step 5:** o controlador (não o implementador) dispara `inventario.yml` com `ref=claude/gallant-tesla-ltuptf` e `varredura=true`, baixa o artifact e commita `docs/agencias/varredura.json`. É só leitura, como o inventário da etapa 1, e roda só com o OK do Yury, pedido junto com a aprovação deste plano.
 - [ ] **Step 6:** commit.
 
-### Task 2: B7 cega para parceira no código que roda como dono
+### Task 2: B7 cega para parceira no código que roda como dono (banco)
+
+> Revisada depois da varredura (ver o ledger, "Ruling T2-dono"). A varredura achou 219 funções `security definer` que tocam dados de cliente, todas do `postgres`, que tem `bypassrls`. Corrigir os corpos um a um não é viável: são corpos de produção que não podem ser impressos. A solução é sistêmica: essas funções passam a pertencer a um papel **sem** `bypassrls`, e a camada restritiva passa a valer dentro delas.
 
 **Files:**
-- Create: `supabase/sql/zzz404_agencias_b7_cega.sql`
-- Modify: as edge functions listadas em `varredura-edge.md`. Pelo levantamento: `supabase/functions/_shared/assistente.ts`, `_shared/otto-demandas.ts`, `_shared/otto-extras.ts`, `_shared/ia/voz.ts`.
-- Modify: `supabase/sql/zzz401_agencias_verificacao.sql` **não**. A fase nova entra por substituição conferida dentro da zzz404, como a zzz402 fez.
-- Test: `testes/sql/agencias-etapa3-b7cega.test.sql`, `testes/b7-edge-agencia.test.mjs`
+- Create: `supabase/sql/zzz404_agencias_dono.sql`
+- Modify: `supabase/sql/AGENCIAS.md` (regra nova: toda função `security definer` nova em `public` é do `agencias_dono`, a menos que esteja na lista de exceções com o motivo)
+- Test: `testes/sql/agencias-etapa3-dono.test.sql`, ligado em `testes/sql/agencias.sh`
 
 **Interfaces:**
-- Consumes: `varredura.json` (tarefa 1), `clientes_da_minha_agencia()` (zzz397).
+- Consumes: `docs/agencias/varredura.json` (só como referência para o teste; a migração decide pelo catálogo do banco em que roda), `clientes_da_minha_agencia()`, `agencia_livre()`, `cliente_orfao()` (zzz397), e o fecho das políticas que `agencias_verificar` já calcula (zzz401: `nomes_fecho`).
 - Produces:
-  - `public.clientes_b7()`: `setof uuid`, stable, security definer, os ids de `clientes` com `agencia_id = B7`, e não executável por `authenticated`. Para rotinas sem sessão.
-  - Regra de filtro por tipo de função:
-    - **função chamada com sessão** (RPC guardada, porque só B7 passa): o acesso a `clientes`/client_id ganha `in (select public.clientes_da_minha_agencia())`;
-    - **rotina agendada, gatilho e site** (sem sessão): ganha `in (select public.clientes_b7())`;
-    - **`site_clientes`, `site_numeros`**: só B7;
-    - **`clientes_site_avatar`**: só quando `new.agencia_id = B7`;
-    - **`_cliente_avisar_b7` e `_conferir_permissoes_diario`**: avisam só admins da agência do cliente. A B7 nunca recebe aviso de cliente de parceira.
-  - Edge: toda leitura de `clientes` com `service_role` nesses arquivos ganha `.eq('agencia_id', AGENCIA_B7)`. As tabelas com cliente são filtradas pelos ids de clientes B7 já lidos.
-  - Fase 3 de `agencias_verificar()`:
-    - cria em `cli_p` o nome-marcador `zzverif-<uuid curto>` e uma linha em cada tabela com cliente que a varredura listou;
-    - finge ser o admin B7 e chama cada função da lista `agencias_funcoes_marcador` (nova, só do dono: nome, args e chamada de exemplo com valores padrão, como o mês corrente);
-    - exige que `resultado::text` não contenha o marcador nem o uuid de `cli_p`;
-    - para as rotinas agendadas que escrevem notificações, roda a rotina e exige 0 notificações para perfis B7 que citem o marcador.
+  - **Papel `agencias_dono`**: `nologin`, `nobypassrls`, `noinherit`, sem membro nenhum. `grant agencias_dono to postgres` para o postgres poder fazer `alter ... owner to`.
+  - **Privilégios do `agencias_dono`**, concedidos por laço. Em cada tabela, view, sequência e função dos esquemas `public`, `storage`, `auth`, `extensions`, `net`, `cron` e `vault`, ele recebe os privilégios que o `postgres` tem, só os que o `postgres` puder conceder (`has_*_privilege` mais a opção de conceder). Também ganha `usage` nesses esquemas. O que não puder ser concedido entra numa lista `negados` (só nomes).
+  - **Permissiva `agencias_dono_tudo`** `for all to agencias_dono using (true) with check (true)` em toda tabela com RLS de `public` e em `storage.objects`. Dentro das funções, a semântica de hoje continua: elas enxergam tudo o que enxergavam, menos o que a camada restritiva corta.
+  - **Tabela `public.agencias_funcoes_dono_postgres(funcao regprocedure primary key, motivo text not null)`**: só do dono, com RLS e sem grants. São as exceções que continuam do `postgres`:
+    - o fecho das políticas e os ajudantes de agência (`minha_agencia`, `sou_parceira`, `agencia_tem_modulo`, `cliente_da_minha_agencia`, `clientes_da_minha_agencia`, `agencia_livre`, `cliente_orfao`, `exige_nao_parceira`, `meu_papel`, `sou_*`, `posso_ver_cliente`, `minhas_empresas`, ...), motivo "fecho das políticas";
+    - as que precisam enxergar as agências todas: `agencias_listar`, `agencia_salvar`, `agencias_verificar`, `agencias_exigir_isolamento`, `minha_agencia_info`, `minha_sessao`, `auth_encerrar_sessoes`;
+    - as liberadas sem guarda (`agencias_funcoes_sem_guarda`);
+    - toda função cujo corpo toca um objeto da lista `negados`, motivo "privilégio que o postgres não repassa".
+  - **Troca de dono**: toda função `security definer` de `public` do `postgres`, fora de extensão e fora das exceções, passa a ser do `agencias_dono` (`alter function ... owner to agencias_dono`). Isso inclui funções de gatilho e de rotina agendada.
+  - **Camada sem sessão dentro do `agencias_dono`**: hoje, sem sessão (`auth.uid()` nulo), a camada é livre. Uma rotina agendada do `agencias_dono` passa a enxergar só a B7. A expressão da `agencia_camada` é refeita pelo mesmo laço da zzz397, nas tabelas com cliente e em `clientes`:
+    - com cliente: `((select agencia_livre()) and current_user <> 'agencias_dono') or <col> in (select clientes_da_minha_agencia()) or (current_user = 'agencias_dono' and auth.uid() is null and <col> in (select clientes_b7())) or ((select not sou_parceira()) and (<col> is null or cliente_orfao(<col>)))`;
+    - `clientes`: o mesmo padrão com `agencia_id`.
+  - **`public.clientes_b7()`**: `setof uuid`, stable, security definer, dono `postgres`, entra nas exceções. Devolve os ids de `clientes` com `agencia_id = B7`. Não é executável por `authenticated` nem por `anon`, só por `agencias_dono`.
+  - **Gatilhos que escrevem em tabela da B7 a partir de cliente de parceira** passam a checar `new.agencia_id = B7` (o do `clientes_site_avatar`). Com o dono novo, um gatilho que tente escrever numa tabela fechada para parceira **falha** o insert da parceira em vez de vazar. É falha fechada, e o teste mostra qual.
+  - **`agencias_verificar()`**, estendida por substituição conferida como na zzz402:
+    - **estrutural**: toda função `security definer` de `public` do `postgres`, fora de extensão, está em `agencias_funcoes_dono_postgres`. Senão é erro, e uma função nova esquecida falha a migração;
+    - **marcador**: o cliente `cli_p` ganha o nome `zzverif-<8 hex>`, e uma linha em cada tabela com cliente que aceite inserir só com `client_id` (as outras são puladas e contadas). Como admin B7, chama cada função de `agencias_funcoes_marcador(funcao regprocedure, chamada text)` (só do dono; a zzz404 a preenche com as funções sem argumento ou só com argumentos de data/mês do catálogo, chamada com `now()`/mês corrente) e exige que `resultado::text` não contenha o marcador nem o uuid de `cli_p`. Erro da função conta como "pulada", não como vazamento, e entra na saída com a contagem.
+  - Saída nova no JSON da verificação: `dono: {trocadas, excecoes, negados, marcador_chamadas, marcador_puladas}`, só contagens e nomes.
 
-- [ ] **Step 1:** teste SQL. Com uma parceira e um cliente dela (com marcador) e um cliente B7:
-  - a. `gestao_contratado` (ou a primeira da lista) como admin B7 não devolve o marcador;
-  - b. a mesma função devolve o cliente B7;
-  - c. `site_clientes()` sem sessão não devolve o marcador;
-  - d. atualizar o logo do cliente da parceira não muda `site_itens`;
-  - e. `_cliente_avisar_b7` para o cliente da parceira não cria notificação para nenhum perfil B7;
-  - f. `agencias_verificar()` acusa erro se uma função da lista devolver o marcador (testar com uma função falsa que vaza).
+- [ ] **Step 1:** teste SQL. Monta uma parceira P com cliente `cp` (nome-marcador) e uma linha dele em `produtos`, mais um cliente B7 `cb`. Cria uma função de teste `security definer` "da B7" `zz_lista_clientes()` que devolve `array_agg(nome) from clientes`, e uma rotina `zz_cron_conta()` que devolve `count(*) from produtos`. Depois aplica a zzz404 e confere:
+  - a. `zz_lista_clientes()` como admin B7: tem `cb` e não tem `cp`;
+  - b. a mesma função como admin de P: tem `cp` e não tem `cb`;
+  - c. `zz_cron_conta()` sem sessão: conta só as linhas de `cb`;
+  - d. as duas funções agora são do `agencias_dono`; `minha_agencia()` continua do `postgres`;
+  - e. `agencias_verificar()` dá ok;
+  - f. criar outra função `security definer` do `postgres` sem exceção faz `agencias_verificar()` acusar erro;
+  - g. uma função de teste que vaza o marcador (lê `clientes` via `clientes_b7` invertido, ou outra forma de forçar) faz a fase do marcador acusar erro;
+  - h. update do logo de `cp` não muda `site_itens`.
 - [ ] **Step 2:** o teste falha.
-- [ ] **Step 3:** escrever a zzz404. Um bloco `do` percorre a lista fixa de funções (vinda de `varredura.json`), aplica a substituição conferida no corpo do ar e falha se a contagem não bater. Depois cria `clientes_b7()` e `agencias_funcoes_marcador` com os exemplos, e estende `agencias_verificar`. Toda função da lista entra em `agencias_funcoes_marcador`, ou num comentário no arquivo com o motivo de ficar de fora (por exemplo, devolve só contagens agregadas sem cliente).
-- [ ] **Step 4:** teste de edge `testes/b7-edge-agencia.test.mjs`, só no fonte: cada `.from('clientes')` nos arquivos da lista é seguido de `.eq('agencia_id'` no mesmo encadeamento.
-- [ ] **Step 5:** `bash testes/sql/agencias.sh` passa, incluindo o teste novo. A contagem B7 das funções alteradas é igual antes e depois, num cliente B7 de teste.
-- [ ] **Step 6:** commit.
+- [ ] **Step 3:** escrever a zzz404, sem begin/commit. A ordem é: papel, privilégios, permissivas, `clientes_b7`, exceções, troca de dono, camada, gatilho do site, verificação.
+- [ ] **Step 4:** `bash testes/sql/agencias.sh` e `bash testes/sql/aplicar.sh` passam. O teste antigo da etapa 1, que compara a B7 antes e depois (`paridade`), continua igual.
+- [ ] **Step 5:** commit.
+
+### Task 2b: B7 cega para parceira nas edge functions
+
+**Files:**
+- Create: `supabase/functions/_shared/clientes-b7.ts`
+- Modify: cada arquivo de `docs/agencias/varredura-edge.md` cuja consulta enumera clientes ou linhas de vários clientes para a B7 (Otto, assistente, IA, voz, resumos, sincronizações)
+- Test: `testes/b7-edge-agencia.test.mjs` (só fonte), ligado no `npm test` de `testes/package.json`
+
+**Interfaces:**
+- Consumes: `AGENCIA_B7` de `_shared/agencia.ts`.
+- Produces:
+  - `idsClientesB7(sb): Promise<string[]>` em `_shared/clientes-b7.ts`. Lê `clientes` com `.eq('agencia_id', AGENCIA_B7)`; erro vira exceção, nunca lista vazia silenciosa;
+  - regras:
+    - `.from('clientes')` com service role ganha `.eq('agencia_id', AGENCIA_B7)`;
+    - consulta de tabela com cliente que **não** filtra por um `client_id` já conhecido ganha `.in('client_id', await idsClientesB7(sb))`;
+    - consulta por um id único já validado (`.eq('client_id', x)` ou `.eq('id', x)`) fica como está, desde que o `x` venha de um cliente B7 ou do próprio usuário.
+
+- [ ] **Step 1:** teste de fonte. Para cada arquivo da lista, cada `.from('clientes')` tem `.eq('agencia_id'` no mesmo encadeamento. Cada `.from('<tabela com cliente>')` sem `.eq('client_id'`/`.eq('id'` tem `.in('client_id'` ou um comentário `// agencias: <motivo>` na linha anterior.
+- [ ] **Step 2:** o teste falha.
+- [ ] **Step 3:** aplicar os filtros.
+- [ ] **Step 4:** `cd testes && npm test` passa.
+- [ ] **Step 5:** commit.
 
 ### Task 3: Dono do cliente, nome por agência e camada por módulo
 
