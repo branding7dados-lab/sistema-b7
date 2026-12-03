@@ -375,6 +375,40 @@ begin
     'd: sem sessão, aviso para o eh_admin da parceira: ' || coalesce((select string_agg(dest::text, ',') from pg_temp.avisos), '-');
 end $$;
 
+-- ===== convergência: o ensaio reaplica a zzz399 (que só conhece a guarda velha) e depois a zzz406 =====
+\! grep -vx -e 'begin;' -e 'commit;' supabase/sql/zzz399_agencias_rpcs.sql > /tmp/zzz406-teste-zzz399.sql
+\i /tmp/zzz406-teste-zzz399.sql
+\! rm -f /tmp/zzz406-teste-zzz399.sql
+do $$
+declare f text;
+begin
+  foreach f in array array['public.cliente_cadastro(uuid)', 'public.cliente_cadastro_salvar(uuid,jsonb)', 'public.cliente_pessoas(uuid)',
+                           'public.cliente_definir_papel(uuid,uuid,text)', 'public.cliente_cadastro_pessoas()'] loop
+    assert position('/* agencias */' in (select prosrc from pg_proc where oid = f::regprocedure)) > 0,
+      'convergência: a zzz399 de novo pôs a guarda velha em ' || f;
+  end loop;
+end $$;
+\i supabase/sql/zzz406_agencias_rpcs_clientes.sql
+do $$
+declare f text; d text; r text;
+begin
+  foreach f in array array['public.cliente_cadastro(uuid)', 'public.cliente_cadastro_salvar(uuid,jsonb)', 'public.cliente_pessoas(uuid)',
+                           'public.cliente_definir_papel(uuid,uuid,text)', 'public.cliente_cadastro_pessoas()'] loop
+    d := (select prosrc from pg_proc where oid = f::regprocedure);
+    assert position('/* agencias */' in d) = 0, 'convergência: a zzz406 tirou a guarda velha de ' || f;
+    assert (select count(*) from regexp_matches(d, '/\* agencias:cliente \*/', 'g')) = case when f like '%pessoas()' then 0 else 1 end,
+      'convergência: guarda nova intacta em ' || f;
+  end loop;
+  r := pg_temp.chamar('00000000-0000-0000-0000-0000000406b1', $q$select cliente_cadastro('00000000-0000-0000-0000-0000000406c9')->'cliente'->>'nome'$q$);
+  assert r = 'Cliente P rpcs', 'convergência: parceira lê o cadastro: ' || r;
+  r := pg_temp.chamar('00000000-0000-0000-0000-0000000406b1', $q$select cliente_cadastro_pessoas()::text$q$);
+  assert position('Coord P rpcs' in r) > 0, 'convergência: parceira lista a equipe: ' || r;
+  r := pg_temp.chamar('00000000-0000-0000-0000-0000000406b3', $q$select count(*)::text from cliente_pessoas('00000000-0000-0000-0000-0000000406c9')$q$);
+  assert r = '2', 'convergência: portal da parceira vê a equipe: ' || r;
+  r := pg_temp.chamar('00000000-0000-0000-0000-0000000406b1', $q$select cliente_cadastro('00000000-0000-0000-0000-0000000406cb')::text$q$);
+  assert r = 'ERRO:42501:Recurso não liberado para a sua agência.', 'convergência: cliente da B7 continua recusado: ' || r;
+end $$;
+
 -- ===== e) verificação =====
 do $$
 declare v jsonb;
@@ -406,6 +440,30 @@ begin
   perform public.exige_cliente_da_minha_agencia(p); /* agencias:cliente */
   return 1;
 end $$;
+-- (zzz406, rodada 1) o parâmetro precisa ser de entrada e uuid; a linha precisa estar no PRIMEIRO begin
+create function public.zz_rpc_tabela(p uuid) returns table (cid uuid) language plpgsql security definer as $$
+begin
+  perform public.exige_cliente_da_minha_agencia(cid); /* agencias:cliente */
+  return;
+end $$;
+create function public.zz_rpc_texto(p text) returns int language plpgsql security definer as $$
+begin
+  perform public.exige_cliente_da_minha_agencia(p); /* agencias:cliente */
+  return 1;
+end $$;
+create function public.zz_rpc_tardia(p uuid) returns int language plpgsql security definer as $$
+declare v int;
+begin
+  v := 1;
+begin
+  perform public.exige_cliente_da_minha_agencia(p); /* agencias:cliente */
+end;
+  return v;
+end $$;
+alter function public.zz_rpc_tabela(uuid) owner to agencias_dono;
+alter function public.zz_rpc_texto(text) owner to agencias_dono;
+alter function public.zz_rpc_tardia(uuid) owner to agencias_dono;
+grant execute on function public.zz_rpc_tabela(uuid), public.zz_rpc_texto(text), public.zz_rpc_tardia(uuid) to authenticated;
 alter function public.zz_rpc_falsa(uuid) owner to agencias_dono;
 alter function public.zz_rpc_variavel(uuid) owner to agencias_dono;
 alter function public.zz_rpc_engole(uuid) owner to agencias_dono;
@@ -420,6 +478,9 @@ begin
   assert position('zz_rpc_falsa(uuid) (sem guarda)' in e) > 0, 'e: função falsa sem guarda acusada: ' || e;
   assert position('zz_rpc_variavel(uuid) (sem guarda)' in e) > 0, 'e: marcador com variável que não é parâmetro acusado: ' || e;
   assert position('zz_rpc_engole(uuid) (sem guarda)' in e) > 0, 'e: marcador com EXCEPTION acusado: ' || e;
+  assert position('zz_rpc_tabela(uuid) (sem guarda)' in e) > 0, 'e: marcador com coluna de RETURNS TABLE acusado: ' || e;
+  assert position('zz_rpc_texto(text) (sem guarda)' in e) > 0, 'e: marcador com parâmetro que não é uuid acusado: ' || e;
+  assert position('zz_rpc_tardia(uuid) (sem guarda)' in e) > 0, 'e: marcador fora do primeiro begin acusado: ' || e;
   assert position('zz_rpc_certa' in e) = 0, 'e: marcador certo aceito: ' || e;
   assert position('cliente_' in e) = 0, 'e: as RPCs liberadas aceitas: ' || e;
 end $$;

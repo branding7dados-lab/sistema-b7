@@ -1010,10 +1010,11 @@ Deno.serve(comCors(async (req) => {
     // =================================================================
     if (ACOES_DONO.includes(acao)) {
       const clientId = String(corpo.client_id || '');
-      const { data: cli } = await sb.from('clientes').select('id, nome, servico, agencia_id').eq('id', clientId).maybeSingle();
+      const { data: cli, error: erroCli } = /^[0-9a-f-]{36}$/i.test(clientId)
+        ? await sb.from('clientes').select('id, nome, servico, agencia_id').eq('id', clientId).maybeSingle() : { data: null, error: null };
       /* etapa 3: o teste de agência vem antes de tudo; empresa inexistente recebe a MESMA recusa 403 (a resposta não
-         diz se o id existe em outra agência) */
-      const recusaEmp = recusaCruzada(autorAg, cli ? cli.agencia_id : null);
+         diz se o id existe em outra agência); falha ao ler = 503 (agência não confirmada), como nas outras leituras */
+      const recusaEmp = erroCli ? recusaCruzada(AGENCIA_DESCONHECIDA, AGENCIA_DESCONHECIDA) : recusaCruzada(autorAg, cli ? cli.agencia_id : null);
       if (recusaEmp) return recusaEmp;
       if (!cli) return json({ erro: 'Empresa não encontrada.' }, 403);
       /* 4.86.0: o Financeiro convida pessoas para o portal (decisão do Yury); nova senha (daria para entrar como o cliente)

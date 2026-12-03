@@ -25,8 +25,11 @@
 --      A b7-auth a chama sem sessão (service role): dentro do agencias_dono ela não acharia o cliente da parceira.
 --      Volta para o postgres (exceção "chamada sem sessão pela b7-auth ...") com o execute do agencias_dono
 --      (cliente_definir_papel a chama).
---   5) agencias_verificar(): a checagem estrutural da guarda (plpgsql) aceita também a linha do item 2 — no BEGIN,
---      com um parâmetro da própria função e sem "exception when" no corpo (substituição conferida, como a zzz402/zzz404).
+--   5) agencias_verificar(): a checagem estrutural da guarda (plpgsql) aceita também a linha do item 2 — primeira
+--      instrução do PRIMEIRO begin do corpo, com um parâmetro de ENTRADA uuid da própria função, e sem "exception when"
+--      no corpo (substituição conferida, como a zzz402/zzz404).
+--   A zzz399 reaplicada depois desta (o ensaio reaplica zzz396..zzz406) não conhece a guarda nova e põe a velha de volta
+--   nas funções liberadas: aqui ela sai de novo (contagem exata), e a migração converge.
 -- Continuam com a guarda antiga (decisão desta etapa): pacotes, gravação fixa, projetos avulsos, pedidos, satisfação,
 -- resumo por e-mail, suporte, push e Núcleo 7.
 
@@ -51,6 +54,26 @@ do $$ begin
 end $$;
 grant execute on function public.cliente_da_minha_agencia(uuid), public.agencia_livre(), public.minha_agencia() to agencias_dono;
 
+-- tira a linha de guarda da zzz399 (plpgsql) de uma função, na definição que está no ar: a linha exata 1 vez e o
+-- marcador '/* agencias */' 1 vez, senão exceção. Usada quando a zzz399 é reaplicada (o ensaio reaplica tudo) depois da
+-- zzz406: ela só conhece a guarda velha e a poria de volta nas funções liberadas.
+create or replace function pg_temp.zzz406_tirar_guarda_velha(o oid, nome text) returns void language plpgsql as $$
+declare
+  velha constant text := 'declare _guarda_parceira boolean := public.exige_nao_parceira() is null; /* agencias */' || chr(10);
+  s text := (select prosrc from pg_proc where oid = o); d text := pg_get_functiondef(o);
+begin
+  if (length(s) - length(replace(s, velha, ''))) / length(velha) <> 1
+     or (length(s) - length(replace(s, '/* agencias */', ''))) / length('/* agencias */') <> 1
+     or (length(d) - length(replace(d, s, ''))) / length(s) <> 1 then
+    raise exception 'zzz406: não consegui tirar a guarda velha de %.', nome;
+  end if;
+  execute replace(d, s, replace(s, velha, ''));
+  if position('/* agencias */' in (select prosrc from pg_proc where oid = o)) > 0 then
+    raise exception 'zzz406: a guarda velha de % não saiu.', nome;
+  end if;
+  raise notice 'zzz406: guarda velha (de novo) tirada de %', nome;
+end $$;
+
 -- ===== 2) as RPCs liberadas: guarda nova no lugar da velha =====
 do $$
 declare
@@ -71,9 +94,12 @@ begin
     end if;
     select p.prosrc, p.proargnames[1], p.proargtypes[0] = 'uuid'::regtype into s, param, ret_ok from pg_proc p where p.oid = o;
     if not ret_ok or param is null then raise exception 'zzz406: % sem o uuid do cliente no 1º argumento.', a; end if;
-    if position('/* agencias:cliente */' in s) > 0 then
-      if position('/* agencias */' in s) > 0 then raise exception 'zzz406: % com as duas guardas.', a; end if;
-      continue;   -- já trocada
+    if position('/* agencias:cliente */' in s) > 0 then   -- já trocada
+      -- a zzz399 reaplicada (ensaio) não conhece a guarda nova e põe a velha de volta: sai de novo (contagem exata)
+      if position('/* agencias */' in s) > 0 then
+        perform pg_temp.zzz406_tirar_guarda_velha(o, a);
+      end if;
+      continue;
     end if;
     if s ~* 'exception[[:space:]]+when' then
       raise exception 'zzz406: % tem bloco EXCEPTION (poderia engolir a recusa) — revisar antes.', a;
@@ -166,6 +192,8 @@ begin
       raise exception 'zzz406: definição inesperada de cliente_cadastro_pessoas().';
     end if;
     execute replace(d, s, n);
+  elsif position('/* agencias */' in s) > 0 then
+    perform pg_temp.zzz406_tirar_guarda_velha(o, 'cliente_cadastro_pessoas()');   -- a zzz399 reaplicada a pôs de volta
   end if;
   s := (select prosrc from pg_proc where oid = o);
   if position('/* agencias' in s) > 0 or (length(s) - length(replace(s, filtro, ''))) / length(filtro) <> 1 then
@@ -221,9 +249,15 @@ declare
   velho constant text := $v$              then position(E'declare _guarda_parceira boolean := public.exige_nao_parceira() is null; /* agencias */\n' in p.prosrc) > 0
 $v$;
   novo constant text := $v$              then position(E'declare _guarda_parceira boolean := public.exige_nao_parceira() is null; /* agencias */\n' in p.prosrc) > 0
-                   or /* zzz406: agencias:cliente */ (coalesce((regexp_match(p.prosrc,
-                         E'(^|\\n)begin\\n  perform public\\.exige_cliente_da_minha_agencia\\(([[:alnum:]_]+)\\); /\\* agencias:cliente \\*/\\n',
-                         'i'))[2] = any (p.proargnames), false)
+                   or /* zzz406: agencias:cliente */ (coalesce((
+                         -- a linha é a 1ª instrução do PRIMEIRO begin do corpo, com um parâmetro de entrada uuid
+                         select exists (select 1 from unnest(p.proargnames,
+                                                             coalesce(p.proargmodes::text[], array_fill('i'::text, array[coalesce(cardinality(p.proargnames), 0)])),
+                                                             coalesce(p.proallargtypes, p.proargtypes::oid[])) u(nome, modo, tipo)
+                                         where u.nome = g.m[1] and u.modo in ('i', 'b') and u.tipo = 'uuid'::regtype)
+                           from regexp_match(substr(p.prosrc, length(coalesce((regexp_match(p.prosrc, '^(.*?)[[:<:]]begin[[:>:]]', 'i'))[1], p.prosrc)) + 1),
+                                             E'^begin\\n  perform public\\.exige_cliente_da_minha_agencia\\(([[:alnum:]_]+)\\); /\\* agencias:cliente \\*/\\n',
+                                             'i') as g(m)), false)
                        and p.prosrc !~* 'exception[[:space:]]+when')
 $v$;
 begin

@@ -122,6 +122,11 @@ ok(/if \(!cli\) return json\(\{ erro: 'Empresa não encontrada\.' \}, 403\);/.te
   'equipe da empresa: "Empresa não encontrada" com a mesma resposta 403');
 ok(iAgEmp > 0 && iAgEmp < dono.indexOf("from('perfil_clientes')") && iAgEmp < dono.indexOf('const avisarB7'),
   'equipe da empresa: teste de agência antes de ler vínculos e de avisar');
+/* falha ao ler a empresa não vira "não existe": 503 como as outras leituras de agência; id fora do formato = não achou */
+ok(/const \{ data: cli, error: erroCli \} = \/\^\[0-9a-f-\]\{36\}\$\/i\.test\(clientId\)/.test(dono),
+  'equipe da empresa: id fora do formato não consulta (fica "não achou", 403)');
+ok(/const recusaEmp = erroCli \? recusaCruzada\(AGENCIA_DESCONHECIDA, AGENCIA_DESCONHECIDA\) : recusaCruzada\(autorAg, cli \? cli\.agencia_id : null\);/.test(dono),
+  'equipe da empresa: erro ao ler a empresa = 503 (agência não confirmada), não 403');
 /* _cliente_avisar_b7 avisa os eh_admin da agência do cliente (zzz406): a edge só passa o cliente */
 const av = dono.slice(dono.indexOf('const avisarB7'), dono.indexOf('const PAPEL_NOME'));
 ok(/sb\.rpc\('_cliente_avisar_b7', \{ p_client: clientId, /.test(av) && !/eh_admin|agencia_id/.test(av),
