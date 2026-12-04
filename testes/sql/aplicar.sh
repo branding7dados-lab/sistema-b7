@@ -34,6 +34,9 @@ if (cd "$T" && bash "$A" "supabase/sql/zzz9_x';drop table t1;--.sql") >/dev/null
 if (cd "$T" && bash "$A" --verificar) >/dev/null 2>&1; then falha "verificar sem a função falha"; fi
 P "create function public.agencias_verificar() returns jsonb language sql as \$\$ select '{\"ok\": true, \"tabelas\": 1}'::jsonb \$\$"
 (cd "$T" && bash "$A" --verificar) >/dev/null || falha "verificar com ok passa"
+# a verificação roda em REPEATABLE READ (o antes/depois dela vê um retrato só do banco)
+P "create or replace function public.agencias_verificar() returns jsonb language sql as \$\$ select case when current_setting('transaction_isolation') = 'repeatable read' then '{\"ok\": true, \"tabelas\": 1}' else '{\"erro\": [\"isolamento\"], \"tabelas\": 1}' end::jsonb \$\$"
+(cd "$T" && bash "$A" --verificar) >/dev/null || falha "verificar roda em repeatable read"
 P "create or replace function public.agencias_verificar() returns jsonb language sql as \$\$ select '{\"erro\": [\"vazou\"], \"tabelas\": 1}'::jsonb \$\$"
 if (cd "$T" && bash "$A" --verificar) >/dev/null 2>&1; then falha "verificar com erro falha"; fi
 P "create or replace function public.agencias_verificar() returns jsonb language sql as \$\$ select '{\"ok\": false, \"tabelas\": 1}'::jsonb \$\$"
@@ -84,6 +87,10 @@ if (cd "$T" && bash "$A" supabase/sql/zzz927_teste_cria_exigencia.sql) >/dev/nul
 echo "create table limpa_928 (n int);" > "$T/supabase/sql/zzz928_teste_sem_exigencia.sql"
 (cd "$T" && bash "$A" supabase/sql/zzz928_teste_sem_exigencia.sql) >/dev/null || falha "sem a função de exigência, a limpa aplica"
 [ "$(P "select to_regclass('public.limpa_928') is not null")" = "t" ] || falha "sem a função, a limpa criou a tabela"
+# zzz402 em diante: a transação do arquivo (e a exigência do isolamento) é REPEATABLE READ
+echo "create table iso_929 as select current_setting('transaction_isolation') as nivel;" > "$T/supabase/sql/zzz929_teste_isolamento.sql"
+(cd "$T" && bash "$A" supabase/sql/zzz929_teste_isolamento.sql) >/dev/null || falha "migração do nível de isolamento aplica"
+[ "$(P "select nivel from iso_929")" = "repeatable read" ] || falha "zzz402 em diante roda em repeatable read"
 # zzz401 e anteriores: nada muda (begin/commit próprios continuam valendo)
 printf 'begin;\ncreate table antiga_350 (n int);\ncommit;\n' > "$T/supabase/sql/zzz350_teste_antiga.sql"
 (cd "$T" && bash "$A" supabase/sql/zzz350_teste_antiga.sql) >/dev/null || falha "zzz350 com begin/commit próprios ainda aplica"

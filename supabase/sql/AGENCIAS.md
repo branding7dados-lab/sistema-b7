@@ -15,7 +15,7 @@ quando uma delas é quebrada.
 | `zzz400_agencias_storage.sql` | `agencia_camada` em `storage.objects` |
 | `zzz401_agencias_verificacao.sql` | `agencias_verificar()` e a lista `agencias_funcoes_sem_guarda` |
 | `zzz402_agencias_etapa2.sql` | `agencias_exigir_isolamento()`, cadastro (`agencias_listar`, `agencia_salvar`, `minha_agencia_info`), módulos por agência (`_<nome>_base` + embrulho em `modulos_efetivos`/`modulos_niveis`/`tem_acesso_modulo`/`nivel_modulo`), chaves liberadas de `sistema_config`, guarda fora das RPCs de inicialização sem dado de cliente, perfil novo só em agência ativa |
-| `zzz404_agencias_dono.sql` | papel `agencias_dono` (sem `bypassrls`): toda função `security definer` de `public` do postgres passa a ser dele (fora das exceções em `agencias_funcoes_dono_postgres`), e a `agencia_camada` passa a valer dentro delas — sem sessão (cron, anon, service_role) só a B7; privilégios do postgres por laço, permissiva `agencias_dono_tudo`, `clientes_b7()`, `WHEN` B7 no gatilho `clientes_site_avatar`, verificação do dono e do marcador |
+| `zzz404_agencias_dono.sql` | papel `agencias_dono` (sem `bypassrls`): toda função `security definer` de `public` do postgres passa a ser dele (fora das exceções em `agencias_funcoes_dono_postgres`), e a `agencia_camada` passa a valer dentro delas — sem sessão (cron, anon, service_role) só a B7 (menos as exceções sem sessão: login da `b7-auth` e o cron que expira acesso cedido, `acesso_expirar_vencidos`); privilégios do postgres por laço, permissiva `agencias_dono_tudo`, `clientes_b7()`, `WHEN` B7 no gatilho `clientes_site_avatar`, verificação do dono e do marcador |
 | `zzz403_encerrar_sessoes.sql` | `auth_encerrar_sessoes(uuid[])`: apaga `auth.sessions` e `auth.refresh_tokens` das pessoas dadas (só `service_role`; usada pelo `b7-auth`, que antes chamava `signOut` com o id e não derrubava nada) |
 | `zzz405_agencias_clientes.sql` | dono do cliente (gatilho `clientes_agencia_dono`: com sessão, `agencia_id` = a minha agência; `agencia_id` sem padrão), `clientes_nome_unico` por `(agencia_id, lower(btrim(nome)))`, mapa `agencias_tabelas_modulo` + `agencia_libera_tabela()` (camada por módulo), construtor único da camada (`agencias_camada_expr`/`agencias_camada_aplicar`), `_clientes_separar_interno` do postgres com guarda, auditoria de exclusão só da B7, logos de cliente da parceira no storage |
 | `zzz406_agencias_rpcs_clientes.sql` | RPCs do cadastro (`cliente_cadastro`, `cliente_cadastro_salvar`) e da Equipe do portal (`cliente_pessoas`, `cliente_definir_papel`) liberadas para a parceira com a guarda nova `exige_cliente_da_minha_agencia(uuid)` (marcador `/* agencias:cliente */`; o salvar ainda recusa pacote, Núcleo 7 e equipe de outra agência; a auditoria do papel só para a B7), `cliente_cadastro_pessoas()` sem guarda e filtrada por agência, `_cliente_avisar_b7` avisa os `eh_admin` da agência do cliente (do postgres: a `b7-auth` chama sem sessão) |
@@ -247,10 +247,15 @@ ensaio). Devolve `{"ok": true, …}` ou `{"erro": [nomes], …}` — só nomes d
 ## Ensaio no banco real (antes do merge)
 
 **Actions → ensaio-agencias → Run workflow** (o workflow precisa estar na `main` para aparecer). Manda
-`zzz396..zzz401` numa transação só, que termina em `raise exception 'ENSAIO: <json>'`: tudo é desfeito
-e nada fica no banco. Limites: `statement_timeout` 90 s, `lock_timeout` 5 s, curl 150 s; usa o mesmo
-grupo de concorrência do `sql` (nunca roda junto com uma aplicação). O log mostra contagens, nomes
-(`nome(args)`), o resultado da verificação e `tempos` (ms por arquivo e da verificação). Teste local:
+`zzz396..zzz407` numa transação só (REPEATABLE READ, como o aplicador), que termina em
+`raise exception 'ENSAIO: <json>'`: tudo é desfeito e nada fica no banco. Limites: `statement_timeout` 90 s,
+`lock_timeout` 5 s, curl 150 s; usa o mesmo grupo de concorrência do `sql` (nunca roda junto com uma aplicação).
+O log mostra contagens, nomes (`nome(args)`), o resultado da verificação, `tempos` (ms por arquivo e da
+verificação), `dono.marcador_lentas` (as 10 funções do marcador mais lentas, em ms: custo do RLS dentro das
+definer), `dono.dinamicas` (nomes das funções do `agencias_dono` com `execute` ou que citam `cron.`/`net.`/`vault.`:
+triagem — confira se cada uma ainda funciona sem ignorar o RLS) e `clientes_b7` (clientes da B7, contando os
+excluídos: o tamanho do `.in(idsB7)` das funções). Depois, um segundo passo roda a verificação de hoje pelo
+aplicador (`aplicar-sql.sh --verificar`, em repeatable read), do jeito que o `sql` roda. Teste local:
 `bash testes/sql/agencias.sh`.
 
 Se o ensaio mostrar funções puladas (`nomes_quebradas`) ou sem guarda, decida antes do merge: corrigir
@@ -264,12 +269,42 @@ verificação fica vermelha e o site/funções não publicam.
 **Merge fora de pico.** A `zzz396`/`zzz397` pegam lock exclusivo em ~155 tabelas (por poucos
 segundos; `lock_timeout` 5 s — se não conseguir o lock, a migração falha e volta inteira).
 
+**Etapa 3 (zzz404..zzz407): a B7 para durante cada passo.** A `zzz404` e a `zzz405` refazem políticas e trocam o
+dono das funções: pegam ACCESS EXCLUSIVE em toda tabela com cliente (e nas funções), e esses locks ficam presos até o
+fim da transação — que inclui `agencias_exigir_isolamento()`, ou seja, a `agencias_verificar()` inteira. Enquanto
+isso, toda leitura/escrita dessas tabelas espera (a B7 e o portal "congelam"). Queda esperada por passo = `tempos.zzzNNN`
++ `tempos.verificar` do log do ensaio (a `zzz406`/`zzz407` também rodam a verificação no fim). Antes do merge:
+- rode o ensaio e anote esses números; a verificação (`tempos.verificar`) precisa ficar **bem abaixo de 90 s**
+  (o `statement_timeout` do ensaio; acima de ~30 s, pare e otimize antes — veja `dono.marcador_lentas`);
+- faça o merge numa **janela calma combinada** (ex.: depois das 22 h, sem gravação/entrega em andamento, com o Yury
+  avisado), nunca em horário de uso;
+- se o lock não vier em 5 s (alguém segurando a tabela), o passo falha e volta inteiro — veja o item abaixo.
+
 **O job `sql` falhou no meio.** Cada `zzz` é uma transação: o que passou está registrado em
 `public.b7_migracoes`, o que falhou voltou inteiro e as seguintes não rodaram. Veja a 1ª linha do erro
 no log, corrija a causa e aplique as que faltam **uma por vez, em ordem**: Actions → **sql** → Run
 workflow → `supabase/sql/zzz39N_….sql`. O passo de verificação fica vermelho até a `zzz401` existir
 (é o esperado). Com a `zzz401` aplicada e a verificação verde, rode de novo os workflows **Site** e
 **funções** (Actions → Run workflow), que não publicaram.
+
+**Um arquivo depois do primeiro falhou (ex.: a `zzz405` passou e a `zzz406` falhou).** As anteriores ficam (estão em
+`b7_migracoes`), a que falhou e as seguintes não. Corrija a causa e reaplique **a que falhou e cada uma das seguintes,
+uma por vez, em ordem**: Actions → **sql** → Run workflow → `supabase/sql/zzz40N_….sql` (o passo de verificação desse
+run precisa ficar verde). Depois rode **os dois** de novo, nesta ordem: Actions → **funcoes** → Run workflow e, com ele
+verde, Actions → **Site** → Run workflow — os dois pararam no merge (esperam o banco) e não publicaram.
+
+**Deploy manual depois do merge: `b7-arte` e `oportunidades-sync`.** Essas duas Edge Functions mudaram na etapa 3
+(leem só clientes da B7 / recusam parceira) mas **não saem pelo workflow `funcoes`** (não estão no `funcoes.yml`;
+foram publicadas à mão até hoje). Depois do merge — com o `sql` e o `funcoes` verdes — publique as duas à mão, do
+repositório já na `main` atualizada:
+```
+supabase functions deploy b7-arte --project-ref rartcafydsaocdzshqcx
+supabase functions deploy oportunidades-sync --project-ref rartcafydsaocdzshqcx
+```
+Antes, confira no painel (Supabase → Edge Functions → a função → Details) se "Verify JWT" está desligado: se estiver,
+acrescente `--no-verify-jwt` ao comando dela (publicar com a opção diferente da atual muda quem consegue chamá-la).
+Até esse deploy, as duas continuam com o código antigo (que lê dados da B7 sem filtro de agência; sem parceira com
+dado cadastrado, nada muda para a B7).
 
 **Destrava de emergência** — `supabase/sql/agencias-emergencia.sql` (não é migração; nunca roda
 sozinho). Só se a camada estiver atrapalhando a B7 ou o portal (ex.: admin da B7 recebendo 42501 numa

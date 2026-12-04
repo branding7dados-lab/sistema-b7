@@ -197,6 +197,60 @@ language sql stable security definer set search_path = public as $$
                      where p.id = p_id and p.eh_admin), '{}'::jsonb)
 $$;
 
+-- cron acessos-vencidos (zzz322): expira o acesso cedido sem sessão, inclusive o de alguém da equipe da parceira.
+-- No esboço são stubs invoker; aqui as definições reais (definer). _acesso_notificar (só no banco real) — aqui lê
+-- perfis como lá (avisa o destinatário que existir): dentro do agencias_dono sem sessão não acharia o da parceira.
+create or replace function public._acesso_notificar(p_dest uuid, p_tipo text, p_titulo text, p_msg text, p_link text, p_pedido uuid, p_dados jsonb)
+returns void language plpgsql security definer set search_path to 'public' as $$
+begin
+  insert into public.notificacoes (destinatario_id, evento_id, tipo, titulo, mensagem, link, dados)
+  select p.id, gen_random_uuid(), p_tipo, p_titulo, p_msg, p_link, coalesce(p_dados, '{}') from public.perfis p where p.id = p_dest;
+end $$;
+revoke execute on function public._acesso_notificar(uuid, text, text, text, text, uuid, jsonb) from public, anon, authenticated;
+create or replace function public._acesso_desfazer(p_id uuid, p_estado text, p_motivo text, p_quem uuid)
+returns void language plpgsql security definer set search_path to 'public' as $$
+declare pd public.acesso_pedidos; rot text; alvo public.perfis;
+begin
+  select * into pd from public.acesso_pedidos where id = p_id for update;
+  if pd.id is null or pd.estado <> 'aprovado' then return; end if;
+  select * into alvo from public.perfis where id = pd.perfil_id;
+  select rotulo into rot from public.modulos where id = pd.modulo;
+  if coalesce(pd.antes_efeito, 'padrao') = 'padrao' then
+    delete from public.perfil_modulos where perfil_id = pd.perfil_id and modulo = pd.modulo;
+  else
+    update public.perfil_modulos set efeito = pd.antes_efeito, nivel = pd.antes_nivel, alterado_por = p_quem, alterado_em = now()
+     where perfil_id = pd.perfil_id and modulo = pd.modulo;
+  end if;
+  update public.acesso_pedidos set estado = p_estado, revogado_em = now(), revogado_por = p_quem where id = p_id;
+  insert into public.auditoria(autor_id, acao, alvo_tipo, alvo_id, alvo_descricao, detalhe)
+    values (p_quem, 'acesso_cedido_expirou', 'perfil', pd.perfil_id, alvo.nome, jsonb_build_object('modulo', pd.modulo));
+  perform public._acesso_notificar(pd.perfil_id, 'acesso.respondido', 'Acesso temporário encerrado',
+    'O acesso em ' || coalesce(rot, pd.modulo) || ' chegou ao fim do prazo.', '#/', pd.id, jsonb_build_object('pedido_id', pd.id));
+end $$;
+revoke execute on function public._acesso_desfazer(uuid, text, text, uuid) from public, anon, authenticated;
+create or replace function public.acesso_expirar_vencidos()
+returns int language plpgsql security definer set search_path to 'public' as $$
+declare r record; n int := 0;
+begin
+  for r in select id from public.acesso_pedidos where estado = 'aprovado' and expira_em is not null and expira_em <= now() loop
+    perform public._acesso_desfazer(r.id, 'expirado', null, null); n := n + 1;
+  end loop;
+  return n;
+end $$;
+revoke execute on function public.acesso_expirar_vencidos() from public, anon, authenticated;
+
+-- triagem da verificação (dono.dinamicas): função "da B7" com execute dinâmico e uma que cita net.
+create function public.zz_dinamica() returns int language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  execute 'select count(*) from public.produtos' into n;
+  return n;
+end $$;
+revoke all on function public.zz_dinamica() from public, anon, authenticated;
+create function public.zz_cita_net() returns text language sql stable security definer set search_path = public
+as $$ select 'net.http_post'::text $$;
+revoke all on function public.zz_cita_net() from public, anon, authenticated;
+
 -- ===== a zzz404 de novo (no banco real: a próxima aplicação acha estas funções do postgres) =====
 \i supabase/sql/zzz404_agencias_dono.sql
 
@@ -221,6 +275,42 @@ begin
   select coalesce(array_agg(k), '{}') into ks from jsonb_object_keys(r::jsonb) k;
   assert cardinality(ks) > 0, 'b7-auth: modulos_niveis da parceira sem sessão vazio: ' || r;
   assert mods is null or ks <@ mods, 'b7-auth: modulos_niveis fora dos módulos da agência: ' || r;
+end $$;
+
+-- ===== cron acessos-vencidos: o acesso cedido vencido da parceira (e o da B7) é desfeito sem sessão =====
+insert into modulos (id, rotulo) values ('zz_mod_404', 'Módulo 404') on conflict do nothing;
+insert into perfil_modulos (perfil_id, modulo, efeito, nivel) values
+  ('00000000-0000-0000-0000-0000000404b1', 'zz_mod_404', 'permitir', 'editar'),
+  ('00000000-0000-0000-0000-0000000404a1', 'zz_mod_404', 'permitir', 'editar');
+insert into acesso_pedidos (id, perfil_id, modulo, nivel, nivel_dado, estado, expira_em, antes_efeito) values
+  ('00000000-0000-0000-0000-0000000404e1', '00000000-0000-0000-0000-0000000404b1', 'zz_mod_404', 'editar', 'editar', 'aprovado',
+   now() - interval '1 hour', 'padrao'),
+  ('00000000-0000-0000-0000-0000000404e2', '00000000-0000-0000-0000-0000000404a1', 'zz_mod_404', 'editar', 'editar', 'aprovado',
+   now() - interval '1 hour', 'padrao');
+do $$
+declare f text; r text;
+begin
+  foreach f in array array['public.acesso_expirar_vencidos()', 'public._acesso_desfazer(uuid, text, text, uuid)',
+                           'public._acesso_notificar(uuid, text, text, text, text, uuid, jsonb)'] loop
+    assert pg_temp.dono(f::regprocedure) = 'postgres', format('acessos-vencidos: %s continua do postgres', f);
+    assert (select motivo from agencias_funcoes_dono_postgres where funcao = f::regprocedure)
+           = 'rotina sem sessão que precisa de todas as agências', format('acessos-vencidos: motivo de %s', f);
+  end loop;
+  r := pg_temp.sem_sessao('select public.acesso_expirar_vencidos()::text');
+  assert r = '2', 'acessos-vencidos: expira os dois sem sessão: ' || r;
+  assert (select estado from acesso_pedidos where id = '00000000-0000-0000-0000-0000000404e1') = 'expirado',
+    'acessos-vencidos: o pedido da parceira expirou';
+  assert not exists (select 1 from perfil_modulos where perfil_id = '00000000-0000-0000-0000-0000000404b1' and modulo = 'zz_mod_404'),
+    'acessos-vencidos: o acesso da parceira foi desfeito';
+  assert exists (select 1 from notificacoes where destinatario_id = '00000000-0000-0000-0000-0000000404b1' and tipo = 'acesso.respondido'),
+    'acessos-vencidos: a parceira é avisada';
+  assert (select alvo_descricao from auditoria where alvo_id = '00000000-0000-0000-0000-0000000404b1' and acao = 'acesso_cedido_expirou')
+         = 'Admin P dono', 'acessos-vencidos: acha o perfil da parceira';
+  -- B7 igual
+  assert (select estado from acesso_pedidos where id = '00000000-0000-0000-0000-0000000404e2') = 'expirado'
+     and not exists (select 1 from perfil_modulos where perfil_id = '00000000-0000-0000-0000-0000000404a1' and modulo = 'zz_mod_404')
+     and exists (select 1 from notificacoes where destinatario_id = '00000000-0000-0000-0000-0000000404a1' and tipo = 'acesso.respondido'),
+    'acessos-vencidos: o da B7 expira como antes';
 end $$;
 
 -- ===== a) como admin da B7: tem cb, não tem cp =====
@@ -492,6 +582,23 @@ begin
     'e) contagens: ' || (v -> 'dono')::text;
   assert (v -> 'dono' ->> 'marcador_chamadas')::int >= 1, 'e) chamou as funções do marcador: ' || (v -> 'dono')::text;
   assert v -> 'dono' -> 'marcador_puladas_nomes' ? 'zz_lista_clientes()', 'e) puladas com o nome: ' || (v -> 'dono')::text;
+  -- as 10 funções do marcador mais lentas: só nome(args) e ms, em ordem decrescente
+  assert jsonb_typeof(v -> 'dono' -> 'marcador_lentas') = 'array'
+     and jsonb_array_length(v -> 'dono' -> 'marcador_lentas') between 1 and 10
+     and not exists (select 1 from jsonb_array_elements(v -> 'dono' -> 'marcador_lentas') e
+                      where (select array_agg(k order by k) from jsonb_object_keys(e) k) <> array['funcao', 'ms']
+                         or jsonb_typeof(e -> 'ms') <> 'number'
+                         or not exists (select 1 from agencias_funcoes_marcador m where m.funcao::text = e ->> 'funcao')),
+    'e) marcador_lentas: ' || (v -> 'dono' -> 'marcador_lentas')::text;
+  assert (select bool_and(a.ms >= b.ms) from
+            (select (e ->> 'ms')::numeric ms, o from jsonb_array_elements(v -> 'dono' -> 'marcador_lentas') with ordinality x(e, o)) a
+            join (select (e ->> 'ms')::numeric ms, o from jsonb_array_elements(v -> 'dono' -> 'marcador_lentas') with ordinality x(e, o)) b
+              on b.o = a.o + 1) is not false, 'e) marcador_lentas em ordem';
+  -- triagem: do agencias_dono com execute ou cron./net./vault. (só nomes)
+  assert pg_temp.dono('public.zz_dinamica()') = 'agencias_dono' and pg_temp.dono('public.zz_cita_net()') = 'agencias_dono',
+    'e) as da triagem são do agencias_dono';
+  assert v -> 'dono' -> 'dinamicas' ? 'zz_dinamica()' and v -> 'dono' -> 'dinamicas' ? 'zz_cita_net()'
+     and not v -> 'dono' -> 'dinamicas' ? 'zz_cron_conta()', 'e) dinamicas: ' || (v -> 'dono' -> 'dinamicas')::text;
   perform public.agencias_exigir_isolamento();
 end $$;
 

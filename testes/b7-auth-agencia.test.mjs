@@ -173,5 +173,13 @@ ok(/validarAgenciaAlvo\(agencia, acao !== 'agencia_derrubar'\)/.test(src), 'reli
 ok(!/user_banned/.test(lg) && /if \(error \|\| !sessao\.session\) \{[\s\S]{0,300}registrarFalha\(chave\);\s*return json\(\{ erro: ACESSO_NEGADO \}, 401\)/.test(lg), 'login de conta banida: resposta genérica e conta a falha');
 ok(/const suspensa = await agenciaSuspensa\(admin\(\), perfil\.perfil_id\)/.test(lg), 'login: suspensão lida com o service role (o sb fala como a pessoa depois do signIn)');
 
+// ---- revisão final (M1): ações da Equipe do portal feitas por gente de parceira não vão para a auditoria da B7
+for (const acao of ['cliente_convidar', 'cliente_nova_senha', 'cliente_remover']) {
+  const re = new RegExp("await auditar\\(sb, autor, '" + acao + "'", 'g');
+  const todas = [...dono.matchAll(re)];
+  const guardadas = [...dono.matchAll(new RegExp("if \\(autorAg === AGENCIA_B7\\) await auditar\\(sb, autor, '" + acao + "'", 'g'))];
+  ok(todas.length === 1 && guardadas.length === 1, acao + ': auditoria só quando o autor é da B7');
+}
+
 if (falhas) { console.log('\n' + falhas + ' falha(s)'); process.exit(1); }
 console.log('\nOK');

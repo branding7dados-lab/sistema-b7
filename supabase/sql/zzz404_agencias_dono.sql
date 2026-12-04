@@ -31,6 +31,10 @@
 --        ponte_usar(uuid, uuid), modulos_niveis(uuid) e _modulos_niveis_base(uuid), mais as de public que elas chamam
 --        (fecho por nome); dentro do agencias_dono sem sessão só achariam perfis da B7 e o login da parceira quebraria.
 --        Assinatura que não existe: aviso (notice) e segue;
+--      • "rotina sem sessão que precisa de todas as agências": acesso_expirar_vencidos() (cron acessos-vencidos) e
+--        _acesso_desfazer(uuid, text, text, uuid), mais as de public que elas chamam (o mesmo fecho por nome): o acesso
+--        cedido a alguém da equipe da parceira também vence. As outras rotinas do cron que agem sobre a equipe
+--        (agenda_verificar_lembretes, notif_verificar_agendados, _resumo_silencio) ficam só com a B7: o que elas emitem é da B7;
 --      • "liberada sem guarda": as de public.agencias_funcoes_sem_guarda (a parceira chama: comportamento de hoje);
 --      • "privilégio que o postgres não repassa": corpo cita (esquema.nome, com ou sem aspas; em public também o
 --        nome sozinho) um objeto de agencias_dono_negados();
@@ -65,7 +69,9 @@
 --      nome zzverif-<8 hex>, uma linha dele em cada tabela com cliente que aceite só o client_id, e cada função de
 --      agencias_funcoes_marcador chamada como admin da B7: o resultado não pode ter o marcador nem o uuid de cli_p;
 --      erro na chamada = "pulada") e uma passada como agencias_dono sem sessão (toda relação de public; nas de cliente,
---      nenhuma linha de parceira). Saída: dono: {trocadas, excecoes, negados, marcador_chamadas, marcador_puladas}.
+--      nenhuma linha de parceira). Saída: dono: {trocadas, excecoes, negados, marcador_chamadas, marcador_puladas, …,
+--      marcador_lentas (as 10 funções do marcador mais lentas: nome(args) e ms, soma das 3 passadas), dinamicas (nomes
+--      das do agencias_dono cujo corpo tem execute ou cita cron./net./vault. — triagem, informativa; o corpo não sai)}.
 --
 -- Gatilhos com o dono novo: um gatilho do agencias_dono que tente escrever numa tabela fechada para a parceira faz o
 -- insert/update DELA falhar (42501) em vez de vazar. Veja testes/sql/agencias-etapa3-dono.test.sql.
@@ -260,7 +266,9 @@ declare
     'minha_agencia_info', 'minha_sessao', 'auth_encerrar_sessoes', 'agencias_dono_negados'];
   b7auth constant text[] := array['public.resolver_login(text)', 'public.ponte_usar(uuid, uuid)', 'public.modulos_niveis(uuid)',
     'public._modulos_niveis_base(uuid)'];
-  b7auth_nomes text[] := '{}';
+  -- rotina do cron sem sessão que age sobre a equipe de toda agência (o acesso cedido da parceira também vence)
+  rotina_todas constant text[] := array['public.acesso_expirar_vencidos()', 'public._acesso_desfazer(uuid, text, text, uuid)'];
+  raizes text[]; motivo_raiz text; raiz_nomes text[]; k int;
   tipos oid[]; nomes text[]; args text[]; a text; i int; ok boolean;
 begin
   delete from public.agencias_funcoes_dono_postgres e where not exists (select 1 from pg_proc p where p.oid = e.funcao);
@@ -301,31 +309,37 @@ begin
   on conflict (funcao) do nothing;
 
   -- b7-auth: chama com service role e sem sessão; dentro do agencias_dono só veria a B7. Mais o fecho de chamadas.
-  foreach a in array b7auth loop
-    if to_regprocedure(a) is null then
-      raise notice 'zzz404: % não existe — fica fora da exceção da b7-auth', a;
-    else
-      b7auth_nomes := b7auth_nomes || (select p.proname::text from pg_proc p where p.oid = to_regprocedure(a));
-    end if;
-  end loop;
-  if cardinality(b7auth_nomes) > 0 then
+  -- O mesmo para a rotina do cron que expira acesso cedido (equipe de toda agência). A b7-auth vem antes (motivo dela).
+  for k in 1 .. 2 loop
+    raizes := case k when 1 then b7auth else rotina_todas end;
+    motivo_raiz := case k when 1 then 'chamada sem sessão pela b7-auth (service role), precisa enxergar todas as agências'
+                   else 'rotina sem sessão que precisa de todas as agências' end;
+    raiz_nomes := '{}';
+    foreach a in array raizes loop
+      if to_regprocedure(a) is null then
+        raise notice 'zzz404: % não existe — fica fora da exceção (%)', a, motivo_raiz;
+      else
+        raiz_nomes := raiz_nomes || (select p.proname::text from pg_proc p where p.oid = to_regprocedure(a));
+      end if;
+    end loop;
+    continue when cardinality(raiz_nomes) = 0;
     loop
       select array_agg(distinct p.proname::text) into novos
         from pg_proc p
-       where p.pronamespace = 'public'::regnamespace and not (p.proname = any (b7auth_nomes))
+       where p.pronamespace = 'public'::regnamespace and not (p.proname = any (raiz_nomes))
          and exists (select 1 from pg_proc q
-                      where q.pronamespace = 'public'::regnamespace and q.proname = any (b7auth_nomes)
+                      where q.pronamespace = 'public'::regnamespace and q.proname = any (raiz_nomes)
                         and (case when q.prosqlbody is null then q.prosrc else pg_get_functiondef(q.oid) end)
                             ~* ('(^|[^[:alnum:]_$])"?' || regexp_replace(p.proname, '([^[:alnum:]_])', '\\\1', 'g') || '"?[[:space:]]*\('));
       exit when novos is null;
-      b7auth_nomes := b7auth_nomes || novos;
+      raiz_nomes := raiz_nomes || novos;
     end loop;
     insert into public.agencias_funcoes_dono_postgres (funcao, motivo)
-    select p.oid::regprocedure, 'chamada sem sessão pela b7-auth (service role), precisa enxergar todas as agências' from pg_proc p
-     where p.pronamespace = 'public'::regnamespace and p.proname = any (b7auth_nomes)
+    select p.oid::regprocedure, motivo_raiz from pg_proc p
+     where p.pronamespace = 'public'::regnamespace and p.proname = any (raiz_nomes)
        and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
     on conflict (funcao) do nothing;
-  end if;
+  end loop;
 
   insert into public.agencias_funcoes_dono_postgres (funcao, motivo)
   select to_regprocedure(a.assinatura), 'liberada sem guarda' from public.agencias_funcoes_sem_guarda a
@@ -571,6 +585,7 @@ $v$, $v$  res jsonb; restricao text;
   /* zzz404: dono */ marcador constant text := 'zzverif-' || substr(md5(gen_random_uuid()::text), 1, 8);
   n_trocadas int := 0; n_excecoes int := 0; n_negados int := 0; n_marc_chamadas int := 0; n_marc_puladas int := 0;
   n_marc_linhas int := 0; n_marc_sem_linha int := 0; txt text; negados_sel text[];
+  marc_t timestamptz; marc_ms jsonb := '{}'; nomes_dinamicas text[] := '{}';
   passada int; saidas jsonb := '{}'; nomes_puladas text[] := '{}'; marc_f text;
 $v$],
     -- o cliente da P_VERIF leva o nome-marcador
@@ -619,6 +634,12 @@ $v$],
   erros := erros || novos;
   select count(*)::int into n_trocadas from pg_proc p
    where p.pronamespace = 'public'::regnamespace and p.proowner = to_regrole('agencias_dono');
+  -- triagem (informativa, só nomes): do agencias_dono com execute dinâmico ou que citam cron./net./vault.
+  select coalesce(array_agg(p.oid::regprocedure::text order by p.oid::regprocedure::text), '{}') into nomes_dinamicas
+    from pg_proc p
+   where p.pronamespace = 'public'::regnamespace and p.proowner = to_regrole('agencias_dono')
+     and (case when p.prosqlbody is null then p.prosrc else pg_get_functiondef(p.oid) end)
+         ~* '(^|[^[:alnum:]_$])(execute([^[:alnum:]_$]|$)|"?(cron|net|vault)"?[[:space:]]*\.)';
   select count(*)::int into n_excecoes from public.agencias_funcoes_dono_postgres e join pg_proc p on p.oid = e.funcao;
   select count(*)::int into n_negados from public.agencias_dono_negados();
 
@@ -661,11 +682,14 @@ $v$, $v$
           perform set_config('teste.uid', uid_ab::text, true);
           execute 'set local role authenticated';
           txt := null;
+          marc_t := clock_timestamp();
           begin
             execute format('select coalesce(string_agg(x::text, '' ''), '''') from %s x', r.chamada) into txt;
           exception when others then
             txt := null;
           end;
+          marc_ms := marc_ms || jsonb_build_object(r.funcao::text, coalesce((marc_ms ->> r.funcao::text)::numeric, 0)
+                                                     + round(extract(epoch from clock_timestamp() - marc_t) * 1000));
           execute 'reset role';
           perform set_config('request.jwt.claims', '', true);
           perform set_config('request.jwt.claim.sub', '', true);
@@ -754,6 +778,11 @@ $v$],
     || jsonb_build_object('dono', jsonb_build_object('trocadas', n_trocadas, 'excecoes', n_excecoes, 'negados', n_negados,  /* zzz404 */
          'marcador_chamadas', n_marc_chamadas, 'marcador_puladas', n_marc_puladas,
          'marcador_linhas', n_marc_linhas, 'marcador_tabelas_puladas', n_marc_sem_linha,
+         'marcador_lentas', (select coalesce(jsonb_agg(jsonb_build_object('funcao', l.key, 'ms', l.value::numeric)
+                                                       order by l.value::numeric desc, l.key), '[]')
+                               from (select key, value from jsonb_each_text(marc_ms)
+                                      order by value::numeric desc, key limit 10) l),
+         'dinamicas', to_jsonb(nomes_dinamicas),
          'marcador_puladas_nomes', to_jsonb(nomes_puladas)));$v$]
   ];
 begin

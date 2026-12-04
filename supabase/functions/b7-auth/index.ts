@@ -1036,6 +1036,7 @@ Deno.serve(comCors(async (req) => {
           .then(() => {}, () => {});
       };
       const PAPEL_NOME: Record<string, string> = { dono: 'Dono', gestor: 'Gestor', equipe: 'Equipe' };
+      /* revisão final da etapa 3: a auditoria é da B7 — ação de gente da parceira não entra nela */
 
       if (acao === 'cliente_convidar') {
         /* etapa 2: só empresa da agência de quem convida; a conta nova nasce nela */
@@ -1050,7 +1051,7 @@ Deno.serve(comCors(async (req) => {
         const criado = await criarConta(sb, { username, nome, senha, papel: 'cliente',
           empresas: [{ client_id: clientId, papel: papelEmp }], criadoPor: autor.id, convidadoPor: autor.id, agenciaId: autorAg as string });
         if (criado.erro) return json({ erro: criado.erro }, 400);
-        await auditar(sb, autor, 'cliente_convidar', { tipo: 'perfil', id: criado.id, descricao: username },
+        if (autorAg === AGENCIA_B7) await auditar(sb, autor, 'cliente_convidar', { tipo: 'perfil', id: criado.id, descricao: username },
           { client_id: clientId, papel: papelEmp });
         await avisarB7('nova pessoa no portal', autor.nome + ' convidou ' + nome + ' (' + PAPEL_NOME[papelEmp] + ').');
         return json({ ok: true, id: criado.id, username, senha, nome, papel: papelEmp });
@@ -1080,7 +1081,7 @@ Deno.serve(comCors(async (req) => {
         if (error) return json({ erro: 'Não foi possível gerar a nova senha.' }, 500);
         await sb.from('perfis').update({ senha_provisoria: true, estado: 'ativa' }).eq('id', perfilId);
         await encerrarSessoes([perfilId]);
-        await auditar(sb, autor, 'cliente_nova_senha', { tipo: 'perfil', id: perfilId, descricao: alvo.username }, { client_id: clientId });
+        if (autorAg === AGENCIA_B7) await auditar(sb, autor, 'cliente_nova_senha', { tipo: 'perfil', id: perfilId, descricao: alvo.username }, { client_id: clientId });
         return json({ ok: true, username: alvo.username, senha, nome: alvo.nome });
       }
 
@@ -1096,7 +1097,7 @@ Deno.serve(comCors(async (req) => {
           await sb.from('perfis').update({ estado: 'desativada' }).eq('id', perfilId).eq('papel', 'cliente');
           await encerrarSessoes([perfilId]);
         }
-        await auditar(sb, autor, 'cliente_remover', { tipo: 'perfil', id: perfilId, descricao: alvo.username },
+        if (autorAg === AGENCIA_B7) await auditar(sb, autor, 'cliente_remover', { tipo: 'perfil', id: perfilId, descricao: alvo.username },
           { client_id: clientId, papel: vAlvo.papel });
         await avisarB7('acesso removido', (alvo.nome || 'Alguém') + ' não acessa mais o portal da empresa.');
         return json({ ok: true });

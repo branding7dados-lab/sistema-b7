@@ -2,6 +2,7 @@
 # À mão (Actions → ensaio-agencias → Run workflow): manda UMA consulta montada por .github/publicar/ensaio-agencias.sh —
 # zzz396..zzz407 numa transação que termina em raise exception 'ENSAIO: <json>'; tudo aborta e nada persiste.
 # O json inclui "verificacao" (public.agencias_verificar() com tudo aplicado); se ela trouxer "erro", o ensaio falha.
+# Depois, roda a verificação de hoje pelo aplicador (aplicar-sql.sh --verificar, em repeatable read) como o sql.yml faz.
 # Segura locks por alguns segundos (lock_timeout 5s; statement_timeout 90s; curl --max-time 150). Usa o mesmo grupo de
 # concorrência do sql.yml ("sql"): nunca roda junto com uma aplicação de verdade. O json traz "tempos" (ms por arquivo).
 # O log mostra só o json do ENSAIO (contagens e nome(args));
@@ -55,12 +56,20 @@ jobs:
           print('--- verificacao:', 'ok' if v.get('ok') else 'ERRO')
           for k in ('tabelas', 'views_de_dono', 'funcoes_alvo', 'relacoes_contadas', 'paridade_conferidas'):
               print(f'  {k}: {v.get(k)}')
-          print('  dono:', json.dumps(v.get('dono')))   # zzz404: contagens do agencias_dono (só números)
+          dono = v.get('dono') or {}
+          print('  dono:', json.dumps({k: x for k, x in dono.items() if k not in ('marcador_lentas', 'dinamicas')}))   # zzz404: contagens (e nomes de puladas)
+          print('  dono.marcador_lentas (10 mais lentas, ms somados nas 3 passadas):')   # custo do RLS dentro das definer
+          for x in dono.get('marcador_lentas') or []:
+              print(f"    {x.get('ms')} ms  {x.get('funcao')}")
+          print('  dono.dinamicas (do agencias_dono com execute ou cron./net./vault. — triagem):', len(dono.get('dinamicas') or []))
+          for n in dono.get('dinamicas') or []:
+              print('    ', n)
           print('  parceira_exclui_cliente:', v.get('parceira_exclui_cliente'), v.get('parceira_exclui_cliente_sqlstate') or '')   # zzz405: booleano e SQLSTATE
           print('  etapa3:', json.dumps(v.get('etapa3')))   # zzz407: só contagens, nomes(args) de funções/tabelas, booleanos e SQLSTATE
           for n in v.get('sem_guarda_aceitas') or []:   # informativo: listadas em agencias_funcoes_sem_guarda
               print('  sem_guarda_aceitas:', n)
           print('--- tempos (ms):', ', '.join(f'{k}={t}' for k, t in (r.get('tempos') or {}).items()))
+          print('--- clientes_b7 (com os excluídos; tamanho do .in(idsB7) das funções):', r.get('clientes_b7'))
           for d in v.get('paridade_b7') or []:   # informativo: permissivas podem esconder linhas de um admin
               print(f"  paridade_b7: {d.get('tabela')} admin vê {d.get('ab')} de {d.get('esperado')}")
           for n in v.get('erro') or []:
@@ -68,3 +77,7 @@ jobs:
           if not v.get('ok') or 'erro' in v:
               sys.exit(1)
           PY
+      # 03/12/2026: a verificação do jeito que o sql.yml roda (aplicar-sql.sh --verificar: begin repeatable read; …; commit)
+      # contra o banco de hoje (sem as zzz404+) — prova pela API que o embrulho em repeatable read devolve o json.
+      - name: Verificação pelo aplicador (repeatable read)
+        run: bash .github/publicar/aplicar-sql.sh --verificar

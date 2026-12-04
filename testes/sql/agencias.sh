@@ -3,7 +3,7 @@
 # e o destrava de emergência).
 # Esboço do banco real + definições reais dos ajudantes de papel, cada zzz396..zzz401 aplicada 2× (idempotência),
 # depois os testes da etapa 1 (agencias-*.test.sql); então a zzz402 em diante pelo aplicador de verdade
-# (.github/publicar/aplicar-sql.sh: begin + arquivo + agencias_exigir_isolamento() + commit), de novo embrulhada
+# (.github/publicar/aplicar-sql.sh: begin repeatable read + arquivo + agencias_exigir_isolamento() + commit), de novo embrulhada
 # (idempotência), e os testes da etapa 2 e 3 (agencias-etapa2*.test.sql, agencias-etapa3*.test.sql).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -27,7 +27,7 @@ P -c 'create function public.zz_ensaio() returns int language plpgsql security d
 bash .github/publicar/ensaio-agencias.sh > "$DIR/ensaio.sql"; saida=$(P -f "$DIR/ensaio.sql" 2>&1 || true)
 if ! printf '%s' "$saida" | grep -q 'ENSAIO: {"protegidas" : 1, ' \
    || ! printf '%s' "$saida" | grep -q '"nomes_protegidas" : \["zz_ensaio()"\]' \
-   || ! printf '%s' "$saida" | grep -q '"verificacao" : {"ok": true, ' \
+   || ! printf '%s' "$saida" | grep -Eq '"clientes_b7" : [0-9]+, "verificacao" : \{"ok": true, ' \
    || ! printf '%s' "$saida" | grep -Eq '"tempos" : \{"zzz396": [0-9]+, "zzz397": [0-9]+, "zzz398": [0-9]+, "zzz399": [0-9]+, "zzz400": [0-9]+, "zzz401": [0-9]+, "zzz402": [0-9]+, "zzz403": [0-9]+, "zzz404": [0-9]+, "zzz405": [0-9]+, "zzz406": [0-9]+, "zzz407": [0-9]+, "verificar": [0-9]+\}\}'; then
   printf '%s\n' "$saida" | head -5; echo "FALHOU: ensaio sem o resumo esperado"; exit 1
 fi
@@ -48,7 +48,7 @@ echo "ensaio: abortou com o resumo e não mudou nada"
 # e quando a verificação falha (função quebrada: a zzz399 pula, a verificação acusa "sem guarda"), o resumo traz "erro"
 P -c 'set check_function_bodies = off; create function public.zz_ensaio_quebrada() returns int language sql security definer as $$ select n from public.zz_nao_existe $$'
 bash .github/publicar/ensaio-agencias.sh > "$DIR/ensaio.sql"; saida=$(P -f "$DIR/ensaio.sql" 2>&1 || true)
-printf '%s' "$saida" | grep -q '"verificacao" : {\("dono": {[^}]*}, \)\{0,1\}"erro": \[[^]]*zz_ensaio_quebrada() (sem guarda)' \
+printf '%s' "$saida" | grep -q '"verificacao" : {\("dono": {.*}, \)\{0,1\}"erro": \[[^]]*zz_ensaio_quebrada() (sem guarda)' \
   || { printf '%s\n' "$saida" | head -5; echo "FALHOU: ensaio não acusou a verificação vermelha"; exit 1; }
 P -c 'drop function public.zz_ensaio_quebrada()'
 echo "ensaio: verificação vermelha aparece no resumo"
@@ -72,7 +72,7 @@ if [ ${#novas[@]} -gt 0 ]; then
   B7_SQL_LOCAL="host=$DIR port=$PORTA user=postgres dbname=postgres options='$ESBOCO -c client_min_messages=warning'" bash .github/publicar/aplicar-sql.sh "${novas[@]}" >/dev/null
   for f in "${novas[@]}"; do
     [ "$(P -tAc "select count(*) from public.b7_migracoes where arquivo = '$(basename "$f")'")" = 1 ] || { echo "FALHOU: $f não registrada"; exit 1; }
-    { echo 'begin;'; cat "$f"; printf '\n;\nselect public.agencias_exigir_isolamento();\ncommit;\n'; } > "$DIR/embrulhada.sql"
+    { echo 'begin isolation level repeatable read;'; cat "$f"; printf '\n;\nselect public.agencias_exigir_isolamento();\ncommit;\n'; } > "$DIR/embrulhada.sql"
     P -f "$DIR/embrulhada.sql" >/dev/null   # idempotente
     echo "aplicada pelo aplicador e de novo: $f"
   done

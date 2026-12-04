@@ -2,6 +2,7 @@
 # Monta só os arquivos do site em _site/, compacta JS/CSS e, antes de
 # publicar, abre todas as telas na versão compactada (teste de fumaça).
 # Se o teste falhar, nada é publicado e o site anterior continua no ar.
+# Antes de montar, espera o banco (workflow sql) e, se o merge mexeu em supabase/functions/, as funções (workflow funcoes).
 name: Site
 on:
   push:
@@ -9,7 +10,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-  actions: read   # 23/11/2026: para esperar o workflow sql do mesmo merge
+  actions: read   # 23/11/2026: para esperar o workflow sql do mesmo merge (03/12/2026: e o funcoes)
   pages: write
   id-token: write
 concurrency:
@@ -18,7 +19,7 @@ concurrency:
 jobs:
   montar:
     runs-on: ubuntu-24.04   # fixo: o Playwright dos testes ainda não aceita o Ubuntu 26.04
-    timeout-minutes: 15
+    timeout-minutes: 45   # 03/12/2026: inclui esperar as funções (até 30 min)
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,6 +30,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/publicar/esperar-banco.sh "${{ github.event.before }}" "$GITHUB_SHA"
+      # 03/12/2026: merge que mexe em supabase/functions/ — espera o workflow funcoes do mesmo commit; se falhou, não publica
+      - name: Esperar as funções
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/publicar/esperar-funcoes.sh "${{ github.event.before }}" "$GITHUB_SHA"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
