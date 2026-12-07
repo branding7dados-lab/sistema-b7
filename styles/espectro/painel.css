@@ -220,57 +220,86 @@ html[data-identidade="espectro"][data-theme="dark"] .pnc-etapa-trilho i{backgrou
 }
 
 /* =====================================================================
-   ESTREIA DO PAINEL NO ESPECTRO (5.24.6) — "falta uma animação foda nessa página"
-   Vale para todos os painéis (.pn: vídeo, design, coordenação e o composto) na primeira vez que o
-   Painel abre na sessão (.pn sem .pn-calmo: o js/painel.js marca; depois a tela entra quieta, como o
-   Kevin pediu na zzz4). Com "reduzir movimento" o js não liga o filme e nada disto roda.
-   • saudação: cada letra sai do desfoque subindo; no nome, um brilho do degradê Espectro atravessa;
-   • cartões: caem em cascata, uma faixa de luz corta cada um e o padrão de lâmpadas respira devagar;
-   • o dia de hoje: anel Violeta que pulsa.
+   ESTREIA DO PAINEL — CÂMERA RECUANDO (5.24.7; no lugar da cascata da 5.24.6, que o Kevin "odiou,
+   queria algo mais impactante" e escolheu esta direção)
+   Vale para todos os painéis (.pn) na primeira vez que o Painel abre na sessão (.pn sem .pn-calmo:
+   o js/painel.js marca; depois a tela entra quieta, zzz4). Com "reduzir movimento" o js não liga.
+   1. a câmera começa colada no "Boa tarde, Kevin" (escala 3,6, inclinada) e recua em 3D até o Painel
+      inteiro, numa curva forte (lenta no começo, assenta no fim);
+   2. enquanto recua, o resto sai do desfoque e partículas de luz do Espectro sobem e somem;
+   3. os cartões vêm do fundo da cena (profundidade, inclinados) e assentam um a um, com uma faixa de luz.
+   Só transform/opacidade/filtro curto: placa de vídeo.
    ===================================================================== */
-html[data-identidade="espectro"] .pn:not(.pn-calmo):not(.pn-pausa) .pn-cab h1.pn-letras .pn-l{
-  display:inline-block;animation:espPnLetra .8s cubic-bezier(.16,1,.3,1) calc(.12s + var(--k) * 26ms) backwards;}
-@keyframes espPnLetra{0%{opacity:0;transform:translateY(.45em) rotate(5deg) scale(.9);filter:blur(10px)}
-  55%{opacity:1;filter:blur(0)}100%{opacity:1;transform:none;filter:none}}
-/* o nome: o degradê passa por dentro das letras e assenta na cor do texto */
+html[data-identidade="espectro"] .pn:not(.pn-calmo):not(.pn-pausa){position:relative;
+  transform-origin:var(--pn-cam-x, 24px) var(--pn-cam-y, 80px);
+  animation:espPnCamera 1.9s cubic-bezier(.75,0,.15,1) .05s both;}
+@keyframes espPnCamera{
+  0%{transform:perspective(1400px) scale(3.6) rotateX(14deg) rotateZ(-3deg);opacity:0}
+  10%{opacity:1}
+  100%{transform:none;opacity:1}}
+/* a saudação nítida desde o primeiro quadro (é o que a câmera mostra de perto); o nome com o degradê */
+html[data-identidade="espectro"] .pn:not(.pn-calmo):not(.pn-pausa) .pn-cab h1.pn-letras .pn-l{animation:none;opacity:1;transform:none;filter:none;}
 html[data-identidade="espectro"] .pn:not(.pn-calmo):not(.pn-pausa) .pn-cab h1.pn-letras .pn-l.pn-l-nome{
   color:transparent;-webkit-text-fill-color:transparent;-webkit-background-clip:text;background-clip:text;
-  /* cada letra é uma caixa: o degradê tem 3× a largura dela e passa de um terço de tinta ao outro (onda pelo --k) */
   background-image:linear-gradient(100deg,var(--ink) 0%,var(--ink) 34%,#7328A5 44%,#E02F75 50%,#FF5A57 56%,var(--ink) 66%,var(--ink) 100%);
   background-size:300% 100%;background-position:100% 0;background-repeat:no-repeat;
-  animation:espPnLetra .8s cubic-bezier(.16,1,.3,1) calc(.12s + var(--k) * 26ms) backwards,
-            espPnBrilho 1.1s cubic-bezier(.45,0,.2,1) calc(.9s + var(--k) * 45ms) both;}
+  animation:espPnBrilho 1.2s cubic-bezier(.45,0,.2,1) calc(1.55s + var(--k) * 45ms) both;}
 @keyframes espPnBrilho{from{background-position:100% 0}to{background-position:0% 0}}
-html[data-identidade="espectro"] .pn:not(.pn-calmo):not(.pn-pausa) .pn-cab :is(.pn-kicker, .pn-sub, .pn-cab-tx > p:not(.pn-kicker)){
-  animation:espPnSobe .7s cubic-bezier(.16,1,.3,1) .05s backwards;}
-html[data-identidade="espectro"] .pn:not(.pn-calmo):not(.pn-pausa) .pn-cab-lado > *{animation:espPnSobe .7s cubic-bezier(.16,1,.3,1) .45s backwards;}
-html[data-identidade="espectro"] .pn:not(.pn-calmo):not(.pn-pausa) .pn-cab-lado > *:nth-child(2){animation-delay:.55s;}
-@keyframes espPnSobe{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
-
-/* cartões: cascata com mola, uma faixa de luz depois de pousar */
+/* o resto da tela sai do desfoque enquanto a câmera recua */
+html[data-identidade="espectro"] .pn:not(.pn-calmo):not(.pn-pausa) > :not(.pn-cab):not(.pn-kpis){animation:espPnFoco 1.5s cubic-bezier(.45,0,.2,1) .35s backwards;}
+html[data-identidade="espectro"] .pn:not(.pn-calmo):not(.pn-pausa) .pn-cab > :not(.pn-cab-tx){animation:espPnFoco 1.3s cubic-bezier(.45,0,.2,1) .5s backwards;}
+@keyframes espPnFoco{from{opacity:0;filter:blur(14px)}to{opacity:1;filter:none}}
+/* os cartões vêm do fundo da cena e assentam um a um */
+html[data-identidade="espectro"] .pn:not(.pn-calmo):not(.pn-pausa) .pn-kpis{perspective:1000px;}
 html[data-identidade="espectro"] .pn:not(.pn-calmo):not(.pn-pausa) .pn-kpis > .pn-kpi:not(.esqueleto-tela){
-  animation:espPnCartao .9s cubic-bezier(.2,1.2,.3,1) calc(.5s + var(--pn-c, 0) * 110ms) backwards;}
+  transform-origin:50% 100%;animation:espPnFundo 1.1s cubic-bezier(.16,1,.3,1) calc(1.05s + var(--pn-c, 0) * 120ms) backwards;}
 html[data-identidade="espectro"] .pn .pn-kpis > :nth-child(2){--pn-c:1}
 html[data-identidade="espectro"] .pn .pn-kpis > :nth-child(3){--pn-c:2}
 html[data-identidade="espectro"] .pn .pn-kpis > :nth-child(4){--pn-c:3}
 html[data-identidade="espectro"] .pn .pn-kpis > :nth-child(n+5){--pn-c:4}
-@keyframes espPnCartao{0%{opacity:0;transform:translateY(-26px) scale(.94) rotate(-1.2deg);filter:blur(8px)}
-  60%{opacity:1;filter:blur(0)}100%{opacity:1;transform:none;filter:none}}
+@keyframes espPnFundo{
+  0%{opacity:0;transform:translateZ(-520px) translateY(80px) rotateX(48deg)}
+  45%{opacity:1}
+  100%{opacity:1;transform:none}}
 html[data-identidade="espectro"] .pn:not(.pn-calmo):not(.pn-pausa) .pn-kpis > .pn-kpi:not(.esqueleto-tela)::before{
   content:'';position:absolute;top:-30%;bottom:-30%;left:0;width:45%;z-index:2;pointer-events:none;
-  background:linear-gradient(100deg,transparent 0%,rgba(255,255,255,.0) 20%,rgba(255,255,255,.38) 50%,rgba(255,255,255,0) 80%,transparent 100%);
-  transform:translateX(-140%) skewX(-18deg);animation:espPnFaixa 1.1s cubic-bezier(.45,0,.2,1) calc(1.15s + var(--pn-c, 0) * 110ms) both;}
+  background:linear-gradient(100deg,transparent 0%,rgba(255,255,255,0) 20%,rgba(255,255,255,.42) 50%,rgba(255,255,255,0) 80%,transparent 100%);
+  transform:translateX(-140%) skewX(-18deg);animation:espPnFaixa 1s cubic-bezier(.45,0,.2,1) calc(1.9s + var(--pn-c, 0) * 120ms) both;}
 @keyframes espPnFaixa{from{transform:translateX(-140%) skewX(-18deg)}to{transform:translateX(330%) skewX(-18deg)}}
-/* o padrão de lâmpadas respira devagar (sempre, bem de leve) */
+/* partículas de luz do Espectro: sobem pela tela enquanto a câmera recua, e somem */
+html[data-identidade="espectro"] .pn:not(.pn-calmo):not(.pn-pausa)::before{content:'';position:absolute;left:0;right:0;top:0;height:min(820px,100%);
+  z-index:5;pointer-events:none;opacity:0;
+  background:
+    radial-gradient(circle at 8% 70%, rgba(255,255,255,.9) 0 2px, transparent 3px),
+    radial-gradient(circle at 18% 40%, rgba(115,40,165,.9) 0 3px, transparent 4px),
+    radial-gradient(circle at 27% 82%, rgba(224,47,117,.85) 0 2px, transparent 3px),
+    radial-gradient(circle at 36% 30%, rgba(255,90,87,.85) 0 2.5px, transparent 3.5px),
+    radial-gradient(circle at 45% 64%, rgba(255,255,255,.8) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at 54% 22%, rgba(115,40,165,.85) 0 2px, transparent 3px),
+    radial-gradient(circle at 62% 76%, rgba(255,90,87,.8) 0 3px, transparent 4px),
+    radial-gradient(circle at 71% 46%, rgba(224,47,117,.9) 0 2px, transparent 3px),
+    radial-gradient(circle at 80% 18%, rgba(255,255,255,.85) 0 2px, transparent 3px),
+    radial-gradient(circle at 88% 62%, rgba(115,40,165,.8) 0 2.5px, transparent 3.5px),
+    radial-gradient(circle at 95% 34%, rgba(255,90,87,.85) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at 12% 18%, rgba(224,47,117,.8) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at 40% 92%, rgba(115,40,165,.75) 0 2px, transparent 3px),
+    radial-gradient(circle at 77% 90%, rgba(255,255,255,.8) 0 1.5px, transparent 2.5px);
+  animation:espPnParticulas 2.6s cubic-bezier(.3,0,.2,1) .2s both;}
+@keyframes espPnParticulas{0%{opacity:0;transform:translateY(90px) scale(1.25)}25%{opacity:1}70%{opacity:.85}100%{opacity:0;transform:translateY(-140px) scale(1)}}
+/* o padrão de lâmpadas dos cartões respira devagar (sempre, bem de leve) */
 html[data-identidade="espectro"] .pn .pn-kpis > .pn-kpi:not(.esqueleto-tela)::after{animation:espPnPadrao 14s ease-in-out infinite alternate;}
 @keyframes espPnPadrao{from{transform:translate(0,0) scale(1)}to{transform:translate(-14px,-10px) scale(1.06)}}
-
 /* o dia de hoje: anel que pulsa */
 html[data-identidade="espectro"] .pn:not(.pnc) .pn-dia.hoje{position:relative;}
 html[data-identidade="espectro"] .pn:not(.pnc) .pn-dia.hoje::after{content:'';position:absolute;inset:-1px;border-radius:inherit;pointer-events:none;
-  box-shadow:0 0 0 0 rgba(115,40,165,.45);animation:espPnHoje 2.6s ease-out 1.6s infinite;}
+  box-shadow:0 0 0 0 rgba(115,40,165,.45);animation:espPnHoje 2.6s ease-out 2.4s infinite;}
 @keyframes espPnHoje{0%{box-shadow:0 0 0 0 rgba(115,40,165,.45)}70%{box-shadow:0 0 0 10px rgba(115,40,165,0)}100%{box-shadow:0 0 0 0 rgba(115,40,165,0)}}
-
-@media (prefers-reduced-motion:reduce){
-  html[data-identidade="espectro"] .pn .pn-kpis > .pn-kpi::after, html[data-identidade="espectro"] .pn .pn-dia.hoje::after{animation:none;}
+@media (max-width:760px){
+  html[data-identidade="espectro"] .pn:not(.pn-calmo):not(.pn-pausa){--pn-cam-x:16px;--pn-cam-y:70px;}
 }
+@media (prefers-reduced-motion:reduce){
+  html[data-identidade="espectro"] .pn, html[data-identidade="espectro"] .pn::before, html[data-identidade="espectro"] .pn .pn-kpis > .pn-kpi::after,
+  html[data-identidade="espectro"] .pn .pn-dia.hoje::after{animation:none !important;}
+}
+/* durante a estreia a câmera passa da largura da tela: sem barra de rolagem de lado piscando */
+html[data-identidade="espectro"] #painel-dashboard:has(> .pn:not(.pn-calmo)){overflow-x:hidden;}

@@ -26,10 +26,10 @@
 window.B7 = window.B7 || {};
 
 B7.NOVIDADES_VERSOES = [
-  { id: 'v-5.24.6', versao: '5.24.6', em: '2026-12-07T20:00:00-03:00',
-    titulo: 'O Painel abre com estreia',
-    itens: ['Na primeira vez do dia, o Painel abre com a saudação nascendo letra por letra (com o degradê da marca passando pelo seu nome), os cartões caindo em cascata com uma faixa de luz e os números contando.',
-      'O dia de hoje na Minha semana ganha um anel que pulsa. Nas outras vezes, o Painel entra direto, sem esperar.'] },
+  { id: 'v-5.24.7', versao: '5.24.7', em: '2026-12-07T21:00:00-03:00',
+    titulo: 'O Painel abre como cena de cinema',
+    itens: ['Na primeira vez do dia, a câmera começa colada no seu "Boa tarde" e recua em 3D até mostrar o Painel inteiro, com partículas de luz da marca e os cartões chegando do fundo da cena.',
+      'O dia de hoje na Minha semana ganha um anel que pulsa. Nas outras vezes, o Painel entra direto.'] },
   { id: 'v-5.24.5', versao: '5.24.5', em: '2026-12-07T18:00:00-03:00',
     titulo: 'PDF do roteiro com texto de verdade',
     itens: ['Nos apps de Windows e de Android, o PDF do roteiro sai com texto de verdade: nítido em qualquer zoom, dá para selecionar, copiar e pesquisar, e o arquivo fica bem mais leve.',
