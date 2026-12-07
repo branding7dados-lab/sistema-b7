@@ -54,7 +54,10 @@ B7.Memoria = (function () {
   const FRESCA = 5000;            /* resposta com menos de 5 s nem volta ao banco */
   const VALIDADE = 7 * 864e5;     /* no aparelho, no máximo uma semana */
   const MAX = 220;                /* quantas respostas guardar */
-  const TAM_MAX = 900000;         /* resposta maior que ~900 KB não é guardada */
+  /* 5.24.12: era 900 KB; a lista de vídeos (≈660 demandas, `select *`) passou disso e a Edição de vídeo
+     deixou de abrir na hora (cada abertura esperava o banco). 4 MB cabe com folga a lista inteira por
+     uns bons anos; acima disso a leitura simplesmente vai ao banco (sem prender cópia velha, 5.24.11). */
+  const TAM_MAX = 4000000;        /* resposta maior que ~4 MB não é guardada */
 
   const mapa = new Map();         /* chave → { v: texto JSON, t, g } */
   const voando = new Map();       /* chave → promessa da busca em andamento */
