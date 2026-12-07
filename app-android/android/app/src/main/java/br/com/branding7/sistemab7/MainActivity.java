@@ -202,7 +202,7 @@ public class MainActivity extends BridgeActivity {
         if (voltaDoGoogle(inicio)) inicio.setData(null);
         /* o som da abertura toca sem precisar de um toque antes */
         web.getSettings().setMediaPlaybackRequiresUserGesture(false);
-        web.setBackgroundColor(Color.parseColor("#05030A"));
+        web.setBackgroundColor(Color.parseColor("#02030C"));   /* 5.24.4: o fundo das aberturas Cine */
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             Nativo nativo = new Nativo(this, web);
             WebViewCompat.addWebMessageListener(web, "B7Nativo", Collections.singleton(ORIGEM),

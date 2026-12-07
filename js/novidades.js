@@ -26,6 +26,9 @@
 window.B7 = window.B7 || {};
 
 B7.NOVIDADES_VERSOES = [
+  { id: 'v-5.24.4', versao: '5.24.4', em: '2026-12-07T15:00:00-03:00',
+    titulo: 'App de Android nas cores novas',
+    itens: ['O app de Android abre no mesmo fundo da abertura nova e usa o Violeta Quantum da marca no lugar do magenta antigo.'] },
   { id: 'v-5.24.2', versao: '5.24.2', em: '2026-12-07T12:00:00-03:00',
     titulo: 'Ícone novo também nos apps',
     itens: ['O app do Windows e o app do Android passam a usar o símbolo novo da Branding7 sobre o degradê Espectro. Eles se atualizam sozinhos.',
