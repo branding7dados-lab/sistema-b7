@@ -26,6 +26,9 @@
 window.B7 = window.B7 || {};
 
 B7.NOVIDADES_VERSOES = [
+  { id: 'v-5.24.1', versao: '5.24.1', em: '2026-12-07T10:00:00-03:00',
+    titulo: 'Ícone novo do B7',
+    itens: ['A aba do navegador, o B7 instalado no computador ou no celular pelo navegador e as notificações passam a usar o símbolo novo da Branding7 sobre o degradê Espectro.'] },
   { id: 'v-5.24.0', versao: '5.24.0', em: '2026-12-03T15:00:00-03:00', rota: 'config', funcao: 'admin', so_b7: true,
     titulo: 'Agências parceiras',
     itens: ['Agências parceiras: cadastre uma agência que usa o sistema com a marca de vocês, sem ver os seus clientes.'] },
