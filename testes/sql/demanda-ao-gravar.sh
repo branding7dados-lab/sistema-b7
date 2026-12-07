@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Testa a zzz406 e a zzz407 (marcar item como gravado gera a demanda de edição) num Postgres 16 local, com esboços
+# Testa a zzz406, a zzz407 e a zzz408 (marcar item como gravado gera a demanda de edição) num Postgres 16 local, com esboços
 # do que já existe no banco (video_criar_demanda, video_gerar_demandas_de_itens, _video_proximo_codigo_gravacao).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -55,6 +55,10 @@ SQL2
 P -f supabase/sql/zzz407_demanda_ao_gravar_videomaker.sql
 P -f supabase/sql/zzz407_demanda_ao_gravar_videomaker.sql   # idempotente
 P -c "do \$\$ begin if (select videomaker_id from public.demandas_edicao where gravacao_item_id = '00000000-0000-0000-0000-0000000000c9') is distinct from '00000000-0000-0000-0000-0000000000e1' then raise exception 'FALHOU zzz407: a antiga não recebeu o videomaker'; end if; end \$\$;"
+# zzz408: volta a nascer sem editor; a que a zzz407 atribuiu (intocada) volta a ficar sem editor
+P -f supabase/sql/zzz408_demanda_ao_gravar_sem_editor.sql
+P -f supabase/sql/zzz408_demanda_ao_gravar_sem_editor.sql   # idempotente
+P -c "do \$\$ begin if (select videomaker_id from public.demandas_edicao where gravacao_item_id = '00000000-0000-0000-0000-0000000000c9') is not null then raise exception 'FALHOU zzz408: a antiga continuou com editor'; end if; end \$\$;"
 
 P <<'SQL'
 insert into public.gravacao_itens (id, gravacao_id, tipo, roteiro_id, titulo, url) values
@@ -62,10 +66,10 @@ insert into public.gravacao_itens (id, gravacao_id, tipo, roteiro_id, titulo, ur
   ('00000000-0000-0000-0000-0000000000b2', '00000000-0000-0000-0000-0000000000a1', 'referencia', null, 'Seu sorriso está pronto para 2027?', 'https://instagram.com/x'),
   ('00000000-0000-0000-0000-0000000000b3', '00000000-0000-0000-0000-0000000000a1', 'referencia', null, 'Antes x Depois', null);
 do $$ declare n int; begin
-  -- 1) roteiro marcado → 1 demanda, com o título do roteiro, ligada ao item e já com o videomaker da gravação (zzz407)
+  -- 1) roteiro marcado → 1 demanda, com o título do roteiro, ligada ao item e SEM editor (zzz408: a coordenação define depois)
   update public.gravacao_itens set gravado = true where id = '00000000-0000-0000-0000-0000000000b1';
   if (select count(*) from public.demandas_edicao where roteiro_id is not null and titulo = 'Implante sem dor' and criada_ao_gravar and deleted_at is null
-        and videomaker_id = '00000000-0000-0000-0000-0000000000e1') <> 1 then raise exception 'FALHOU 1: roteiro'; end if;
+        and videomaker_id is null) <> 1 then raise exception 'FALHOU 1: roteiro'; end if;
   -- 2) trend marcada → 1 demanda
   update public.gravacao_itens set gravado = true where id = '00000000-0000-0000-0000-0000000000b2';
   if (select count(*) from public.demandas_edicao where gravacao_item_id = '00000000-0000-0000-0000-0000000000b2' and criada_ao_gravar and deleted_at is null) <> 1 then raise exception 'FALHOU 2: trend'; end if;
@@ -88,4 +92,4 @@ do $$ declare n int; begin
   if exists (select 1 from public.demandas_edicao where roteiro_id = '00000000-0000-0000-0000-0000000000f2') then raise exception 'FALHOU 5b'; end if;
 end $$;
 SQL
-echo "OK: zzz406 e zzz407 passaram (aplicadas 2×): a demanda nasce com o videomaker da gravação,: roteiro e trend geram demanda ao marcar, desmarcar retira a intocada, sem duplicar, e a marcação nunca trava"
+echo "OK: zzz406, zzz407 e zzz408 passaram (aplicadas 2×): a demanda nasce sem editor (a zzz407 desfeita),: roteiro e trend geram demanda ao marcar, desmarcar retira a intocada, sem duplicar, e a marcação nunca trava"

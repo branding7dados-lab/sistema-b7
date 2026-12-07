@@ -251,7 +251,8 @@ B7.Video = (function () {
       if (F.responsavel === 'sem' && d.videomaker_id) return false;
       if (F.responsavel && F.responsavel !== 'sem' && d.videomaker_id !== F.responsavel) return false;
       if (F.prioridade && (d.prioridade || 'normal') !== F.prioridade) return false;
-      if (F.minhaFila && d.videomaker_id !== meuId()) return false;
+      /* 5.24.10: "Minha fila" também mostra as demandas ainda sem editor */
+      if (F.minhaFila && d.videomaker_id && d.videomaker_id !== meuId()) return false;
       if (t && !(sa(d.titulo).includes(t) || sa(d.cliente_nome).includes(t) || sa(d.codigo).includes(t))) return false;
       return true;
     });
