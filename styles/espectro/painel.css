@@ -218,3 +218,59 @@ html[data-identidade="espectro"][data-theme="dark"] .pnc-etapa-trilho i{backgrou
   html[data-identidade="espectro"] :is(.pnc, .pnm) .pn-att-meta{grid-column:2 / 4;grid-row:3;font-size:12.5px;}
   html[data-identidade="espectro"] .pnc .pn-dia-cab{width:104px;}
 }
+
+/* =====================================================================
+   ESTREIA DO PAINEL NO ESPECTRO (5.24.6) — "falta uma animação foda nessa página"
+   Vale para todos os painéis (.pn: vídeo, design, coordenação e o composto) na primeira vez que o
+   Painel abre na sessão (.pn sem .pn-calmo: o js/painel.js marca; depois a tela entra quieta, como o
+   Kevin pediu na zzz4). Com "reduzir movimento" o js não liga o filme e nada disto roda.
+   • saudação: cada letra sai do desfoque subindo; no nome, um brilho do degradê Espectro atravessa;
+   • cartões: caem em cascata, uma faixa de luz corta cada um e o padrão de lâmpadas respira devagar;
+   • o dia de hoje: anel Violeta que pulsa.
+   ===================================================================== */
+html[data-identidade="espectro"] .pn:not(.pn-calmo):not(.pn-pausa) .pn-cab h1.pn-letras .pn-l{
+  display:inline-block;animation:espPnLetra .8s cubic-bezier(.16,1,.3,1) calc(.12s + var(--k) * 26ms) backwards;}
+@keyframes espPnLetra{0%{opacity:0;transform:translateY(.45em) rotate(5deg) scale(.9);filter:blur(10px)}
+  55%{opacity:1;filter:blur(0)}100%{opacity:1;transform:none;filter:none}}
+/* o nome: o degradê passa por dentro das letras e assenta na cor do texto */
+html[data-identidade="espectro"] .pn:not(.pn-calmo):not(.pn-pausa) .pn-cab h1.pn-letras .pn-l.pn-l-nome{
+  color:transparent;-webkit-text-fill-color:transparent;-webkit-background-clip:text;background-clip:text;
+  /* cada letra é uma caixa: o degradê tem 3× a largura dela e passa de um terço de tinta ao outro (onda pelo --k) */
+  background-image:linear-gradient(100deg,var(--ink) 0%,var(--ink) 34%,#7328A5 44%,#E02F75 50%,#FF5A57 56%,var(--ink) 66%,var(--ink) 100%);
+  background-size:300% 100%;background-position:100% 0;background-repeat:no-repeat;
+  animation:espPnLetra .8s cubic-bezier(.16,1,.3,1) calc(.12s + var(--k) * 26ms) backwards,
+            espPnBrilho 1.1s cubic-bezier(.45,0,.2,1) calc(.9s + var(--k) * 45ms) both;}
+@keyframes espPnBrilho{from{background-position:100% 0}to{background-position:0% 0}}
+html[data-identidade="espectro"] .pn:not(.pn-calmo):not(.pn-pausa) .pn-cab :is(.pn-kicker, .pn-sub, .pn-cab-tx > p:not(.pn-kicker)){
+  animation:espPnSobe .7s cubic-bezier(.16,1,.3,1) .05s backwards;}
+html[data-identidade="espectro"] .pn:not(.pn-calmo):not(.pn-pausa) .pn-cab-lado > *{animation:espPnSobe .7s cubic-bezier(.16,1,.3,1) .45s backwards;}
+html[data-identidade="espectro"] .pn:not(.pn-calmo):not(.pn-pausa) .pn-cab-lado > *:nth-child(2){animation-delay:.55s;}
+@keyframes espPnSobe{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+
+/* cartões: cascata com mola, uma faixa de luz depois de pousar */
+html[data-identidade="espectro"] .pn:not(.pn-calmo):not(.pn-pausa) .pn-kpis > .pn-kpi:not(.esqueleto-tela){
+  animation:espPnCartao .9s cubic-bezier(.2,1.2,.3,1) calc(.5s + var(--pn-c, 0) * 110ms) backwards;}
+html[data-identidade="espectro"] .pn .pn-kpis > :nth-child(2){--pn-c:1}
+html[data-identidade="espectro"] .pn .pn-kpis > :nth-child(3){--pn-c:2}
+html[data-identidade="espectro"] .pn .pn-kpis > :nth-child(4){--pn-c:3}
+html[data-identidade="espectro"] .pn .pn-kpis > :nth-child(n+5){--pn-c:4}
+@keyframes espPnCartao{0%{opacity:0;transform:translateY(-26px) scale(.94) rotate(-1.2deg);filter:blur(8px)}
+  60%{opacity:1;filter:blur(0)}100%{opacity:1;transform:none;filter:none}}
+html[data-identidade="espectro"] .pn:not(.pn-calmo):not(.pn-pausa) .pn-kpis > .pn-kpi:not(.esqueleto-tela)::before{
+  content:'';position:absolute;top:-30%;bottom:-30%;left:0;width:45%;z-index:2;pointer-events:none;
+  background:linear-gradient(100deg,transparent 0%,rgba(255,255,255,.0) 20%,rgba(255,255,255,.38) 50%,rgba(255,255,255,0) 80%,transparent 100%);
+  transform:translateX(-140%) skewX(-18deg);animation:espPnFaixa 1.1s cubic-bezier(.45,0,.2,1) calc(1.15s + var(--pn-c, 0) * 110ms) both;}
+@keyframes espPnFaixa{from{transform:translateX(-140%) skewX(-18deg)}to{transform:translateX(330%) skewX(-18deg)}}
+/* o padrão de lâmpadas respira devagar (sempre, bem de leve) */
+html[data-identidade="espectro"] .pn .pn-kpis > .pn-kpi:not(.esqueleto-tela)::after{animation:espPnPadrao 14s ease-in-out infinite alternate;}
+@keyframes espPnPadrao{from{transform:translate(0,0) scale(1)}to{transform:translate(-14px,-10px) scale(1.06)}}
+
+/* o dia de hoje: anel que pulsa */
+html[data-identidade="espectro"] .pn:not(.pnc) .pn-dia.hoje{position:relative;}
+html[data-identidade="espectro"] .pn:not(.pnc) .pn-dia.hoje::after{content:'';position:absolute;inset:-1px;border-radius:inherit;pointer-events:none;
+  box-shadow:0 0 0 0 rgba(115,40,165,.45);animation:espPnHoje 2.6s ease-out 1.6s infinite;}
+@keyframes espPnHoje{0%{box-shadow:0 0 0 0 rgba(115,40,165,.45)}70%{box-shadow:0 0 0 10px rgba(115,40,165,0)}100%{box-shadow:0 0 0 0 rgba(115,40,165,0)}}
+
+@media (prefers-reduced-motion:reduce){
+  html[data-identidade="espectro"] .pn .pn-kpis > .pn-kpi::after, html[data-identidade="espectro"] .pn .pn-dia.hoje::after{animation:none;}
+}
