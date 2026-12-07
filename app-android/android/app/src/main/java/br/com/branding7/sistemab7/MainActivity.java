@@ -410,6 +410,8 @@ public class MainActivity extends BridgeActivity {
             }
             String id = m.optString("id");
             String acao = m.optString("acao");
+            /* 5.24.5: PDF vetorial do roteiro (impressão do WebView direto num arquivo, em Downloads) */
+            if (acao.equals("pdfVetorial")) { act.runOnUiThread(() -> pdfVetorial(m.optString("nome"), id, resposta)); return; }
             /* a abertura do sistema já está na tela: a do Android sai */
             if (acao.equals("aberturaVisivel")) { act.telasProntas = true; return; }
             /* 4.14.0: câmera nativa (thread da interface; a resposta vem quando terminar) */
@@ -601,6 +603,47 @@ public class MainActivity extends BridgeActivity {
             }
         }
 
+        /* a página já está com as folhas montadas em #area-impressao (styles/print.css isola a área):
+           o WebView imprime em PDF vetorial, A4 sem margem, e o arquivo vai para Downloads como os outros */
+        private void pdfVetorial(String nome, String id, JavaScriptReplyProxy resposta) {
+            try {
+                android.webkit.WebView web = act.bridge.getWebView();
+                android.print.PrintDocumentAdapter adaptador = web.createPrintDocumentAdapter(nome);
+                android.print.PrintAttributes atributos = new android.print.PrintAttributes.Builder()
+                    .setMediaSize(android.print.PrintAttributes.MediaSize.ISO_A4)
+                    .setResolution(new android.print.PrintAttributes.Resolution("b7", "b7", 600, 600))
+                    .setMinMargins(android.print.PrintAttributes.Margins.NO_MARGINS)
+                    .setColorMode(android.print.PrintAttributes.COLOR_MODE_COLOR).build();
+                final java.io.File arq = new java.io.File(act.getCacheDir(), "b7-roteiro-" + System.currentTimeMillis() + ".pdf");
+                android.print.PdfB7.gravar(adaptador, atributos, arq, new android.print.PdfB7.Fim() {
+                    @Override public void pronto() {
+                        fila.execute(() -> {
+                            boolean ok = false;
+                            try {
+                                java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+                                try (java.io.FileInputStream in = new java.io.FileInputStream(arq)) {
+                                    byte[] buf = new byte[65536]; int n;
+                                    while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+                                }
+                                ok = b.size() > 0 && salvar(Base64.encodeToString(b.toByteArray(), Base64.NO_WRAP), nome, "application/pdf");
+                            } catch (Exception e) {
+                                ok = false;
+                            }
+                            arq.delete();
+                            boolean fim = ok;
+                            act.runOnUiThread(() -> responder(resposta, id, fim, new JSONObject()));
+                        });
+                    }
+                    @Override public void falhou(String motivo) {
+                        arq.delete();
+                        act.runOnUiThread(() -> responder(resposta, id, false, new JSONObject()));
+                    }
+                });
+            } catch (Throwable t) {
+                responder(resposta, id, false, new JSONObject());
+            }
+        }
+
         private void responder(JavaScriptReplyProxy resposta, String id, boolean ok, JSONObject r) {
             try {
                 r.put("id", id);
@@ -611,6 +654,7 @@ public class MainActivity extends BridgeActivity {
                 r.put("binario", WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_ARRAY_BUFFER));
                 r.put("camNativa", true);
                 r.put("arquivos", true);
+                r.put("pdf", true);
                 resposta.postMessage(r.toString());
             } catch (Exception e) {
                 /* a tela já saiu */

@@ -94,6 +94,66 @@ B7.Export = (function () {
     return c;
   }
 
+  /* PDF vetorial nos apps. Devolve true quando o arquivo já foi salvo. */
+  async function pdfVetorial(area, nome, aoAndar, total) {
+    const D = window.B7Desktop, N = B7.AppNativo;
+    if (!(D && D.pdf) && !(N && N.ativo)) return false;
+    try {
+      aoAndar && aoAndar(total, total);
+      /* fontes e imagens prontas antes de imprimir (a impressão não espera) */
+      try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch (e) {}
+      await Promise.all([...area.querySelectorAll('img')].map(i => i.complete ? null : (i.decode ? i.decode().catch(() => {}) : null)));
+      if (D && D.pdf) {
+        const dados = await D.pdf({});
+        if (!dados || !dados.byteLength) return false;
+        baixarBlob(new Blob([dados], { type: 'application/pdf' }), nome);
+        return true;
+      }
+      const r = await N.pedir('pdfVetorial', { nome });
+      return !!(r && r.ok);
+    } catch (e) { console.warn('PDF vetorial', e); return false; }
+  }
+
+  /* 5.24.5: o PDF é a foto da folha (html2canvas), então o texto não selecionava, não copiava e não
+     aparecia na busca do leitor. Por cima da foto vai uma camada de texto INVISÍVEL, palavra por palavra,
+     na mesma posição e largura de cada palavra da folha (como o OCR de um PDF escaneado): a aparência
+     não muda e dá para selecionar, copiar e pesquisar. Fonte padrão do PDF (Helvetica, latin-1): o que
+     ela não tem (emoji, setas) fica de fora só da camada de texto, nunca da imagem. */
+  const SO_LATIN = /[^\u0020-\u007E\u00A0-\u00FF\u2013\u2014\u2018\u2019\u201C\u201D\u2026\u20AC]/g;
+  function camadaTexto(pdf, folha, larguraMm) {
+    try {
+      const base = folha.getBoundingClientRect();
+      if (!base.width) return;
+      const k = larguraMm / base.width, PT = 72 / 25.4;
+      const andar = document.createTreeWalker(folha, NodeFilter.SHOW_TEXT);
+      const faixa = document.createRange();
+      pdf.setFont('helvetica', 'normal');
+      let n;
+      while ((n = andar.nextNode())) {
+        const t = n.nodeValue;
+        if (!t || !t.trim()) continue;
+        const el = n.parentElement, st = el && getComputedStyle(el);
+        if (!st || st.visibility === 'hidden' || st.display === 'none' || +st.opacity === 0) continue;
+        const maiusc = st.textTransform === 'uppercase';
+        const re = /\S+/g; let m;
+        while ((m = re.exec(t))) {
+          let p = m[0].replace(SO_LATIN, '');
+          if (!p) continue;
+          if (maiusc) p = p.toUpperCase();
+          faixa.setStart(n, m.index); faixa.setEnd(n, m.index + m[0].length);
+          const q = faixa.getBoundingClientRect();
+          if (q.width < .5 || q.height < .5) continue;
+          const altura = q.height * k;                      // mm
+          pdf.setFontSize(altura * PT / 1.18);               // a caixa da linha é ~1,18× o corpo da letra
+          const larg = pdf.getTextWidth(p);
+          if (!larg) continue;
+          pdf.text(p + ' ', (q.left - base.left) * k, (q.bottom - base.top) * k - altura * .24,
+            { renderingMode: 'invisible', horizontalScale: (q.width * k) / larg });
+        }
+      }
+    } catch (e) { console.warn('camada de texto do PDF', e); }   // sem a camada o PDF ainda sai, só não seleciona
+  }
+
   function baixarBlob(blob, nome) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -109,6 +169,9 @@ B7.Export = (function () {
   async function gerarPDF(ctx, ids, comAbertura, nome, aoAndar, opcoes) {
     const { area, folhas } = montarFolhas(ctx, ids, comAbertura);
     try {
+      /* 5.24.5: nos apps (Windows e Android) o PDF sai VETORIAL: a própria impressão da página, com texto
+         de verdade e tudo nítido em qualquer zoom. App antigo ou falha → o caminho de sempre, abaixo. */
+      if (!(opcoes && opcoes.blob) && await pdfVetorial(area, nome, aoAndar, folhas.length)) return;
       await B7.vendor('jspdf');
       const { jsPDF } = window.jspdf;
       const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait', compress: true });
@@ -118,6 +181,7 @@ B7.Export = (function () {
         const img = canvas.toDataURL('image/jpeg', 0.94);
         if (i > 0) pdf.addPage();
         pdf.addImage(img, 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
+        camadaTexto(pdf, folhas[i], 210);
       }
       /* 4.46.6: pelo mesmo caminho de download do resto do sistema (o
          pdf.save() dispara um clique que o app Android não enxerga) */
@@ -337,7 +401,7 @@ B7.Export = (function () {
     return new Blob([...partes, ...central, fim], { type: 'application/zip' });
   }
 
-  return { abrirCentral, gerarPDF, gerarPNG, nomeArquivo, paraCanvas, baixarBlob, montarZip };
+  return { abrirCentral, gerarPDF, gerarPNG, nomeArquivo, paraCanvas, baixarBlob, montarZip, camadaTexto };
 })();
 
 

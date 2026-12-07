@@ -914,6 +914,7 @@ B7.BaixarSemana = (function () {
       });
       const img = canvas.toDataURL('image/jpeg', 0.95);
       pdf.addImage(img, 'JPEG', 0, 0, 216, 270, undefined, 'FAST');
+      B7.Export.camadaTexto(pdf, pagina, 216);   /* texto selecionável por cima da imagem */
       canvas.width = canvas.height = 0;
       aoAndar && aoAndar('arquivo', 1, 1);
       /* mesmo caminho de download do resto do sistema, em vez de pdf.save():

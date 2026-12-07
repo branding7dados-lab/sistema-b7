@@ -26,6 +26,11 @@
 window.B7 = window.B7 || {};
 
 B7.NOVIDADES_VERSOES = [
+  { id: 'v-5.24.5', versao: '5.24.5', em: '2026-12-07T18:00:00-03:00',
+    titulo: 'PDF do roteiro com texto de verdade',
+    itens: ['Nos apps de Windows e de Android, o PDF do roteiro sai com texto de verdade: nítido em qualquer zoom, dá para selecionar, copiar e pesquisar, e o arquivo fica bem mais leve.',
+      'No navegador, o PDF do roteiro, da linha editorial e do status semanal continua com a mesma cara, e agora o texto também seleciona e copia.',
+      'A ficha do roteiro ganhou o cabeçalho no degradê da marca, com o logo branco.'] },
   { id: 'v-5.24.4', versao: '5.24.4', em: '2026-12-07T15:00:00-03:00',
     titulo: 'App de Android nas cores novas',
     itens: ['O app de Android abre no mesmo fundo da abertura nova e usa o Violeta Quantum da marca no lugar do magenta antigo.'] },

@@ -38,7 +38,7 @@ B7.Folha = (function () {
      e canto cortado sem clip-path nem máscara (o html2canvas do PDF não desenha nenhum dos dois).
      Os logos são SVG só com viewBox, que o html2canvas também não desenha: na primeira ficha
      o arquivo é lido e passa a entrar como data: com largura e altura (svgPronto). */
-  const E_LOGO = 'assets/brand/espectro/horizontal-branco.svg', E_SIMBOLO = 'assets/brand/espectro/simbolo.svg';
+  const E_LOGO = 'assets/brand/espectro/horizontal-mono-branco.svg', E_SIMBOLO = 'assets/brand/espectro/simbolo.svg';
   const svgLido = {};
   function svgPronto(url, w, h) {
     if (svgLido[url]) return svgLido[url];
