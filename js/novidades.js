@@ -26,6 +26,10 @@
 window.B7 = window.B7 || {};
 
 B7.NOVIDADES_VERSOES = [
+  { id: 'v-5.24.2', versao: '5.24.2', em: '2026-12-07T12:00:00-03:00',
+    titulo: 'Ícone novo também nos apps',
+    itens: ['O app do Windows e o app do Android passam a usar o símbolo novo da Branding7 sobre o degradê Espectro. Eles se atualizam sozinhos.',
+      'No Android, os ícones alternativos (Configurações → Apps e TV) também trocaram para o símbolo novo, cada um na sua cor.'] },
   { id: 'v-5.24.1', versao: '5.24.1', em: '2026-12-07T10:00:00-03:00',
     titulo: 'Ícone novo do B7',
     itens: ['A aba do navegador, o B7 instalado no computador ou no celular pelo navegador e as notificações passam a usar o símbolo novo da Branding7 sobre o degradê Espectro.'] },
