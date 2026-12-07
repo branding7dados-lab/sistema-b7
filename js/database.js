@@ -2160,8 +2160,10 @@ B7.DB = (function () {
     async painelDemandasAtivas(uid) {
       if (!uid) return [];   /* sem sessão: nada a buscar (evita videomaker_id=eq.null → 400) */
       return ok(await sb().from('demandas_edicao_resumo')
-        .select('id,titulo,codigo,client_id,cliente_nome,cliente_logo_url,editing_status,prioridade,prazo,standby_revisar_em,gravacao_id,updated_at')
-        .eq('videomaker_id', uid)
+        .select('id,titulo,codigo,client_id,cliente_nome,cliente_logo_url,editing_status,prioridade,prazo,standby_revisar_em,gravacao_id,updated_at,videomaker_id')
+        /* 5.24.10: as minhas e as que ainda não têm editor (a coordenação define depois — ou não define):
+           a demanda que nasce ao marcar "gravado" aparece para o videomaker sem esperar alguém atribuir */
+        .or('videomaker_id.eq.' + uid + ',videomaker_id.is.null')
         .not('editing_status', 'in', '(entregue,descartado)')
         .order('prazo', { ascending: true, nullsFirst: false }));
     },

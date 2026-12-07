@@ -401,3 +401,5 @@ html[data-identidade="espectro"][data-theme="dark"] .pnv-card.atr .pnv-pill{back
 }
 @media (prefers-reduced-motion:reduce){html[data-identidade="espectro"] .pnv-barra i{animation:none;}}
 html[data-identidade="espectro"] .vd-tela .vd-quem-dot{background:var(--esp-v,#7328A5) !important;}
+/* 5.24.10: demanda sem editor no quadro do Painel */
+html[data-identidade="espectro"] .pnv-card-pe .pnv-sem-editor{background:transparent;border:1px dashed var(--borda-forte, #D4D6E4);color:var(--ink-3);}
