@@ -26,6 +26,10 @@
 window.B7 = window.B7 || {};
 
 B7.NOVIDADES_VERSOES = [
+  { id: 'v-5.24.8', versao: '5.24.8', em: '2026-12-07T22:00:00-03:00',
+    titulo: 'Marcou como gravado, a demanda de edição nasce sozinha',
+    itens: ['Ao marcar um roteiro ou uma trend como gravado (na lista da gravação, no teleprompter ou mudando o status do roteiro), a demanda de edição já é criada na Edição de vídeo, sem precisar do botão "Nova demanda de edição".',
+      'Se desmarcar sem querer e ninguém tiver pegado a demanda ainda, ela sai também.'] },
   { id: 'v-5.24.7', versao: '5.24.7', em: '2026-12-07T21:00:00-03:00',
     titulo: 'O Painel abre como cena de cinema',
     itens: ['Na primeira vez do dia, a câmera começa colada no seu "Boa tarde" e recua em 3D até mostrar o Painel inteiro, com partículas de luz da marca e os cartões chegando do fundo da cena.',
