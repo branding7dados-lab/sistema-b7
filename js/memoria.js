@@ -175,6 +175,13 @@ B7.Memoria = (function () {
         mapa.set(chave, { v: texto, t: Date.now(), g });
         gravarDepois(chave);
         aparar();
+      } else if (antes && texto !== null && texto.length >= TAM_MAX) {
+        /* 5.24.11: a resposta cresceu além do que se guarda. Antes a cópia VELHA (de quando cabia) ficava para
+           sempre: a tela abria com ela, conferia, "mudou", redesenhava… e abria com ela de novo. A Edição de
+           vídeo do Kaique ficou presa em 634 demandas com 661 no banco. Agora a velha sai e essa leitura passa
+           a ir sempre ao banco. */
+        mapa.delete(chave);
+        gravarDepois(chave);
       }
       return { r, mudou };
     });
