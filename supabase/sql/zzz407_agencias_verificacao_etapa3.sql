@@ -67,6 +67,7 @@ $v$;
         perform set_config('request.jwt.claim.role', '', true);
         perform set_config('teste.uid', '', true);
         -- preparo (como postgres)
+        erro_passo := 'etapa3 preparo';
         update public.agencias set modulos = '{clientes}' where id = ag_p;
         insert into public.clientes (id, nome, agencia_id) values (cb, marcador || '-b', b7);
         for r in select x.u, x.a from unnest(array[uid_pp, uid_pq, uid_bp], array[ag_p, ag_p, b7]) x(u, a) loop
@@ -103,6 +104,7 @@ $v$;
         end loop;
         insert into public.perfil_clientes (perfil_id, client_id, papel)
         values (uid_pp, cli_p, 'dono'), (uid_pq, cli_p, 'equipe'), (uid_bp, cb, 'dono');
+        erro_passo := 'etapa3 depois do preparo';
         -- relações com cliente (em clientes, o id)
         select coalesce(array_agg(t.oid order by t.oid::regclass::text), '{}'), coalesce(array_agg(t.col order by t.oid::regclass::text), '{}'),
                coalesce(array_agg(t.relkind::text order by t.oid::regclass::text), '{}'),
@@ -470,7 +472,10 @@ $v$;
         end if;
         e3_tempos := e3_tempos || jsonb_build_object('sondas', round(extract(epoch from clock_timestamp() - e3_t) * 1000));
       exception when others then
-        erros := erros || format('etapa3 (interrompida: SQLSTATE %s)', sqlstate);
+        get stacked diagnostics erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name;
+        erros := erros || format('etapa3 (interrompida: SQLSTATE %s) [passo %s%s: %s]', sqlstate, erro_passo,
+                                 case when coalesce(erro_tab, '') <> '' then ', tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) else '' end,
+                                 left(split_part(erro_msg, chr(10), 1), 160));
       end;
     else
       erros := erros || 'etapa3 (não rodou: P_VERIF não criada)'::text;
