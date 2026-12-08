@@ -306,6 +306,10 @@ const recarregarCfg = async pg => { await pg.evaluate(() => B7.Dashboard.abrirCo
   ok(linhasApps.length && Math.max(...linhasApps) <= 2, 'r2 grade de apps com no máximo 2 cartões por linha (' + JSON.stringify(linhasApps) + ')');
   const win = await pg.$eval('[data-painel="apps"] [data-baixar-windows] .cfg-l-tx b', b => b.getClientRects().length === 1 && b.getBoundingClientRect().height < 30).catch(() => null);
   ok(win === true, 'r2 "App para Windows" numa linha só');
+  /* rodada 3: a TV ocupa duas linhas na coluna da direita; Novidades sobe para baixo de Aplicativos */
+  const ap = await pg.evaluate(() => { const r = s => { const e = document.querySelector('[data-painel="apps"] .cfg-apps > ' + s); return e && e.getBoundingClientRect(); };
+    const pc = r('.cfg-app-pc'), tv = r('.cfg-app-tv'), nv = r('.cfg-app-nov'); return pc && tv && nv ? { pc: pc.left, nv: nv.left, nvTop: nv.top, tvFim: tv.bottom } : null; });
+  ok(!!ap && Math.abs(ap.nv - ap.pc) < 1 && ap.nvTop < ap.tvFim, 'r3 Novidades embaixo de Aplicativos, ao lado da TV (' + JSON.stringify(ap) + ')');
 
   /* 10. cada parte juntada tem uma marca só */
   const marcas = await pg.$$eval('[data-ancora]', l => l.map(e => e.closest('[data-painel]').dataset.painel + ':' + e.dataset.ancora));

@@ -120,6 +120,8 @@ html[data-identidade="espectro"] .cfg-v2 [data-painel="aparelho"] .cfg-versao{di
 /* redesenho: dentro dos 720px da seção são 2 por linha (3 apertavam os títulos); o terceiro desce */
 html[data-identidade="espectro"] .cfg-v2 .cfg-apps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;}
 html[data-identidade="espectro"] .cfg-v2 .cfg-apps .cfg-g{min-width:0;}
+/* a TV (o cartão mais alto) ocupa duas linhas na coluna da direita: Aplicativos e Novidades ficam um embaixo do outro, sem buraco */
+@media (min-width:761px){ html[data-identidade="espectro"] .cfg-v2 .cfg-apps > .cfg-app-tv{grid-row:span 2;} }
 html[data-identidade="espectro"] .cfg-v2 .cfg-g-app .cfg-lista::before{content:"";display:block;height:120px;margin:0 0 12px;border-radius:16px;
   background:#001561 var(--cfgv-app-ic) center/44px 44px no-repeat;}
 html[data-identidade="espectro"] .cfg-v2 .cfg-g-app .cfg-lista > .cfg-l:first-of-type{border-top:0;}
