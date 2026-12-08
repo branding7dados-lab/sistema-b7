@@ -102,10 +102,12 @@ if (process.env.CAPTURAR) {
 /* o que a equipe B7 via ANTES desta versão (lista tirada do código de 5.23.9, CAPTURAR=1) */
 const ANTES = {
   admin: { menu: ['central', 'gestao', 'whatsapp', 'operacoes', 'clientes', 'publicacoes', 'aprovacoes', 'kanban', 'design', 'video', 'legendas', 'gravacoes', 'calendario', 'oportunidades', 'roteiros', 'trends', 'linhas', 'semanas', 'site', 'arquivados', 'lixeira', 'config'],
-    cfg: ['conta', 'seguranca', 'notificacoes', 'preferencias', 'aparencia', 'abertura', 'teleprompter', 'apps', 'aparelho', 'pessoas', 'funcoes', 'pacotes', 'equipe', 'agenda-equipe', 'sis-equipe', 'saude'],
+    /* redesenho das Configurações: seções juntadas (Perfil e segurança, Aparência e sons, Apps e aparelho,
+       Pessoas e acessos com Funções, Equipe com Ausências) — mesmas partes, ids novos */
+    cfg: ['conta', 'notificacoes', 'preferencias', 'aparencia', 'teleprompter', 'apps', 'pessoas', 'equipe', 'pacotes', 'sis-equipe', 'saude'],
     conta: ['conversas', 'novidades', 'perfil', 'config', 'usuarios', 'ajuda', 'suporte', 'atalhos', 'vercomo', 'sair'] },
   coordenador: { menu: ['painel', 'whatsapp', 'linhas', 'publicacoes', 'roteiros', 'gravacoes', 'aprovacoes', 'central', 'operacoes', 'clientes', 'kanban', 'design', 'video', 'legendas', 'calendario', 'oportunidades', 'trends', 'semanas', 'arquivados'],
-    cfg: ['conta', 'seguranca', 'notificacoes', 'preferencias', 'aparencia', 'abertura', 'teleprompter', 'apps', 'aparelho', 'pacotes'],
+    cfg: ['conta', 'notificacoes', 'preferencias', 'aparencia', 'teleprompter', 'apps', 'pacotes'],
     conta: ['conversas', 'novidades', 'perfil', 'config', 'ajuda', 'suporte', 'atalhos', 'sair'] }
 };
 const NAV_MODULOS = ['clientes', 'projetos', 'publicacoes', 'aprovacoes', 'kanban', 'design', 'legendas', 'video', 'gravacoes', 'calendario', 'oportunidades',
@@ -129,7 +131,7 @@ for (const p of ['admin', 'coordenador']) {
   const esperado = p === 'admin' ? ANTES.admin.cfg.slice(0, ANTES.admin.cfg.indexOf('saude') + 1).concat(['agencias']) : ANTES[p].cfg;
   ok(igual(cfg.filter(x => x !== 'agencias'), ANTES[p].cfg) && (p === 'admin') === cfg.includes('agencias'),
     p + ' B7: Configurações iguais' + (p === 'admin' ? ', mais "Agências parceiras"' : ', sem "Agências parceiras"') + ' (' + cfg.join(',') + ')');
-  ok(p !== 'admin' || igual(cfg, esperado), p + ' B7: "Agências parceiras" fica no bloco Administração, depois de Saúde');
+  ok(p !== 'admin' || igual(cfg, esperado), p + ' B7: "Agências parceiras" fica no grupo Sistema, depois de Saúde');
   ok(await temNovidadeAgencias(pg) === (p === 'admin'), p + ' B7: a novidade "Agências parceiras" ' + (p === 'admin' ? 'aparece' : 'não aparece'));
   await ctx.close();
 }
@@ -249,11 +251,12 @@ const sessaoParc = Object.assign({}, SESSOES.admin, { id: 'p1', username: 'ana',
   const conta = await contaItens(pg);
   ok(!conta.includes('super') && !(await pg.$('.tc-super')), 'sem "Super admin" no menu da conta (' + conta.join(',') + ')');
   const cfg = await secoesCfg(pg);
-  ok(['conta', 'pessoas', 'funcoes'].every(s => cfg.includes(s)) && !cfg.some(s => ['sis-equipe', 'saude', 'pacotes', 'agencias'].includes(s) || /^super-/.test(s)),
+  ok(['conta', 'pessoas'].every(s => cfg.includes(s)) && !cfg.some(s => ['sis-equipe', 'saude', 'pacotes', 'agencias'].includes(s) || /^super-/.test(s)),
     'Configurações: Você, Pessoas e Funções; sem Sistema da equipe, Saúde, Serviços, Agências e Super admin (' + cfg.join(',') + ')');
+  ok(!!(await pg.$('[data-painel="pessoas"] .cfg-hospede[data-parte="funcoes"]')), 'Funções e permissões continua, dentro de Pessoas e acessos');
   await secoesCfg(pg, 'conta');
   ok(await pg.$eval('[data-painel="conta"]', e => !e.hidden).catch(() => false), 'Configurações → Você abre');
-  ok(!cfg.includes('equipe') && !cfg.includes('agenda-equipe'), 'sem o módulo "equipe": sem Equipe e Ausências nas Configurações');
+  ok(!cfg.includes('equipe') && !(await pg.$('[data-eq-agenda]')), 'sem o módulo "equipe": sem Equipe e Ausências nas Configurações');
   ok(await pg.evaluate(() => B7.Auth.superadmin() === null), 'B7.Auth.superadmin() é nulo para a parceira');
   ok(await pg.evaluate(() => ['', 'tv', 'arquivados', 'diaria', 'previa', 'pedidos', 'gestao', 'super'].every(r => !B7.Perm.podeRota(r)) &&
     ['config', 'usuarios', 'suporte', 'conversa', 'cliente', 'ajuda'].every(r => B7.Perm.podeRota(r))), 'rotas da agência inteira fechadas; equipe, suporte e conversas abertas');
@@ -268,7 +271,7 @@ const sessaoParc = Object.assign({}, SESSOES.admin, { id: 'p1', username: 'ana',
 /* ------------------------------------------------------------ parceira com o módulo "equipe" */
 { const { ctx, pg, erros } = await abrir({ sessao: sessaoParc, agencia: Object.assign({}, PARC, { modulos: ['equipe'] }), recusar: true });
   const cfg = await secoesCfg(pg);
-  ok(cfg.includes('equipe') && cfg.includes('agenda-equipe'), 'com o módulo "equipe": Equipe e Ausências aparecem');
+  ok(cfg.includes('equipe') && !!(await pg.$('[data-painel="equipe"] [data-eq-agenda]')), 'com o módulo "equipe": Equipe e Ausências aparecem');
   await secoesCfg(pg, 'equipe');
   ok(!(await pg.$('[data-eq-2fa]')) && !(await pg.$('[data-recado]')), 'sem a regra de 2 etapas e o recado da equipe (são da B7 inteira)');
   ok(erros.length === 0 && await pg.evaluate(() => window.__saiu) === 0, 'sem erro e logada');

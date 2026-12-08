@@ -26,6 +26,14 @@
 window.B7 = window.B7 || {};
 
 B7.NOVIDADES_VERSOES = [
+  { id: 'v-5.26.0', versao: '5.26.0', em: '2026-12-08T12:00:00-03:00',
+    titulo: 'Configurações mais enxutas e fáceis de achar',
+    itens: ['As Configurações têm menos seções e quatro grupos que abrem e fecham: Sua conta, Equipe, Sistema e Super admin. O que você deixa aberto ou fechado fica guardado neste aparelho.',
+      'Onde foi parar o que você usava: Senha e segurança está em Perfil e segurança. Abertura e sons está em Aparência e sons. Este aparelho está em Apps e aparelho, junto com os apps e o Painel de TV.',
+      'Para quem administra: Funções e permissões está em Pessoas e acessos. Ausências e aniversários está em Equipe. Pedidos para aprovar está em Painel e pedidos. Segurança, no Super admin, está em Limites e segurança.',
+      'Cada seção abre com os ajustes mais usados em cartões grandes. O que quase ninguém mexe fica em "Mais opções", no fim da seção.',
+      'A busca fica sempre no alto da lista e agora acha também o que está dentro das seções e dentro de "Mais opções".',
+      'Os links antigos continuam funcionando e abrem a seção certa.'] },
   { id: 'v-5.24.10', versao: '5.24.10', em: '2026-12-07T22:00:00-03:00',
     titulo: 'Marcou como gravado, a demanda de edição nasce sozinha',
     itens: ['Ao marcar um roteiro ou uma trend como gravado (na lista da gravação, no teleprompter ou mudando o status do roteiro), a demanda de edição já é criada na Edição de vídeo, sem precisar do botão "Nova demanda de edição".',

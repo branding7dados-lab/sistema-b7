@@ -2320,47 +2320,89 @@ B7.Dashboard = (function () {
 
     /* zzz244: cada área do Super admin é uma seção daqui; o miolo é
        desenhado pelo B7.Super dentro de .cfg-hospede quando a seção abre */
-    const hospede = qual => '<div class="cfg-hospede" data-hospede="' + qual + '">' + B7.UI.skeleton('lista', { n: 4 }) + '</div>';
+    const hospede = (qual, parte) => '<div class="cfg-hospede" data-hospede="' + qual + '" data-parte="' + parte + '">' + B7.UI.skeleton('lista', { n: 4 }) + '</div>';
     const secBackup = !ehSuper ? '' :
       (pode('dados') && B7.Auth && B7.Auth.superadmin && B7.Auth.superadmin() ? grupo('Backup', 'O banco é o Supabase. O arquivo de backup é segurança extra.',
         L({ ic: 'exportar', tom: 'violeta', t: 'Exportar backup', d: 'clientes, gravações, roteiros e cenas', botao: true, attrs: ' data-exportar' }) +
         L({ ic: 'importar', tom: 'laranja', t: 'Restaurar de um arquivo', d: 'devolve os registros de um backup', botao: true, attrs: ' data-importar' })) : '');
 
-    /* seção: [id, rótulo, ícone, cor, descrição, bloco, conteúdo, mosaico] */
-    const SECOES = [
-      ['conta', 'Perfil', 'camera', 'rosa', 'Foto, nome e sua conta', 'voce', secConta],
-      ['seguranca', 'Senha e segurança', 'acesso', 'violeta', 'Senha, verificação em 2 etapas e Google', 'voce', secSeg],
-      ['notificacoes', 'Notificações', 'sino', 'laranja', 'O que chega no sino, no celular e no computador', 'voce', secNotif],
-      ['preferencias', 'Preferências', 'casa', 'violeta', 'Tela inicial, calendário e impressão', 'voce', secPref],
-      ['aparencia', 'Aparência', 'tema', 'azul', 'Cores, tema, densidade e animações', 'voce', secAparencia],
-      ['abertura', 'Abertura e sons', 'animacao', 'laranja', 'Abertura, carregamento e som dos avisos', 'voce', secAbertura],
-      ['teleprompter', 'Teleprompter', 'ler', 'rosa', 'Velocidade, letra e contagem', 'voce', secTp],
-      ['apps', 'Apps e TV', 'celular', 'verde', 'Aplicativos, Painel de TV e novidades', 'voce', secApps],
-      ['aparelho', 'Este aparelho', 'versao', 'cinza', 'Versão, atualização e limpeza', 'voce', secAparelho],
-      ['pessoas', 'Pessoas e acessos', 'usuarios', 'azul', 'Contas, senhas, funções e módulos', 'adm', ehAdm && pode('usuarios') && B7.Usuarios ? hospede('usuarios') : '', true],
-      ['funcoes', 'Funções e permissões', 'escudo', 'violeta', 'O que cada função e cada pessoa pode fazer', 'adm', ehAdm && pode('usuarios') && B7.Usuarios && B7.Usuarios.montarMatriz ? hospede('matriz') : '', true],
-      ['pacotes', 'Serviços contratados', 'pacote', 'verde', 'O que cada cliente contrata por mês', 'adm',
-        B7.Pacotes && B7.Perm && B7.Perm.podeNivel('linhas', 'ver') && !ehParc ? '<div data-pacotes></div>' : '', true],
-      ['equipe', 'Equipe', 'usuarios', 'azul', 'Recado, segurança, carga e o que a equipe vê', 'adm', secEquipe, true],
-      ['agenda-equipe', 'Ausências e aniversários', 'calendario', 'rosa', 'Férias, folgas e os aniversários da equipe', 'adm',
+    /* parte: [id, rótulo, ícone, cor, descrição, bloco, conteúdo, mosaico] — cada seção de antes */
+    const PARTES = [
+      ['conta', 'Perfil', 'camera', 'rosa', 'Foto, nome e sua conta', 'conta', secConta],
+      ['seguranca', 'Senha e segurança', 'acesso', 'violeta', 'Senha, verificação em 2 etapas e Google', 'conta', secSeg],
+      ['notificacoes', 'Notificações', 'sino', 'laranja', 'O que chega no sino, no celular e no computador', 'conta', secNotif],
+      ['preferencias', 'Preferências', 'casa', 'violeta', 'Tela inicial, calendário e impressão', 'conta', secPref],
+      ['aparencia', 'Aparência', 'tema', 'azul', 'Cores, tema, densidade e animações', 'conta', secAparencia],
+      ['abertura', 'Abertura e sons', 'animacao', 'laranja', 'Abertura, carregamento e som dos avisos', 'conta', secAbertura],
+      ['teleprompter', 'Teleprompter', 'ler', 'rosa', 'Velocidade, letra e contagem', 'conta', secTp],
+      ['apps', 'Apps e TV', 'celular', 'verde', 'Aplicativos, Painel de TV e novidades', 'conta', secApps],
+      ['aparelho', 'Este aparelho', 'versao', 'cinza', 'Versão, atualização e limpeza', 'conta', secAparelho],
+      ['pessoas', 'Pessoas e acessos', 'usuarios', 'azul', 'Contas, senhas, funções e módulos', 'equipe', ehAdm && pode('usuarios') && B7.Usuarios ? hospede('usuarios', 'pessoas') : '', true],
+      ['funcoes', 'Funções e permissões', 'escudo', 'violeta', 'O que cada função e cada pessoa pode fazer', 'equipe', ehAdm && pode('usuarios') && B7.Usuarios && B7.Usuarios.montarMatriz ? hospede('matriz', 'funcoes') : '', true],
+      ['equipe', 'Equipe', 'usuarios', 'azul', 'Recado, segurança, carga e o que a equipe vê', 'equipe', secEquipe, true],
+      ['agenda-equipe', 'Ausências e aniversários', 'calendario', 'rosa', 'Férias, folgas e os aniversários da equipe', 'equipe',
         (ehAdm || (B7.Perm && B7.Perm.podeNivel('equipe', 'editar'))) && B7.Equipe && !semEquipeParc ? '<div class="cfg-eq-agenda" data-eq-agenda></div>' : '', true],
-      ['sis-equipe', 'Sistema da equipe', 'tema', 'rosa', 'Módulos, aparência, recursos, IA e textos para todos', 'adm', secSisEquipe, true],
-      ['saude', 'Saúde e manutenção', 'raio', 'verde', 'Manutenção, diagnóstico, uso da IA e servidor', 'adm', secSaude, true],
+      ['pacotes', 'Serviços contratados', 'pacote', 'verde', 'O que cada cliente contrata por mês', 'equipe',
+        B7.Pacotes && B7.Perm && B7.Perm.podeNivel('linhas', 'ver') && !ehParc ? '<div data-pacotes></div>' : '', true],
+      ['sis-equipe', 'Sistema da equipe', 'tema', 'rosa', 'Módulos, aparência, recursos, IA e textos para todos', 'equipe', secSisEquipe, true],
+      ['saude', 'Saúde e manutenção', 'raio', 'verde', 'Manutenção, diagnóstico, uso da IA e servidor', 'sistema', secSaude, true],
       /* 5.24.0: só o administrador pleno da B7 (o banco confere de novo em agencias_listar/agencia_salvar) */
-      ['agencias', 'Agências parceiras', 'predio', 'violeta', 'Agências que usam o sistema, os módulos de cada uma e a suspensão', 'adm',
+      ['agencias', 'Agências parceiras', 'predio', 'violeta', 'Agências que usam o sistema, os módulos de cada uma e a suspensão', 'sistema',
         ehAdm && pode('usuarios') && !ehParc && B7.Agencias ? '<div data-agencias></div>' : '', true]
     ].concat(ehSuper && B7.Super ? SUPER_AREAS.map(([k, r, icone, tom, d]) =>
-      ['super-' + k, r, icone, tom, d.charAt(0).toUpperCase() + d.slice(1), 'super', hospede('super:' + k) + (k === 'uso' ? secBackup : ''), true]) : [])
-      .filter(x => x[6]);
-    const BLOCOS = [['voce', 'Você'], ['adm', 'Administração'], ['super', 'Super admin']];
+      ['super-' + k, r, icone, tom, d.charAt(0).toUpperCase() + d.slice(1), 'super', hospede('super:' + k, 'super-' + k) + (k === 'uso' ? secBackup : ''), true]) : []);
+    /* redesenho: as seções que se sobrepunham viram uma só. O id antigo continua valendo
+       (links, ?s=, cfg_aba guardado e irAba do Super admin) e leva à seção nova */
+    const CFG_APELIDO = { seguranca: 'conta', abertura: 'aparencia', aparelho: 'apps', funcoes: 'pessoas', 'agenda-equipe': 'equipe', 'super-aprovacoes': 'super-painel', 'super-seguranca': 'super-limites' };
+    const CFG_JUNTA = { conta: 'Perfil e segurança', aparencia: 'Aparência e sons', apps: 'Apps e aparelho', pessoas: 'Pessoas e acessos', equipe: 'Equipe',
+      'super-painel': 'Painel e pedidos', 'super-limites': 'Limites e segurança' };
+    /* rótulo curto no seletor das seções com duas áreas hospedadas */
+    const CFG_PARTE_CURTA = { pessoas: 'Pessoas', funcoes: 'Funções', 'super-painel': 'Painel', 'super-aprovacoes': 'Pedidos', 'super-limites': 'Limites', 'super-seguranca': 'Segurança' };
+    const novoId = id => CFG_APELIDO[id] || id;
+    const ehHosp = x => x[6].indexOf('<div class="cfg-hospede"') === 0;
+    /* seção: [id, rótulo, ícone, cor, descrição, bloco, conteúdo, mosaico]; aparece se qualquer parte tiver conteúdo */
+    const SECOES = PARTES.filter(x => !CFG_APELIDO[x[0]]).map(x => {
+      const partes = [x].concat(PARTES.filter(y => CFG_APELIDO[y[0]] === x[0])).filter(y => y[6]);
+      if (!CFG_JUNTA[x[0]] || !partes.length) return x;
+      const hosp = partes.filter(ehHosp);
+      /* .cfg-ancora marca onde começa cada parte juntada (o link antigo rola até ela) */
+      const corpo = (hosp.length > 1 ? seletor('parte', hosp[0][0], hosp.map(y => [y[0], CFG_PARTE_CURTA[y[0]] || y[1]])) : '') +
+        partes.map(y => (y === x ? '' : '<i class="cfg-ancora" data-ancora="' + y[0] + '"></i>') + y[6]).join('');
+      return [x[0], CFG_JUNTA[x[0]], x[2], x[3], partes.length > 1 ? partes.map(y => y[1]).join(' · ') : partes[0][4], x[5], corpo, x[7]];
+    }).filter(x => x[6]);
+    const BLOCOS = [['conta', 'Sua conta'], ['equipe', 'Equipe'], ['sistema', 'Sistema'], ['super', 'Super admin']];
+    /* redesenho: até 3 ajustes mais usados de cada seção sobem para cartões no topo
+       (a linha é achada pelo atributo que já tem; a que não existir para a pessoa é ignorada) */
+    const CFG_DESTAQUE = {
+      preferencias: ['[data-sel="inicio"]', '[data-grupo="cal_vista"]'],
+      equipe: ['[data-recado]', '[data-comunicado]'],
+      'sis-equipe': ['[data-aparencia]', '[data-textos]', '[data-novidades-adm]'],
+      saude: ['[data-saude]', '[data-medico]', '[data-uso-ia]']
+    };
+    /* o raro ou técnico vai para "Mais opções" no fim da seção (pelo título do grupo). Nunca segurança */
+    const CFG_MAIS = {
+      preferencias: ['Filtros'],
+      apps: ['Diagnóstico'],
+      'sis-equipe': ['Painel de TV', 'Integrações'],
+      saude: ['Servidor']
+    };
     const qsCfg = new URLSearchParams((location.hash.split('?')[1]) || '');
-    const pedida = qsCfg.get('s') === 'super' ? 'super-painel' : qsCfg.get('s');
-    let abaAtual = SECOES.some(x => x[0] === pedida) ? pedida : B7.pref.ler('cfg_aba', '');
+    const pedidaBruta = qsCfg.get('s') === 'super' ? 'super-painel' : qsCfg.get('s');
+    const pedida = pedidaBruta && novoId(pedidaBruta);
+    const guardada = B7.pref.ler('cfg_aba', '');
+    let abaAtual = SECOES.some(x => x[0] === pedida) ? pedida : novoId(guardada);
+    /* a parte pedida (?s=funcoes, cfg_aba de antes) abre a seção já na área certa */
+    const parteAtual = abaAtual === pedida ? pedidaBruta : guardada;
     if (!SECOES.some(x => x[0] === abaAtual)) abaAtual = SECOES[0][0];
+    /* grupos que fecham: a escolha fica no aparelho; Super admin começa fechado */
+    const gruposAbertos = Object.assign({ conta: true, equipe: true, sistema: true, super: false }, B7.pref.ler('cfg_grupos', {}) || {});
     const dentro = !!pedida && SECOES.some(x => x[0] === pedida);
+    const largoCfg = !!(window.matchMedia && window.matchMedia('(min-width:1024px)').matches);
     const secDe = id => SECOES.find(x => x[0] === id);
     /* Espectro: "Você › Perfil" acima do título (quadros Config-*) */
-    const trilhaCfg = id => { const s = secDe(id); return s ? esc(((BLOCOS.find(b => b[0] === s[5]) || [])[1] || '') + ' › ' + s[1]) : ''; };
+    const blocoDe = x => (BLOCOS.find(b => b[0] === x[5]) || [])[1] || '';
+    /* sem repetir: "Equipe › Equipe" vira só "Equipe" */
+    const trilhaCfg = id => { const s = secDe(id); return s ? esc(blocoDe(s) === s[1] ? s[1] : blocoDe(s) + ' › ' + s[1]) : ''; };
 
     painel().innerHTML = '<div class="conteudo entra cfg-tela cfg-v2' + (dentro ? ' cfg-dentro' : '') + '">' +
       '<div class="cfg-grade"><aside class="cfg-lado">' +
@@ -2375,7 +2417,10 @@ B7.Dashboard = (function () {
           if (!lista.length) return '';
           /* zzz243: --k = posição no degradê da B7 (violeta → magenta) */
           const kDe = x => (SECOES.length > 1 ? SECOES.indexOf(x) / (SECOES.length - 1) : 0).toFixed(3);
-          return '<p class="cfg-nav-g">' + rot + '</p><div class="cfg-nav-lista">' + lista.map(x =>
+          /* no celular a lista vem antes da seção: vale só a escolha guardada */
+          const aberto = !!gruposAbertos[b] || (largoCfg && lista.some(x => x[0] === abaAtual));
+          return '<p class="cfg-nav-g"><button type="button" class="cfg-nav-gb" data-cfg-grupo="' + b + '" aria-expanded="' + aberto + '">' + rot +
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></p><div class="cfg-nav-lista"' + (aberto ? '' : ' hidden') + '>' + lista.map(x =>
             '<button type="button" class="cfg-nav-i' + (x[0] === abaAtual ? ' on' : '') + '" data-secao="' + x[0] + '" style="--k:' + kDe(x) + '"' + (x[0] === abaAtual ? ' aria-current="page"' : '') + '>' +
               ic(x[2], x[3]) + '<span class="cfg-nav-tx"><b>' + x[1] + '</b><small>' + esc(x[4]) + '</small></span>' + SETA_CFG + '</button>').join('') + '</div>';
         }).join('') + '</nav>' +
@@ -2384,13 +2429,72 @@ B7.Dashboard = (function () {
         '<button type="button" class="cfg-voltar" data-cfg-voltar>' + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>Configurações</button>' +
         '<p class="cfg-nada" hidden>Nenhum ajuste com esse nome.</p>' +
         SECOES.map(x => '<section class="cfg-painel" data-painel="' + x[0] + '"' + (x[0] === abaAtual ? '' : ' hidden') + '>' +
-          '<header class="cfg-painel-cab"><span class="cfg-painel-bloco">' + ((BLOCOS.find(b => b[0] === x[5]) || [])[1] || '') + '</span><h2>' + x[1] + '</h2><p>' + esc(x[4]) + '</p></header>' +
+          '<header class="cfg-painel-cab"><span class="cfg-painel-bloco">' + (blocoDe(x) === x[1] ? '' : blocoDe(x)) + '</span><h2>' + x[1] + '</h2><p>' + esc(x[4]) + '</p></header>' +
           '<div class="cfg-painel-corpo">' + x[6] + '</div></section>').join('') +
       '</div></div>' +
     '</div>';
 
+    /* redesenho: destaques e "Mais opções" mudam de lugar no DOM antes de ligar os eventos */
+    const maisAberto = abrirConfig.maisAberto || (abrirConfig.maisAberto = {});
+    painel().querySelectorAll('[data-painel]').forEach(pn => {
+      const corpo = pn.querySelector('.cfg-painel-corpo'), id = pn.dataset.painel;
+      /* cada filho do corpo sabe de que parte veio (a marca .cfg-ancora abre a parte seguinte) */
+      let parte = id;
+      Array.from(corpo.children).forEach(e => { if (e.classList.contains('cfg-ancora')) { parte = e.dataset.ancora; e.remove(); } else e.dataset.parteDe = parte; });
+      const tituloDe = g => ((g && g.querySelector('.cfg-g-t')) || {}).textContent || '';
+      const linhas = (CFG_DESTAQUE[id] || []).map(sl => { const e = corpo.querySelector(sl); return e && e.closest('.cfg-l'); })
+        .filter((l, i, a) => l && !l.closest('.cfg-hospede') && a.indexOf(l) === i).slice(0, 3);
+      if (linhas.length) {
+        const dest = document.createElement('div'), deGrupo = new Map(); dest.className = 'cfg-destaque';
+        linhas.forEach(l => {
+          const g = l.closest('.cfg-g'), ab = l.nextElementSibling, c = document.createElement('div');
+          c.className = 'cfg-dest'; if (g) c.dataset.parteDe = g.dataset.parteDe;
+          /* a busca continua achando pelo título do grupo de onde a linha saiu */
+          l.dataset.grupoT = tituloDe(g); c.appendChild(l);
+          if (ab && ab.classList.contains('cfg-l-abaixo')) c.appendChild(ab);
+          dest.appendChild(c); if (g) deGrupo.set(g, (deGrupo.get(g) || []).concat(c));
+        });
+        /* grupo que ficou sem linha sai, mas a explicação dele fica: no cartão, ou embaixo dos cartões quando vale para mais de um */
+        deGrupo.forEach((cs, g) => {
+          if (g.querySelector('.cfg-lista > *')) return;
+          const nota = g.querySelector('.cfg-g-nota');
+          if (nota) { nota.classList.add(cs.length > 1 ? 'cfg-destaque-nota' : 'cfg-dest-nota'); (cs.length > 1 ? dest : cs[0]).appendChild(nota); }
+          g.remove();
+        });
+        corpo.insertBefore(dest, corpo.firstChild);
+      }
+      const titulos = CFG_MAIS[id] || [];
+      const gs = Array.from(corpo.querySelectorAll(':scope > .cfg-g')).filter(g => titulos.includes(tituloDe(g).trim()));
+      if (gs.length) {
+        const mais = document.createElement('details'); mais.className = 'cfg-mais';
+        mais.innerHTML = '<summary>Mais opções</summary>';
+        gs.forEach(g => mais.appendChild(g));
+        corpo.appendChild(mais);
+        /* aberto ou fechado continua assim ao redesenhar (só na memória desta aba) */
+        mais.open = !!maisAberto[id];
+        mais.addEventListener('toggle', () => { if (!mais.dataset.buscaAbriu) maisAberto[id] = mais.open; });
+      }
+      /* a marca de cada parte juntada vai para o primeiro pedaço dela que ficou: no corpo, num cartão ou em Mais opções */
+      new Set(Array.from(corpo.querySelectorAll('[data-parte-de]')).map(e => e.dataset.parteDe)).forEach(pt => {
+        if (pt === id) return;
+        const q = '[data-parte-de="' + pt + '"]';
+        const alvo = corpo.querySelector(':scope > ' + q + ':not(.cfg-destaque):not(.cfg-mais)') || corpo.querySelector('.cfg-destaque > ' + q) || corpo.querySelector('.cfg-mais > ' + q);
+        if (alvo) alvo.dataset.ancora = pt;
+      });
+    });
+
     ligar();
     const p = painel();
+    /* topo sem corte: outra seção (ou a lista) abre do alto, não na rolagem da anterior.
+       Redesenhar a mesma (depois de salvar) mantém a rolagem */
+    const entrou = abrirConfig.hash !== location.hash;
+    if (entrou) p.scrollTop = 0;
+    abrirConfig.hash = location.hash;
+    if (!abrirConfig.ouveSaida) {
+      abrirConfig.ouveSaida = true;
+      /* saiu das Configurações: voltar ao mesmo endereço é entrar de novo */
+      window.addEventListener('hashchange', () => { if (location.hash.indexOf('#/config') !== 0) abrirConfig.hash = ''; });
+    }
     p.querySelectorAll('[data-abrir-perfil]').forEach(b => b.onclick = () => irSecao('conta'));
     if (B7.Pacotes) p.querySelectorAll('[data-pacotes]').forEach(el => B7.Pacotes.montar(el));
     if (B7.Agencias) p.querySelectorAll('[data-agencias]').forEach(el => B7.Agencias.montar(el));
@@ -2424,9 +2528,17 @@ B7.Dashboard = (function () {
     const largo = () => !!(window.matchMedia && window.matchMedia('(min-width:1024px)').matches);
     /* zzz244: seções que outro módulo desenha (Pessoas, Super admin). Só uma
        fica montada por vez: as outras esvaziam (os ids internos não repetem) */
-    const carregarHospede = id => {
+    /* seção com duas áreas (Pessoas | Funções, …): o seletor .cfg-seg escolhe qual montar */
+    const carregarHospede = (id, parte) => {
       const pn = p.querySelector('[data-painel="' + id + '"]');
-      const alvo = pn && pn.querySelector('.cfg-hospede');
+      const hs = pn ? Array.from(pn.querySelectorAll('.cfg-hospede')) : [];
+      const sg = pn && pn.querySelector('.cfg-seg[data-grupo="parte"]');
+      const marcada = sg && sg.querySelector('button.on');
+      const alvo = hs.find(h => h.dataset.parte === parte) || hs.find(h => marcada && h.dataset.parte === marcada.dataset.v) || hs[0];
+      if (sg && alvo) {
+        sg.querySelectorAll('button').forEach(b => { const on = b.dataset.v === alvo.dataset.parte; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
+        hs.forEach(h => { h.hidden = h !== alvo; });
+      }
       p.querySelectorAll('.cfg-hospede').forEach(h => { if (h !== alvo && h.dataset.montado) { h.innerHTML = ''; delete h.dataset.montado; } });
       if (!alvo || alvo.dataset.montado) return;
       alvo.dataset.montado = '1';
@@ -2435,22 +2547,40 @@ B7.Dashboard = (function () {
       if (mod === 'matriz') B7.Usuarios.montarMatriz(alvo);
       if (mod === 'super') B7.Super.abrir(k, { alvo, irAba: k2 => irSecao('super-' + k2) });
     };
-    const irSecao = id => {
+    const irSecao = pedido => {
+      const id = novoId(pedido);
       if (!p.querySelector('[data-painel="' + id + '"]')) return;
-      if (largo()) mostrarSecao(id);
-      else { B7.pref.gravar('cfg_aba', id); location.hash = '#/config?s=' + id; }
+      if (largo()) mostrarSecao(id, pedido);
+      else { B7.pref.gravar('cfg_aba', id); location.hash = '#/config?s=' + pedido; }
     };
-    const mostrarSecao = id => {
+    const mostrarSecao = (id, parte) => {
       B7.pref.gravar('cfg_aba', id);
-      carregarHospede(id);
+      carregarHospede(id, parte);
+      /* o grupo da seção atual abre sozinho (sem mudar a escolha guardada) */
+      const bt = p.querySelector('.cfg-nav-i[data-secao="' + id + '"]'), ls = bt && bt.closest('.cfg-nav-lista');
+      if (ls && ls.hidden) { ls.hidden = false; const gb = ls.previousElementSibling && ls.previousElementSibling.querySelector('[data-cfg-grupo]'); if (gb) gb.setAttribute('aria-expanded', 'true'); }
       p.querySelectorAll('[data-painel]').forEach(x => { x.hidden = x.dataset.painel !== id; });
       const tr = p.querySelector('[data-cfg-trilha]'); if (tr) tr.innerHTML = trilhaCfg(id);
       p.querySelectorAll('.cfg-nav-i').forEach(b => { const on = b.dataset.secao === id; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
       try { history.replaceState(history.state, '', '#/config?s=' + id); } catch (e) {}
+      abrirConfig.hash = location.hash;
+      p.scrollTop = 0; rolarParte(id, parte);
       requestAnimationFrame(() => p.querySelectorAll('.cfg-seg').forEach(x => moverPilula(x, false)));
     };
     p.querySelectorAll('.cfg-nav-i').forEach(b => b.onclick = () => irSecao(b.dataset.secao));
-    if (largo() || dentro) carregarHospede(abaAtual);
+    /* link antigo de uma parte juntada (?s=seguranca, abertura…): a seção abre rolada até ela */
+    function rolarParte(id, parte) {
+      const pn = p.querySelector('[data-painel="' + id + '"]'), a = pn && parte && parte !== id && pn.querySelector('[data-ancora="' + parte + '"]');
+      if (!a || a.classList.contains('cfg-hospede')) return;
+      const m = a.closest('.cfg-mais'); if (m) m.open = true;
+      requestAnimationFrame(() => a.scrollIntoView({ block: 'start' }));
+    }
+    if (largo() || dentro) { carregarHospede(abaAtual, parteAtual); if (entrou) rolarParte(abaAtual, parteAtual); }
+    p.querySelectorAll('[data-cfg-grupo]').forEach(b => b.onclick = () => {
+      const ls = b.parentNode.nextElementSibling, abrir = ls.hidden;
+      ls.hidden = !abrir; delete ls.dataset.buscaAbriu; b.setAttribute('aria-expanded', String(abrir));
+      const o = B7.pref.ler('cfg_grupos', {}) || {}; o[b.dataset.cfgGrupo] = abrir; B7.pref.gravar('cfg_grupos', o);
+    });
     const btVoltar = p.querySelector('[data-cfg-voltar]');
     if (btVoltar) btVoltar.onclick = () => { location.hash = '#/config'; };
     const btVc = p.querySelector('[data-ver-como]');
@@ -2517,6 +2647,7 @@ B7.Dashboard = (function () {
           /* as pílulas das abas escondidas não tinham largura para medir */
           p.querySelectorAll('.cfg-seg').forEach(x => { if (x !== cx) moverPilula(x, false); });
         }
+        if (g === 'parte') carregarHospede(cx.closest('[data-painel]').dataset.painel, v);
         if (g === 'cal_vista') B7.pref.gravar('calendario_vista', v);
         if (g === 'tp_fonte') gravarTp('fonte', Number(v) || 0);
         if (g === 'tp_contagem') gravarTp('contagem', Number(v) || 0);
@@ -2696,23 +2827,39 @@ B7.Dashboard = (function () {
         let achou = 0;
         p.querySelectorAll('[data-painel]').forEach(pn => {
           let noPainel = 0;
-          pn.querySelectorAll('.cfg-g').forEach(g => {
+          pn.querySelectorAll('.cfg-g, .cfg-destaque').forEach(g => {
             const tituloBate = q && sem((g.querySelector('.cfg-g-t') || {}).textContent).includes(q);
             let visiveis = 0;
             g.querySelectorAll('.cfg-l').forEach(l => {
-              const ok = !q || tituloBate || sem(l.textContent).includes(q);
+              const ok = !q || tituloBate || sem(l.textContent).includes(q) || sem(l.dataset.grupoT).includes(q);
               l.hidden = !ok; const ab = l.nextElementSibling;
               if (ab && ab.classList.contains('cfg-l-abaixo')) ab.hidden = !ok;
+              if (l.parentNode.classList.contains('cfg-dest')) l.parentNode.hidden = !ok;
               if (ok) visiveis++;
             });
             /* zzz245: cartão do perfil (sem linhas): vale o texto dele */
             if (!g.querySelector('.cfg-l') && q && sem(g.textContent).includes(q)) visiveis = 1;
             g.hidden = !!q && !visiveis; noPainel += visiveis;
           });
-          pn.hidden = q ? !noPainel : pn.dataset.painel !== (B7.pref.ler('cfg_aba', '') || abaAtual);
+          /* "Mais opções" abre sozinho onde há resultado e fecha de novo sem termo */
+          pn.querySelectorAll('.cfg-mais').forEach(m => {
+            const tem = !!m.querySelector('.cfg-g:not([hidden])');
+            m.hidden = !!q && !tem;
+            if (q && tem && !m.open) { m.open = true; m.dataset.buscaAbriu = '1'; }
+            else if (!q && m.dataset.buscaAbriu) { m.open = false; delete m.dataset.buscaAbriu; }
+          });
+          pn.hidden = q ? !noPainel : pn.dataset.painel !== novoId(B7.pref.ler('cfg_aba', '') || abaAtual);
           achou += noPainel;
         });
         if (nada) nada.hidden = !q || !!achou;
+        /* grupo fechado da lista abre enquanto há termo */
+        p.querySelectorAll('.cfg-nav-lista').forEach(ls => {
+          const gb = ls.previousElementSibling && ls.previousElementSibling.querySelector('[data-cfg-grupo]');
+          if (q && ls.hidden) { ls.hidden = false; ls.dataset.buscaAbriu = '1'; }
+          else if (!q && ls.dataset.buscaAbriu) { ls.hidden = true; delete ls.dataset.buscaAbriu; }
+          else return;
+          if (gb) gb.setAttribute('aria-expanded', String(!ls.hidden));
+        });
         requestAnimationFrame(() => p.querySelectorAll('[data-painel]:not([hidden]) .cfg-seg').forEach(x => moverPilula(x, false)));
       };
       campoQ.addEventListener('input', procurar);
