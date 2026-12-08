@@ -644,7 +644,7 @@ $v$, $v$  res jsonb; restricao text;
   n_marc_linhas int := 0; n_marc_sem_linha int := 0; txt text; negados_sel text[];
   marc_t timestamptz; marc_ms jsonb := '{}'; nomes_dinamicas text[] := '{}';
   passada int; saidas jsonb := '{}'; nomes_puladas text[] := '{}'; marc_f text;
-  dono_alcance oid[]; dono_novos oid[]; esq_sem_usage text[]; sonda_uid uuid; sonda_rel regclass; sonda_m text;
+  dono_alcance oid[]; dono_novos oid[]; dono_fronteira oid[]; esq_sem_usage text[]; sonda_uid uuid; sonda_rel regclass; sonda_m text;
 $v$],
     -- o cliente da P_VERIF leva o nome-marcador
     [$v$values (cli_p, 'P_VERIF', ag_p);$v$, $v$values (cli_p, marcador, ag_p);  /* zzz404: nome-marcador */$v$],
@@ -688,14 +688,18 @@ $v$],
   end if;
   select coalesce(array_agg(p.oid), '{}') into dono_alcance from pg_proc p
    where p.pronamespace = 'public'::regnamespace and p.proowner = to_regrole('agencias_dono');
+  dono_fronteira := dono_alcance;
   loop
-    select array_agg(p.oid) into dono_novos from pg_proc p
+    -- nomes chamados ("nome(") nos corpos da fronteira, extraídos uma vez por corpo (sem um regex por par de funções)
+    select array_agg(distinct p.oid) into dono_novos from pg_proc p
      where p.pronamespace = 'public'::regnamespace and not p.prosecdef and not (p.oid = any (dono_alcance))
-       and exists (select 1 from pg_proc q where q.oid = any (dono_alcance)
-                    and (case when q.prosqlbody is null then q.prosrc else pg_get_functiondef(q.oid) end)
-                        ~* ('(^|[^[:alnum:]_$])"?' || regexp_replace(p.proname, '([^[:alnum:]_])', '\\\1', 'g') || '"?[[:space:]]*\('));
+       and lower(p.proname) in (select lower(zzm.x[1]) from pg_proc q,
+                                       regexp_matches(case when q.prosqlbody is null then q.prosrc else pg_get_functiondef(q.oid) end,
+                                                      '"?([[:alnum:]_$]+)"?[[:space:]]*\(', 'g') zzm(x)
+                                 where q.oid = any (dono_fronteira));
     exit when dono_novos is null;
     dono_alcance := dono_alcance || dono_novos;
+    dono_fronteira := dono_novos;
   end loop;
   select coalesce(array_agg(distinct p.oid::regprocedure::text || ' (cita ' || e.nsp || '.* e roda como agencias_dono)'), '{}')
     into novos
@@ -824,9 +828,13 @@ $v$, $v$
           else
             n_marc_chamadas := n_marc_chamadas + 1;
             if position(marcador in txt) > 0 or position(cli_p::text in txt) > 0 then
-              erros := erros || format('%s (devolve dado da parceira ao admin B7)', marc_f);
+              erros := erros || format('%s (devolve dado da parceira ao admin B7; dono: %s)', marc_f, (
+                select pg_get_userbyid(p.proowner) || coalesce(', motivo: ' || e.motivo, '') from pg_proc p
+                  left join public.agencias_funcoes_dono_postgres e on e.funcao = p.oid where p.oid = r.funcao));
             elsif saidas ? marc_f and (saidas ->> marc_f) <> txt then
-              erros := erros || format('%s (resultado do admin B7 muda com linhas da parceira)', marc_f);
+              erros := erros || format('%s (resultado do admin B7 muda com linhas da parceira; dono: %s)', marc_f, (
+                select pg_get_userbyid(p.proowner) || coalesce(', motivo: ' || e.motivo, '') from pg_proc p
+                  left join public.agencias_funcoes_dono_postgres e on e.funcao = p.oid where p.oid = r.funcao));
             end if;
           end if;
         end loop;

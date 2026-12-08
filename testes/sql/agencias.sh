@@ -29,6 +29,7 @@ if ! printf '%s' "$saida" | grep -q 'ENSAIO: {"protegidas" : 1, ' \
    || ! printf '%s' "$saida" | grep -q '"nomes_protegidas" : \["zz_ensaio()"\]' \
    || ! printf '%s' "$saida" | grep -Eq '"clientes_b7" : [0-9]+, "verificacao" : \{"ok": true, ' \
    || ! printf '%s' "$saida" | grep -q '"dono_auth_usage_depois": false' \
+   || ! printf '%s' "$saida" | grep -q '"usa_auth": {"n": [0-9]' \
    || ! printf '%s' "$saida" | grep -Eq '"tempos" : \{"zzz396": [0-9]+, "zzz397": [0-9]+, "zzz398": [0-9]+, "zzz399": [0-9]+, "zzz400": [0-9]+, "zzz401": [0-9]+, "zzz402": [0-9]+, "zzz403": [0-9]+, "zzz404": [0-9]+, "zzz405": [0-9]+, "zzz406": [0-9]+, "zzz407": [0-9]+, "verificar": [0-9]+\}\}'; then
   printf '%s\n' "$saida" | head -5; echo "FALHOU: ensaio sem o resumo esperado"; exit 1
 fi

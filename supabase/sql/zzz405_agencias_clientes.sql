@@ -347,7 +347,7 @@ declare
   trocas constant text[][] := array[
     [$v$passada int; saidas jsonb := '{}'; nomes_puladas text[] := '{}'; marc_f text;
 $v$, $v$passada int; saidas jsonb := '{}'; nomes_puladas text[] := '{}'; marc_f text;
-  /* zzz405: parceira exclui */ exclui_ok boolean; exclui_estado text; cli_x uuid := gen_random_uuid();
+  /* zzz405: parceira exclui */ exclui_ok boolean; exclui_estado text; exclui_det text; cli_x uuid := gen_random_uuid();
 $v$],
     [$v$  select count(*)::int into n_trocadas from pg_proc p$v$, $v$  -- zzz405: view de dono com cliente sem o termo do módulo
   select coalesce(array_agg(c.oid::regclass::text || ' (view de dono com cliente sem o termo do módulo)' order by c.relname), '{}')
@@ -388,6 +388,8 @@ $v$, $v$
         exclui_ok := n = 1;
       exception when others then
         exclui_estado := sqlstate;
+        get stacked diagnostics erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name;
+        exclui_det := left(split_part(erro_msg, chr(10), 1), 160) || case when coalesce(erro_tab, '') <> '' then ' [tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) || ']' else '' end;
       end;
       execute 'reset role';
       perform set_config('request.jwt.claims', '', true);
@@ -395,7 +397,7 @@ $v$, $v$
       perform set_config('request.jwt.claim.role', '', true);
       perform set_config('teste.uid', '', true);
       if not exclui_ok then
-        erros := erros || format('parceira_exclui_cliente (%s)', coalesce('SQLSTATE ' || exclui_estado, 'nenhuma linha'));
+        erros := erros || format('parceira_exclui_cliente (%s)', coalesce('SQLSTATE ' || exclui_estado || ': ' || exclui_det, 'nenhuma linha'));
       end if;
     else
       -- sem o cliente/admin da P_VERIF a prova não rodou: é erro, nunca um nulo que passa
@@ -407,7 +409,8 @@ $v$, $v$
 $v$],
     [$v$'marcador_puladas_nomes', to_jsonb(nomes_puladas)));$v$,
      $v$'marcador_puladas_nomes', to_jsonb(nomes_puladas)))
-    || jsonb_build_object('parceira_exclui_cliente', exclui_ok, 'parceira_exclui_cliente_sqlstate', exclui_estado);  /* zzz405 */$v$]
+    || jsonb_build_object('parceira_exclui_cliente', exclui_ok, 'parceira_exclui_cliente_sqlstate', exclui_estado,
+         'parceira_exclui_cliente_detalhe', exclui_det);  /* zzz405 */$v$]
   ];
 begin
   d := pg_get_functiondef('public.agencias_verificar()'::regprocedure);

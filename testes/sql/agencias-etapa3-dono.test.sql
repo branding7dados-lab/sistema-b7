@@ -728,7 +728,7 @@ insert into agencias_funcoes_marcador (funcao, chamada) values ('public.zz_conta
 do $$
 declare v jsonb := public.agencias_verificar();
 begin
-  assert v ? 'erro' and (v -> 'erro')::text like '%zz_conta_tudo() (resultado do admin B7 muda com linhas da parceira)%',
+  assert v ? 'erro' and (v -> 'erro')::text like '%zz_conta_tudo() (resultado do admin B7 muda com linhas da parceira; dono: postgres, motivo: teste)%',
     'g) agregado que muda com a parceira: ' || v::text;
 end $$;
 -- a mesma contagem do agencias_dono: estável

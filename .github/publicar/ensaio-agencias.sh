@@ -9,6 +9,7 @@
 # em auth.uid(), funções do agencias_dono que citam auth. e gatilhos de clientes (só nomes), políticas com agencias_dono e
 # auth.uid (só a contagem) e uma tentativa desfeita de grant usage on schema auth (ok ou SQLSTATE + 1ª linha) com a
 # reconferência logo depois dela (dono_auth_usage_depois: sem grant option o grant só avisa e não concede).
+# E "usa_auth": as exceções 'usa auth.*' (n e nomes) separadas em so_uid (só auth.uid()), outros_auth e via_invoker.
 # Limites: statement_timeout 90s (cada instrução) e lock_timeout 5s, ambos só nesta transação, que é REPEATABLE READ
 # (como no aplicador).
 # Uso: bash .github/publicar/ensaio-agencias.sh > ensaio.sql   (o ensaio-agencias.yml manda isso como UMA consulta)
@@ -75,6 +76,24 @@ begin
                                                                       'dono', pg_get_userbyid(fp.proowner)) order by tg.tgname), '[]')
                             from pg_trigger tg join pg_proc fp on fp.oid = tg.tgfoid
                            where tg.tgrelid = 'public.clientes'::regclass and not tg.tgisinternal),
+    -- exceções 'usa auth.*' (só nomes): só_uid = o corpo cita auth.uid() e nenhum outro auth.* (a troca conferida por
+    -- public.agencias_uid() as deixaria do agencias_dono); outros_auth = cita outro auth.*; via_invoker = não cita auth.,
+    -- chama uma invoker que cita
+    'usa_auth', (select jsonb_build_object(
+                   'n', count(*),
+                   'so_uid', jsonb_build_object('n', count(*) filter (where x.cita and not x.outros),
+                                                'nomes', coalesce(jsonb_agg(x.f order by x.f) filter (where x.cita and not x.outros), '[]')),
+                   'outros_auth', jsonb_build_object('n', count(*) filter (where x.outros),
+                                                     'nomes', coalesce(jsonb_agg(x.f order by x.f) filter (where x.outros), '[]')),
+                   'via_invoker', jsonb_build_object('n', count(*) filter (where not x.cita),
+                                                     'nomes', coalesce(jsonb_agg(x.f order by x.f) filter (where not x.cita), '[]')))
+                   from (select e.funcao::text as f,
+                                c.b ~* '(^|[^[:alnum:]_$])"?auth"?[[:space:]]*\.' as cita,
+                                regexp_replace(c.b, '(^|[^[:alnum:]_$."])"?auth"?[[:space:]]*\.[[:space:]]*"?uid"?[[:space:]]*\([[:space:]]*\)', '\1', 'gi')
+                                  ~* '(^|[^[:alnum:]_$])"?auth"?[[:space:]]*\.' as outros
+                           from public.agencias_funcoes_dono_postgres e join pg_proc p on p.oid = e.funcao,
+                                lateral (select case when p.prosqlbody is null then p.prosrc else pg_get_functiondef(p.oid) end as b) c
+                          where e.motivo = 'usa auth.*') x),
     'politicas_dono_uid', (select count(*) from pg_policies pp
                             where position('agencias_dono' in coalesce(pp.qual, '') || coalesce(pp.with_check, '')) > 0
                               and position('auth.uid' in coalesce(pp.qual, '') || coalesce(pp.with_check, '')) > 0));

@@ -319,7 +319,7 @@ create trigger zz_trava_papel before update on public.perfil_clientes for each r
 do $$
 declare v jsonb := public.agencias_verificar(); e text := coalesce(v ->> 'erro', '');
 begin
-  assert position('portal_definir_papel (SQLSTATE P0001)' in e) > 0 and position('travado' in e) = 0, 'e: papel recusado acusado: ' || e;
+  assert position('portal_definir_papel (SQLSTATE P0001: travado)' in e) > 0, 'e: papel recusado acusado (SQLSTATE e 1ª linha): ' || e;
   assert (v #>> '{etapa3,sondas,portal_definir_papel}')::boolean = false
      and v #>> '{etapa3,sondas,portal_definir_papel_sqlstate}' = 'P0001', 'e: booleano e SQLSTATE: ' || v::text;
 end $$;
