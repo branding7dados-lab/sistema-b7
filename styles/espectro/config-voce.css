@@ -112,7 +112,7 @@ html[data-identidade="espectro"] .cfg-meu-perfil [data-sl-pessoa] .perfil-msg:em
 
 /* ---------------------------------------------------------------- Este aparelho · Diagnóstico
    Quadro Config-este-aparelho: a versão aparece como etiqueta de 24px, raio cheio, 12px, na fonte da marca. */
-html[data-identidade="espectro"] .cfg-v2 [data-painel="aparelho"] .cfg-versao{display:inline-flex;align-items:center;height:24px;padding:0 10px;border-radius:999px;background:var(--suave);color:var(--ink-2);font-family:inherit;font-size:12px;letter-spacing:0;}
+html[data-identidade="espectro"] .cfg-v2 [data-painel="apps"] .cfg-versao{display:inline-flex;align-items:center;height:24px;padding:0 10px;border-radius:999px;background:var(--suave);color:var(--ink-2);font-family:inherit;font-size:12px;letter-spacing:0;}
 
 /* ---------------------------------------------------------------- Apps e TV
    Quadro Config-apps-tv: grade de 3 cartões; título 16, apoio 13, prévia Azul Matriz de 120px raio 16 com o

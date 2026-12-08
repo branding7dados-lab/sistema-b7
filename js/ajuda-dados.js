@@ -2204,7 +2204,7 @@ B7.AJUDA_DADOS = [
     "id": "assistente-de-ia",
     "titulo": "Assistente de IA",
     "onde": "botão rosa redondo com brilhos no canto de baixo à direita da tela (\"Assistente B7\"). No programa de Windows há também um ícone de brilho na barra da tela WhatsApp. Não está na barra lateral.",
-    "quem": "toda a equipe. Cliente do Portal não vê o botão. O administrador liga ou desliga em Configurações → Equipe → Sistema da equipe → Inteligência artificial (confirmar o caminho exato do menu).",
+    "quem": "toda a equipe. Cliente do Portal não vê o botão. O administrador liga ou desliga em Configurações → Equipe → Sistema da equipe → Inteligência artificial.",
     "serve": "conversar com a IA do B7 sobre o seu trabalho, pedir ideias e resumos, e pedir para ela montar demandas que você confirma.",
     "antes": "a IA precisa estar ligada. Se não houver o botão, ela está desligada para todos.",
     "passos": [

@@ -298,6 +298,8 @@ const recarregarCfg = async pg => { await pg.evaluate(() => B7.Dashboard.abrirCo
 
   /* 2. apps: a grade de apps desenhada continua inteira */
   ok(!(await pg.$('[data-painel="apps"] .cfg-destaque')), 'r1.2 Apps e aparelho sem destaques');
+  const vers = await pg.$eval('[data-painel="apps"] .cfg-versao', e => getComputedStyle(e).borderRadius + '|' + getComputedStyle(e).height).catch(() => null);
+  ok(vers && /^(999|99999|\d{3,}).*px\|24px$/.test(vers), 'r1.2 a versão em Apps e aparelho tem o estilo de etiqueta (' + vers + ')');
   ok(!!(await pg.$('[data-painel="apps"] .cfg-app-nov [data-novidades]')) && !!(await pg.$('[data-painel="apps"] .cfg-app-tv [data-ir="#/tv"]')),
     'r1.2 o cartão Novidades e "Abrir o Painel de TV" dentro do cartão da TV');
   /* rodada 2: em 720px a grade de apps tem no máximo 2 cartões por linha e "App para Windows" cabe numa linha */
