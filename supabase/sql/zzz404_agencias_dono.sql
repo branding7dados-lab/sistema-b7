@@ -1,7 +1,8 @@
 -- AGÊNCIAS PARCEIRAS — ETAPA 3: A B7 CEGA PARA A PARCEIRA NO CÓDIGO QUE RODA COMO DONO (papel agencias_dono)
 -- Sem begin/commit próprios: o aplicador (.github/publicar/aplicar-sql.sh) envolve o arquivo numa transação e confere
--- public.agencias_exigir_isolamento() antes do commit. Pode rodar mais de uma vez. Nenhum corpo de função é lido para
--- ser impresso nem reescrito: notices e erros só trazem nomes.
+-- public.agencias_exigir_isolamento() antes do commit. Pode rodar mais de uma vez. Nenhum corpo de função é impresso:
+-- notices e erros só trazem nomes. A única reescrita de corpo é a troca conferida do token auth.uid() por
+-- public.agencias_uid() nas security definer em que ele é o único auth.* (seção 5).
 --
 -- Por quê: as funções security definer de public são do postgres, que tem bypassrls — dentro delas a agencia_camada
 -- (zzz397) não vale, e a B7 enxerga linhas de parceira por elas. Em vez de remendar corpos, essas funções passam a ser
@@ -39,6 +40,8 @@
 --        cedido a alguém da equipe da parceira também vence. As outras rotinas do cron que agem sobre a equipe
 --        (agenda_verificar_lembretes, notif_verificar_agendados, _resumo_silencio) ficam só com a B7: o que elas emitem é da B7;
 --      • "liberada sem guarda": as de public.agencias_funcoes_sem_guarda (a parceira chama: comportamento de hoje);
+--      • antes: security definer cujo único auth.* é auth.uid() tem o token trocado por public.agencias_uid() (conferido:
+--        a definição só muda nesses tokens) e segue para o agencias_dono; invoker não é trocada (roda como quem chama);
 --      • "usa auth.*": corpo cita auth. (auth.uid(), auth.users…), ou chama ("nome(") uma INVOKER que cita: dentro do
 --        agencias_dono a busca do nome daria 42501 (sem USAGE em auth). Chamar uma security definer que cita não conta;
 --      • "privilégio que o postgres não repassa": corpo cita (esquema.nome, com ou sem aspas; em public também o
@@ -304,6 +307,9 @@ declare
   rotina_todas constant text[] := array['public.acesso_expirar_vencidos()', 'public._acesso_desfazer(uuid, text, text, uuid)'];
   raizes text[]; motivo_raiz text; raiz_nomes text[]; k int;
   tipos oid[]; nomes text[]; args text[]; a text; i int; ok boolean; usa_auth oid[]; novos_oid oid[];
+  uid_pad constant text := '(^|[^[:alnum:]_$."])"?auth"?[[:space:]]*\.[[:space:]]*"?uid"?[[:space:]]*\([[:space:]]*\)';
+  auth_pad constant text := '(^|[^[:alnum:]_$])"?auth"?[[:space:]]*\.';
+  s_old text; s_new text; d_old text; n_reescritas int := 0; nao_reescritas text[] := '{}';
 begin
   delete from public.agencias_funcoes_dono_postgres e where not exists (select 1 from pg_proc p where p.oid = e.funcao);
 
@@ -380,13 +386,46 @@ begin
    where to_regprocedure(a.assinatura) is not null
   on conflict (funcao) do nothing;
 
+  -- security definer de public (fora das exceções acima) cujo ÚNICO auth.* do corpo é auth.uid(): troca conferida do
+  -- token por public.agencias_uid() (o mesmo valor; o agencias_dono a executa), na definição que está no ar — assim ela
+  -- vira do agencias_dono (seção 6) e a camada vale dentro dela. Só sql/plpgsql com corpo em texto; a definição só pode
+  -- mudar nesses tokens (replace do corpo inteiro, contagem exata) e depois o corpo não pode citar auth. — senão fica como
+  -- está (exceção 'usa auth.*' logo abaixo) e o nome sai no notice. Invoker NÃO é trocada: roda como quem chama
+  -- (authenticated/anon/service_role, que têm USAGE em auth e não executam agencias_uid); quem a chama fica do postgres.
+  -- Convergente: na 2ª vez não sobra auth.uid() para trocar.
+  delete from public.agencias_funcoes_dono_postgres where motivo = 'usa auth.*';
+  for f in select p.oid, p.prosrc from pg_proc p join pg_language l on l.oid = p.prolang
+            where p.pronamespace = 'public'::regnamespace and p.prosecdef and p.prosqlbody is null
+              and l.lanname in ('sql', 'plpgsql') and p.oid <> 'public.agencias_uid()'::regprocedure
+              and p.prosrc ~* uid_pad
+              and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+              and not exists (select 1 from public.agencias_funcoes_dono_postgres e where e.funcao = p.oid)
+            order by p.oid::regprocedure::text loop
+    s_old := f.prosrc;
+    s_new := regexp_replace(s_old, uid_pad, '\1public.agencias_uid()', 'gi');
+    continue when s_new ~* auth_pad;   -- cita outro auth.*: fica do postgres ('usa auth.*')
+    d_old := pg_get_functiondef(f.oid);
+    if (length(d_old) - length(replace(d_old, s_old, ''))) / length(s_old) <> 1 then
+      nao_reescritas := nao_reescritas || f.oid::regprocedure::text;
+      continue;
+    end if;
+    execute replace(d_old, s_old, s_new);
+    if (select prosrc from pg_proc where oid = f.oid) is distinct from s_new
+       or pg_get_functiondef(f.oid) <> replace(d_old, s_old, s_new) then
+      raise exception 'zzz404: a troca de auth.uid() em % não ficou como conferida.', f.oid::regprocedure;
+    end if;
+    n_reescritas := n_reescritas + 1;
+  end loop;
+  raise notice 'zzz404: auth.uid() -> public.agencias_uid() em % função(ões)%', n_reescritas,
+    case when cardinality(nao_reescritas) > 0 then '; não trocadas (definição inesperada): ' || array_to_string(nao_reescritas, ', ') else '' end;
+
   -- corpo que cita auth.* (auth.uid(), auth.users…): o agencias_dono não tem USAGE em auth (seção 2) e a busca do nome
   -- falharia (42501) dentro dele. Fica do postgres ('usa auth.*'), e também quem chama ("nome(") uma função INVOKER
   -- marcada (ela roda como quem chama). Chamar uma security definer do postgres não passa o problema adiante (ela roda
   -- como postgres). Código novo do agencias_dono lê o usuário por public.agencias_uid().
   select coalesce(array_agg(p.oid), '{}') into usa_auth from pg_proc p
    where p.pronamespace = 'public'::regnamespace
-     and (case when p.prosqlbody is null then p.prosrc else pg_get_functiondef(p.oid) end) ~* '(^|[^[:alnum:]_$])"?auth"?[[:space:]]*\.';
+     and (case when p.prosqlbody is null then p.prosrc else pg_get_functiondef(p.oid) end) ~* auth_pad;
   loop
     select array_agg(p.oid) into novos_oid from pg_proc p
      where p.pronamespace = 'public'::regnamespace and not (p.oid = any (usa_auth))

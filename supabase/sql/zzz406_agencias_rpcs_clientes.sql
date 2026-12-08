@@ -21,6 +21,8 @@
 --      agencias_dono) passa a rodar só para quem não é de parceira, como a auditoria de exclusão da zzz405.
 --  2b) nas mesmas quatro, auth.uid() vira public.agencias_uid() (o agencias_dono não tem USAGE em auth) e, se a zzz404
 --      as deixou do postgres por 'usa auth.*', voltam ao agencias_dono; sobrando outro auth.* no corpo, a migração volta.
+--  2c) _posso_gerir_cliente(uuid) e meu_papel_cliente(uuid), que as liberadas chamam: a guarda da zzz399 sai e elas
+--      entram em agencias_funcoes_sem_guarda (o portal/admin da parceira levava 42501 dentro da RPC liberada).
 --   3) cliente_cadastro_pessoas(): a guarda sai, a lista passa a filtrar p.agencia_id = public.minha_agencia() e a
 --      função entra em agencias_funcoes_sem_guarda ('filtra por agência'). Continua do agencias_dono.
 --   4) _cliente_avisar_b7(uuid, text, text): avisa os eh_admin da agência do cliente (não mais "todos os eh_admin").
@@ -201,6 +203,49 @@ begin
       execute format('alter routine %s owner to agencias_dono', o::regprocedure);
       raise notice 'zzz406: % voltou para o agencias_dono', a;
     end if;
+  end loop;
+end $$;
+
+-- ===== 2c) ajudantes que as RPCs liberadas chamam: sem a guarda velha =====
+-- _posso_gerir_cliente(uuid) (cliente_pessoas e cliente_definir_papel: "sou admin ou dono deste cliente") e
+-- meu_papel_cliente(uuid) (o papel de QUEM CHAMA no cliente) são security definer que authenticated executa: a zzz399
+-- lhes deu a guarda exige_nao_parceira(), e o portal/admin da parceira levava 42501 ("Recurso não liberado...") dentro
+-- da RPC já liberada. A guarda sai (contagem exata) e elas entram em agencias_funcoes_sem_guarda: só devolvem um
+-- booleano/papel sobre quem chama, e as RPCs que as chamam já exigem cliente da agência (agencias:cliente).
+do $$
+declare
+  ajud constant text[] := array['public._posso_gerir_cliente(uuid)', 'public.meu_papel_cliente(uuid)'];
+  linha_sql constant text := 'select public.exige_nao_parceira(); /* agencias */' || chr(10);
+  a text; o oid; s text; d text; lang text;
+begin
+  foreach a in array ajud loop
+    o := to_regprocedure(a);
+    if o is null then raise notice 'zzz406: % não existe — nada a fazer', a; continue; end if;
+    select p.prosrc, l.lanname into s, lang from pg_proc p join pg_language l on l.oid = p.prolang where p.oid = o;
+    if (select prosecdef from pg_proc where oid = o) and position('/* agencias */' in s) > 0 then
+      if lang = 'sql' then
+        if left(s, length(linha_sql)) <> linha_sql
+           or (length(s) - length(replace(s, '/* agencias */', ''))) / length('/* agencias */') <> 1 then
+          raise exception 'zzz406: não achei a guarda de % (1ª linha do corpo sql).', a;
+        end if;
+        d := pg_get_functiondef(o);
+        if (length(d) - length(replace(d, s, ''))) / length(s) <> 1 then
+          raise exception 'zzz406: definição inesperada de %.', a;
+        end if;
+        execute replace(d, s, substr(s, length(linha_sql) + 1));
+      elsif lang = 'plpgsql' then
+        perform pg_temp.zzz406_tirar_guarda_velha(o, a);
+      else
+        raise exception 'zzz406: % em linguagem inesperada (%).', a, lang;
+      end if;
+      if position('/* agencias */' in (select prosrc from pg_proc where oid = o)) > 0 then
+        raise exception 'zzz406: a guarda de % não saiu.', a;
+      end if;
+      raise notice 'zzz406: % sem a guarda velha', a;
+    end if;
+    insert into public.agencias_funcoes_sem_guarda (assinatura, motivo)
+    values (a, 'ajudante das RPCs liberadas (zzz406): diz só o papel de quem chama no cliente')
+    on conflict (assinatura) do update set motivo = excluded.motivo;
   end loop;
 end $$;
 

@@ -254,7 +254,10 @@ revoke all on function public.zz_cita_net() from public, anon, authenticated;
 -- auth.*: o agencias_dono não tem USAGE em auth (como no banco real — esbocos-auth.sql desfaz o grant). Quem cita auth.
 -- fica do postgres ('usa auth.*'), e quem chama uma INVOKER que cita também; quem chama uma security definer que cita, não.
 create function public.zz_usa_auth() returns uuid language sql stable security definer set search_path = public
-as $$ select auth.uid() $$;
+as $$ select auth.uid() where exists (select 1 from auth.sessions) or true $$;
+-- só auth.uid(): troca conferida por public.agencias_uid() e vira do agencias_dono
+create function public.zz_so_uid() returns uuid language plpgsql stable security definer set search_path = public
+as $$ begin return coalesce(auth.uid(), "auth".uid()); end $$;
 create function public.zz_ajuda_auth() returns uuid language sql stable set search_path = public as $$ select auth.uid() $$;
 create function public.zz_chama_ajuda_auth() returns uuid language sql stable security definer set search_path = public
 as $$ select public.zz_ajuda_auth() $$;
@@ -262,7 +265,7 @@ create function public.zz_chama_usa_auth() returns uuid language sql stable secu
 as $$ select public.zz_usa_auth() $$;
 create function public.zz_usa_uid() returns uuid language sql stable security definer set search_path = public
 as $$ select public.agencias_uid() $$;
-revoke all on function public.zz_usa_auth(), public.zz_chama_ajuda_auth(), public.zz_chama_usa_auth(), public.zz_usa_uid()
+revoke all on function public.zz_usa_auth(), public.zz_chama_ajuda_auth(), public.zz_chama_usa_auth(), public.zz_usa_uid(), public.zz_so_uid()
   from public, anon, authenticated;
 
 -- ===== a zzz404 de novo (no banco real: a próxima aplicação acha estas funções do postgres) =====
@@ -278,6 +281,11 @@ do $$ begin
     'auth: motivo usa auth.*';
   assert pg_temp.dono('public.zz_chama_usa_auth()') = 'agencias_dono', 'auth: quem chama uma definer que cita auth. não é arrastado';
   assert pg_temp.dono('public.zz_usa_uid()') = 'agencias_dono', 'auth: quem usa agencias_uid() é do agencias_dono';
+  assert pg_temp.dono('public.zz_so_uid()') = 'agencias_dono'
+     and (select prosrc from pg_proc where oid = 'public.zz_so_uid()'::regprocedure)
+         = ' begin return coalesce(public.agencias_uid(), public.agencias_uid()); end ', 'auth: só auth.uid() é trocada e fica do agencias_dono';
+  assert (select prosrc from pg_proc where oid = 'public.zz_ajuda_auth()'::regprocedure) = ' select auth.uid() ',
+    'auth: invoker não é trocada';
   assert pg_temp.dono('public.agencias_uid()') = 'postgres'
      and (select prosecdef from pg_proc where oid = 'public.agencias_uid()'::regprocedure)
      and (select motivo from agencias_funcoes_dono_postgres where funcao = 'public.agencias_uid()'::regprocedure) like 'lê auth.uid()%',
@@ -291,6 +299,7 @@ do $$ begin
     'auth: dentro do agencias_dono, agencias_uid() devolve o usuário da sessão';
   assert public.zz_chama_usa_auth() = '00000000-0000-0000-0000-0000000404b1'::uuid,
     'auth: a definer do postgres chamada de dentro do agencias_dono lê auth.uid()';
+  assert public.zz_so_uid() = '00000000-0000-0000-0000-0000000404b1'::uuid, 'auth: a trocada lê o usuário';
   perform pg_temp.sou(null);
   assert public.zz_usa_uid() is null, 'auth: sem sessão, agencias_uid() é nulo';
 end $$;

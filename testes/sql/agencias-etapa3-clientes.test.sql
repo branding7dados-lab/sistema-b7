@@ -433,9 +433,9 @@ declare v jsonb;
 begin
   perform set_config('teste.uid', '', false);
   v := public.agencias_verificar();
-  assert v ? 'erro' and (v -> 'erro')::text like '%parceira_exclui_cliente (SQLSTATE P0001: travado)%'
+  assert v ? 'erro' and (v -> 'erro')::text like '%parceira_exclui_cliente (SQLSTATE P0001: travado%'
      and (v ->> 'parceira_exclui_cliente')::boolean = false and v ->> 'parceira_exclui_cliente_sqlstate' = 'P0001'
-     and v ->> 'parceira_exclui_cliente_detalhe' = 'travado',
+     and v ->> 'parceira_exclui_cliente_detalhe' like 'travado%',
     'verificação: exclusão recusada vira erro com o SQLSTATE e a 1ª linha: ' || v::text;
   assert (v -> 'erro')::text like '%zz_v_sem_modulo (view de dono com cliente sem o termo do módulo)%', 'verificação: view sem o termo: ' || v::text;
 end $$;

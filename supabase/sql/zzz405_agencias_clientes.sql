@@ -347,7 +347,7 @@ declare
   trocas constant text[][] := array[
     [$v$passada int; saidas jsonb := '{}'; nomes_puladas text[] := '{}'; marc_f text;
 $v$, $v$passada int; saidas jsonb := '{}'; nomes_puladas text[] := '{}'; marc_f text;
-  /* zzz405: parceira exclui */ exclui_ok boolean; exclui_estado text; exclui_det text; cli_x uuid := gen_random_uuid();
+  /* zzz405: parceira exclui */ exclui_ok boolean; exclui_estado text; exclui_det text; erro_ctx text; cli_x uuid := gen_random_uuid();
 $v$],
     [$v$  select count(*)::int into n_trocadas from pg_proc p$v$, $v$  -- zzz405: view de dono com cliente sem o termo do módulo
   select coalesce(array_agg(c.oid::regclass::text || ' (view de dono com cliente sem o termo do módulo)' order by c.relname), '{}')
@@ -388,8 +388,8 @@ $v$, $v$
         exclui_ok := n = 1;
       exception when others then
         exclui_estado := sqlstate;
-        get stacked diagnostics erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name;
-        exclui_det := left(split_part(erro_msg, chr(10), 1), 160) || case when coalesce(erro_tab, '') <> '' then ' [tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) || ']' else '' end;
+        get stacked diagnostics erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name, erro_ctx = pg_exception_context;
+        exclui_det := left(split_part(erro_msg, chr(10), 1), 160) || case when coalesce(erro_tab, '') <> '' then ' [tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) || ']' else '' end || coalesce(' [funções: ' || (select string_agg(zzf.x[1], ' < ' order by zzf.o) from regexp_matches(coalesce(erro_ctx, ''), 'function "?([[:alnum:]_.]+)"?', 'g') with ordinality zzf(x, o)) || ']', '');
       end;
       execute 'reset role';
       perform set_config('request.jwt.claims', '', true);

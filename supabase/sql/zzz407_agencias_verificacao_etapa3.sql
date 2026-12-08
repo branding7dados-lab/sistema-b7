@@ -51,7 +51,7 @@ declare
   e3_ins_ok boolean; e3_ins_estado text; e3_upd bigint; e3_del bigint; e3_upd_estado text; e3_del_estado text;
   e3_prod_estado text; e3_papel_ok boolean; e3_papel_estado text; e3_aviso_ok boolean; e3_aviso_estado text;
   e3_aviso_parc boolean; e3_aviso_b7 bigint; e3_aud0 bigint; e3_aud bigint; e3_av0 bigint; e3_sonda_puladas text[] := '{}';
-  e3_dets jsonb := '{}';   -- 1ª linha da mensagem (≤160) e a tabela de cada sonda que falhou (sem contexto nem corpo)
+  e3_dets jsonb := '{}';   -- 1ª linha da mensagem (≤160), a tabela e os NOMES das funções do contexto (erro_ctx: zzz405), nunca o texto
   e3_avb0 bigint; e3_sem_linha text[] := '{}'; e3_v jsonb; e3_vcli uuid; e3_cheia boolean; e3_param text;
   e3_esboco boolean := coalesce(current_setting('agencias.esboco_stubs', true), '') = 'on';  -- só os testes (testes/sql) ligam
   -- tabela do mapa onde nem a linha cheia de cli_p entra: só pulada se estiver aqui, com o motivo (senão é erro)
@@ -219,8 +219,8 @@ $v$;
           exception
             when insufficient_privilege then n := 0; m := 0; rv := 0;
             when others then
-              get stacked diagnostics erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name;
-              erros := erros || format('%s (SQLSTATE %s como parceira só com clientes: %s)', e3_rels[e3_i]::regclass, sqlstate, left(split_part(erro_msg, chr(10), 1), 160) || case when coalesce(erro_tab, '') <> '' then ' [tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) || ']' else '' end);
+              get stacked diagnostics erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name, erro_ctx = pg_exception_context;
+              erros := erros || format('%s (SQLSTATE %s como parceira só com clientes: %s)', e3_rels[e3_i]::regclass, sqlstate, left(split_part(erro_msg, chr(10), 1), 160) || case when coalesce(erro_tab, '') <> '' then ' [tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) || ']' else '' end || coalesce(' [funções: ' || (select string_agg(zzf.x[1], ' < ' order by zzf.o) from regexp_matches(coalesce(erro_ctx, ''), 'function "?([[:alnum:]_.]+)"?', 'g') with ordinality zzf(x, o)) || ']', ''));
               n := 0; m := 0; rv := 0;
           end;
           if e3_mapa[e3_i] then
@@ -260,8 +260,8 @@ $v$;
             exception
               when insufficient_privilege then rv := 0;
               when others then
-                get stacked diagnostics erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name;
-                erros := erros || format('%s (SQLSTATE %s como %s: %s)', e3_rels[e3_i]::regclass, sqlstate, e3_persona, left(split_part(erro_msg, chr(10), 1), 160) || case when coalesce(erro_tab, '') <> '' then ' [tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) || ']' else '' end);
+                get stacked diagnostics erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name, erro_ctx = pg_exception_context;
+                erros := erros || format('%s (SQLSTATE %s como %s: %s)', e3_rels[e3_i]::regclass, sqlstate, e3_persona, left(split_part(erro_msg, chr(10), 1), 160) || case when coalesce(erro_tab, '') <> '' then ' [tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) || ']' else '' end || coalesce(' [funções: ' || (select string_agg(zzf.x[1], ' < ' order by zzf.o) from regexp_matches(coalesce(erro_ctx, ''), 'function "?([[:alnum:]_.]+)"?', 'g') with ordinality zzf(x, o)) || ']', ''));
                 rv := 0;
             end;
             if e3_k = 1 then e3_portal := e3_portal + 1; end if;
@@ -314,11 +314,11 @@ $v$;
               execute txt using cb;
             exception when others then
               e3_estado := sqlstate;
-              get stacked diagnostics erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name;
+              get stacked diagnostics erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name, erro_ctx = pg_exception_context;
             end;
             if e3_estado is distinct from '42501' then
               erros := erros || format('%s (cliente da B7 como %s: %s)', e3_f::regprocedure, e3_persona,
-                                       coalesce('SQLSTATE ' || e3_estado || ': ' || left(split_part(erro_msg, chr(10), 1), 160) || case when coalesce(erro_tab, '') <> '' then ' [tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) || ']' else '' end, 'sem erro'));
+                                       coalesce('SQLSTATE ' || e3_estado || ': ' || left(split_part(erro_msg, chr(10), 1), 160) || case when coalesce(erro_tab, '') <> '' then ' [tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) || ']' else '' end || coalesce(' [funções: ' || (select string_agg(zzf.x[1], ' < ' order by zzf.o) from regexp_matches(coalesce(erro_ctx, ''), 'function "?([[:alnum:]_.]+)"?', 'g') with ordinality zzf(x, o)) || ']', ''), 'sem erro'));
             end if;
             if e3_k = 1 then
               e3_n_rpcs := e3_n_rpcs + 1;
@@ -349,8 +349,8 @@ $v$;
           insert into public.clientes (id, nome) values (cli_n, marcador || '-n');
         exception when others then
           e3_ins_estado := sqlstate;
-          get stacked diagnostics erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name;
-          e3_dets := e3_dets || jsonb_build_object('insert', left(split_part(erro_msg, chr(10), 1), 160) || case when coalesce(erro_tab, '') <> '' then ' [tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) || ']' else '' end);
+          get stacked diagnostics erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name, erro_ctx = pg_exception_context;
+          e3_dets := e3_dets || jsonb_build_object('insert', left(split_part(erro_msg, chr(10), 1), 160) || case when coalesce(erro_tab, '') <> '' then ' [tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) || ']' else '' end || coalesce(' [funções: ' || (select string_agg(zzf.x[1], ' < ' order by zzf.o) from regexp_matches(coalesce(erro_ctx, ''), 'function "?([[:alnum:]_.]+)"?', 'g') with ordinality zzf(x, o)) || ']', ''));
         end;
         begin
           update public.clientes set nome = nome || '-x' where id = cb;
@@ -358,8 +358,8 @@ $v$;
         exception
           when insufficient_privilege then e3_upd := 0;
           when others then e3_upd := 0; e3_upd_estado := sqlstate;
-            get stacked diagnostics erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name;
-            e3_dets := e3_dets || jsonb_build_object('update_b7', left(split_part(erro_msg, chr(10), 1), 160) || case when coalesce(erro_tab, '') <> '' then ' [tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) || ']' else '' end);
+            get stacked diagnostics erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name, erro_ctx = pg_exception_context;
+            e3_dets := e3_dets || jsonb_build_object('update_b7', left(split_part(erro_msg, chr(10), 1), 160) || case when coalesce(erro_tab, '') <> '' then ' [tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) || ']' else '' end || coalesce(' [funções: ' || (select string_agg(zzf.x[1], ' < ' order by zzf.o) from regexp_matches(coalesce(erro_ctx, ''), 'function "?([[:alnum:]_.]+)"?', 'g') with ordinality zzf(x, o)) || ']', ''));
         end;
         begin
           delete from public.clientes where id = cb;
@@ -367,15 +367,15 @@ $v$;
         exception
           when insufficient_privilege then e3_del := 0;
           when others then e3_del := 0; e3_del_estado := sqlstate;
-            get stacked diagnostics erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name;
-            e3_dets := e3_dets || jsonb_build_object('delete_b7', left(split_part(erro_msg, chr(10), 1), 160) || case when coalesce(erro_tab, '') <> '' then ' [tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) || ']' else '' end);
+            get stacked diagnostics erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name, erro_ctx = pg_exception_context;
+            e3_dets := e3_dets || jsonb_build_object('delete_b7', left(split_part(erro_msg, chr(10), 1), 160) || case when coalesce(erro_tab, '') <> '' then ' [tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) || ']' else '' end || coalesce(' [funções: ' || (select string_agg(zzf.x[1], ' < ' order by zzf.o) from regexp_matches(coalesce(erro_ctx, ''), 'function "?([[:alnum:]_.]+)"?', 'g') with ordinality zzf(x, o)) || ']', ''));
         end;
         begin
           insert into public.produtos (client_id) values (cb);
         exception when others then
           e3_prod_estado := sqlstate;
-          get stacked diagnostics erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name;
-          e3_dets := e3_dets || jsonb_build_object('produtos_b7', left(split_part(erro_msg, chr(10), 1), 160) || case when coalesce(erro_tab, '') <> '' then ' [tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) || ']' else '' end);
+          get stacked diagnostics erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name, erro_ctx = pg_exception_context;
+          e3_dets := e3_dets || jsonb_build_object('produtos_b7', left(split_part(erro_msg, chr(10), 1), 160) || case when coalesce(erro_tab, '') <> '' then ' [tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) || ']' else '' end || coalesce(' [funções: ' || (select string_agg(zzf.x[1], ' < ' order by zzf.o) from regexp_matches(coalesce(erro_ctx, ''), 'function "?([[:alnum:]_.]+)"?', 'g') with ordinality zzf(x, o)) || ']', ''));
         end;
         execute 'reset role';
         perform set_config('request.jwt.claims', '', true);
@@ -421,8 +421,8 @@ $v$;
             execute 'select public.cliente_definir_papel($1, $2, $3)' using cli_p, uid_pq, 'gestor';
           exception when others then
             e3_papel_estado := sqlstate;
-            get stacked diagnostics erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name;
-            e3_dets := e3_dets || jsonb_build_object('portal_definir_papel', left(split_part(erro_msg, chr(10), 1), 160) || case when coalesce(erro_tab, '') <> '' then ' [tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) || ']' else '' end);
+            get stacked diagnostics erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name, erro_ctx = pg_exception_context;
+            e3_dets := e3_dets || jsonb_build_object('portal_definir_papel', left(split_part(erro_msg, chr(10), 1), 160) || case when coalesce(erro_tab, '') <> '' then ' [tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) || ']' else '' end || coalesce(' [funções: ' || (select string_agg(zzf.x[1], ' < ' order by zzf.o) from regexp_matches(coalesce(erro_ctx, ''), 'function "?([[:alnum:]_.]+)"?', 'g') with ordinality zzf(x, o)) || ']', ''));
           end;
           execute 'reset role';
           perform set_config('request.jwt.claims', '', true);
@@ -457,8 +457,8 @@ $v$;
             execute 'select public._cliente_avisar_b7($1, $2, $3)' using cli_p, marcador || ' sonda', 'sonda';
           exception when others then
             e3_aviso_estado := sqlstate;
-            get stacked diagnostics erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name;
-            e3_dets := e3_dets || jsonb_build_object('avisar_sem_sessao', left(split_part(erro_msg, chr(10), 1), 160) || case when coalesce(erro_tab, '') <> '' then ' [tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) || ']' else '' end);
+            get stacked diagnostics erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name, erro_ctx = pg_exception_context;
+            e3_dets := e3_dets || jsonb_build_object('avisar_sem_sessao', left(split_part(erro_msg, chr(10), 1), 160) || case when coalesce(erro_tab, '') <> '' then ' [tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) || ']' else '' end || coalesce(' [funções: ' || (select string_agg(zzf.x[1], ' < ' order by zzf.o) from regexp_matches(coalesce(erro_ctx, ''), 'function "?([[:alnum:]_.]+)"?', 'g') with ordinality zzf(x, o)) || ']', ''));
           end;
           execute 'reset role';
           perform set_config('request.jwt.claims', '', true);
@@ -488,7 +488,7 @@ $v$;
         end if;
         e3_tempos := e3_tempos || jsonb_build_object('sondas', round(extract(epoch from clock_timestamp() - e3_t) * 1000));
       exception when others then
-        get stacked diagnostics erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name;
+        get stacked diagnostics erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name, erro_ctx = pg_exception_context;
         erros := erros || format('etapa3 (interrompida: SQLSTATE %s) [passo %s%s: %s]', sqlstate, erro_passo,
                                  case when coalesce(erro_tab, '') <> '' then ', tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) else '' end,
                                  left(split_part(erro_msg, chr(10), 1), 160));

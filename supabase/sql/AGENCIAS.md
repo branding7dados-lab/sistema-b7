@@ -222,9 +222,11 @@ ou invoker que ele chama, inclusive gatilho — e cite `auth.uid()` falha com 42
 (para todo mundo, a B7 inclusive). Por isso:
 - código novo do `agencias_dono` lê o usuário por **`public.agencias_uid()`** (do postgres, `security definer`,
   `search_path = ''`, só o `agencias_dono` executa; devolve o mesmo que `auth.uid()`);
-- função existente que cita `auth.` (ou chama uma invoker que cita) fica do postgres, motivo **`usa auth.*`** — roda sem
-  a camada; o isolamento delas vem da guarda (`exige_nao_parceira`: a parceira não as chama) e do marcador da
-  verificação. As RPCs liberadas da `zzz406` trocam `auth.uid()` por `agencias_uid()` e continuam do `agencias_dono`;
+- `security definer` existente cujo único `auth.*` é `auth.uid()`: a `zzz404` troca o token por `agencias_uid()`
+  (substituição conferida: a definição só muda nesses tokens) e ela vira do `agencias_dono` como as outras;
+- a que cita outro `auth.*` (ou chama uma invoker que cita — invoker não é trocada: roda como quem chama, que tem USAGE
+  em `auth` e não executa `agencias_uid`) fica do postgres, motivo **`usa auth.*`** — roda sem a camada; o isolamento
+  dela vem da guarda (`exige_nao_parceira`) e do marcador da verificação. O ensaio lista as duas (`diag_auth`);
 - políticas continuam com `(select auth.uid())`: a expressão guarda o OID da função e não busca o nome no esquema;
 - a verificação acusa função do `agencias_dono` (ou invoker que ela chama) que cite `auth.` ou esquema sem USAGE dele, e
   uma sonda lê `clientes` e uma tabela com cliente como `agencias_dono`, sem e com sessão (erro = vermelho). Os testes

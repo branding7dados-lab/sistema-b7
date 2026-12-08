@@ -10,6 +10,7 @@
 # auth.uid (só a contagem) e uma tentativa desfeita de grant usage on schema auth (ok ou SQLSTATE + 1ª linha) com a
 # reconferência logo depois dela (dono_auth_usage_depois: sem grant option o grant só avisa e não concede).
 # E "usa_auth": as exceções 'usa auth.*' (n e nomes) separadas em so_uid (só auth.uid()), outros_auth e via_invoker.
+# E "reescritas" (as que a zzz404 trocou auth.uid() por public.agencias_uid(): n e nomes) e "excecoes_por_motivo" (nomes).
 # Limites: statement_timeout 90s (cada instrução) e lock_timeout 5s, ambos só nesta transação, que é REPEATABLE READ
 # (como no aplicador).
 # Uso: bash .github/publicar/ensaio-agencias.sh > ensaio.sql   (o ensaio-agencias.yml manda isso como UMA consulta)
@@ -94,6 +95,16 @@ begin
                            from public.agencias_funcoes_dono_postgres e join pg_proc p on p.oid = e.funcao,
                                 lateral (select case when p.prosqlbody is null then p.prosrc else pg_get_functiondef(p.oid) end as b) c
                           where e.motivo = 'usa auth.*') x),
+    -- security definer que leem o usuário por public.agencias_uid() (as trocadas pela zzz404/zzz406 e as escritas assim):
+    -- n e nomes; e as exceções restantes por motivo (nomes)
+    'reescritas', (select jsonb_build_object('n', count(*), 'nomes', coalesce(jsonb_agg(p.oid::regprocedure::text order by p.oid::regprocedure::text), '[]'))
+                     from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosecdef
+                      and p.oid <> coalesce(to_regprocedure('public.agencias_uid()'), 0)
+                      and position('public.agencias_uid()' in p.prosrc) > 0),
+    'excecoes_por_motivo', (select coalesce(jsonb_object_agg(x.motivo, x.nomes), '{}')
+                              from (select e.motivo, jsonb_agg(e.funcao::text order by e.funcao::text) as nomes
+                                      from public.agencias_funcoes_dono_postgres e join pg_proc p on p.oid = e.funcao
+                                     group by e.motivo) x),
     'politicas_dono_uid', (select count(*) from pg_policies pp
                             where position('agencias_dono' in coalesce(pp.qual, '') || coalesce(pp.with_check, '')) > 0
                               and position('auth.uid' in coalesce(pp.qual, '') || coalesce(pp.with_check, '')) > 0));
