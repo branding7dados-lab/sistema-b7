@@ -300,6 +300,12 @@ const recarregarCfg = async pg => { await pg.evaluate(() => B7.Dashboard.abrirCo
   ok(!(await pg.$('[data-painel="apps"] .cfg-destaque')), 'r1.2 Apps e aparelho sem destaques');
   ok(!!(await pg.$('[data-painel="apps"] .cfg-app-nov [data-novidades]')) && !!(await pg.$('[data-painel="apps"] .cfg-app-tv [data-ir="#/tv"]')),
     'r1.2 o cartão Novidades e "Abrir o Painel de TV" dentro do cartão da TV');
+  /* rodada 2: em 720px a grade de apps tem no máximo 2 cartões por linha e "App para Windows" cabe numa linha */
+  await irCfg(pg, 'apps');
+  const linhasApps = await pg.$$eval('[data-painel="apps"] .cfg-apps > .cfg-g', l => { const n = {}; l.forEach(e => { n[e.offsetTop] = (n[e.offsetTop] || 0) + 1; }); return Object.values(n); });
+  ok(linhasApps.length && Math.max(...linhasApps) <= 2, 'r2 grade de apps com no máximo 2 cartões por linha (' + JSON.stringify(linhasApps) + ')');
+  const win = await pg.$eval('[data-painel="apps"] [data-baixar-windows] .cfg-l-tx b', b => b.getClientRects().length === 1 && b.getBoundingClientRect().height < 30).catch(() => null);
+  ok(win === true, 'r2 "App para Windows" numa linha só');
 
   /* 10. cada parte juntada tem uma marca só */
   const marcas = await pg.$$eval('[data-ancora]', l => l.map(e => e.closest('[data-painel]').dataset.painel + ':' + e.dataset.ancora));

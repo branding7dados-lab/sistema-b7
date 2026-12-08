@@ -117,7 +117,8 @@ html[data-identidade="espectro"] .cfg-v2 [data-painel="aparelho"] .cfg-versao{di
 /* ---------------------------------------------------------------- Apps e TV
    Quadro Config-apps-tv: grade de 3 cartões; título 16, apoio 13, prévia Azul Matriz de 120px raio 16 com o
    ícone branco de 44px, e a ação embaixo. */
-html[data-identidade="espectro"] .cfg-v2 .cfg-apps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start;}
+/* redesenho: dentro dos 720px da seção são 2 por linha (3 apertavam os títulos); o terceiro desce */
+html[data-identidade="espectro"] .cfg-v2 .cfg-apps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;}
 html[data-identidade="espectro"] .cfg-v2 .cfg-apps .cfg-g{min-width:0;}
 html[data-identidade="espectro"] .cfg-v2 .cfg-g-app .cfg-lista::before{content:"";display:block;height:120px;margin:0 0 12px;border-radius:16px;
   background:#001561 var(--cfgv-app-ic) center/44px 44px no-repeat;}
@@ -129,9 +130,6 @@ html[data-identidade="espectro"] .cfg-v2 .cfg-app-nov{--cfgv-app-ic:url("data:im
 html[data-identidade="espectro"][data-theme="dark"] .cfg-v2 .cfg-g-app .cfg-lista::before{box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);}
 
 /* ---------------------------------------------------------------- celular */
-@media (max-width:1023px){
-  html[data-identidade="espectro"] .cfg-v2 .cfg-apps{grid-template-columns:repeat(2,minmax(0,1fr));}
-}
 @media (max-width:760px){
   /* segmentado: desce para a linha de baixo e ocupa a largura toda */
   html[data-identidade="espectro"] .cfg-v2 .cfg-painel .cfg-l > .cfg-seg:not(.cfg-temas){display:flex;flex:1 1 100%;}
