@@ -378,7 +378,7 @@ B7.Auth = (function () {
     try {
       Object.keys(localStorage).forEach(k => {
         if (k.startsWith('b7_') && !['b7_tema', 'b7_densidade', 'b7_desempenho', 'b7_leve_auto', 'b7_animacoes',
-                                       'b7_pref_inicio', 'b7_pref_calendario_vista', 'b7_pref_teleprompter', 'b7_pref_cfg_aba', 'b7_pref_som_notif', 'b7_pref_abertura_particulas', 'b7_pref_abertura_estilo', 'b7_pref_carregamento_estilo', 'b7_sis_aparencia', 'b7_ap_pessoal'].includes(k)) {
+                                       'b7_pref_inicio', 'b7_pref_calendario_vista', 'b7_pref_teleprompter', 'b7_pref_cfg_aba', 'b7_pref_cfg_grupos', 'b7_pref_som_notif', 'b7_pref_abertura_particulas', 'b7_pref_abertura_estilo', 'b7_pref_carregamento_estilo', 'b7_sis_aparencia', 'b7_ap_pessoal'].includes(k)) {
           localStorage.removeItem(k);
         }
       });
