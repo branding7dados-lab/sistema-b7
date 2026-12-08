@@ -396,7 +396,7 @@ $v$, $v$
       exception when others then
         exclui_estado := sqlstate;
         get stacked diagnostics erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name, erro_ctx = pg_exception_context;
-        exclui_det := left(split_part(erro_msg, chr(10), 1), 160) || case when coalesce(erro_tab, '') <> '' then ' [tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) || ']' else '' end || coalesce(' [funções: ' || (select string_agg(zzf.x[1], ' < ' order by zzf.o) from regexp_matches(coalesce(erro_ctx, ''), 'function "?([[:alnum:]_.]+)"?', 'g') with ordinality zzf(x, o)) || ']', '');
+        exclui_det := regexp_replace(left(split_part(erro_msg, chr(10), 1), 120), '[0-9]{7,}', '#', 'g') || case when coalesce(erro_tab, '') <> '' then ' [tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) || ']' else '' end || coalesce(' [funções: ' || (select string_agg(zzf.x[1], ' < ' order by zzf.o) from regexp_matches(coalesce(erro_ctx, ''), 'function "?([[:alnum:]_.]+)"?', 'g') with ordinality zzf(x, o)) || ']', '');
       end;
       execute 'reset role';
       perform set_config('request.jwt.claims', '', true);

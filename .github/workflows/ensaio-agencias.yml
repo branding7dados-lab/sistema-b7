@@ -3,7 +3,8 @@
 # zzz396..zzz407 numa transação que termina em raise exception 'ENSAIO: <json>'; tudo aborta e nada persiste.
 # O json inclui "verificacao" (public.agencias_verificar() com tudo aplicado); se ela trouxer "erro", o ensaio falha.
 # Depois, roda a verificação de hoje pelo aplicador (aplicar-sql.sh --verificar, em repeatable read) como o sql.yml faz.
-# Segura locks por alguns segundos (lock_timeout 5s; statement_timeout 90s; curl --max-time 150). Usa o mesmo grupo de
+# Segura locks por alguns segundos (lock_timeout 5s; statement_timeout 90s; curl --max-time 330: o ensaio
+# também verifica o isolamento depois de cada zzz404..zzz407). Usa o mesmo grupo de
 # concorrência do sql.yml ("sql"): nunca roda junto com uma aplicação de verdade. O json traz "tempos" (ms por arquivo).
 # O log mostra só o json do ENSAIO (contagens e nome(args));
 # a resposta crua da API nunca é impressa (nada de corpos de função).
@@ -30,7 +31,7 @@ jobs:
           sqlf=$(mktemp); corpo=$(mktemp); resp=$(mktemp)
           bash .github/publicar/ensaio-agencias.sh > "$sqlf"
           python3 -c "import json,sys; print(json.dumps({'query': open(sys.argv[1]).read()}))" "$sqlf" > "$corpo"
-          codigo=$(curl -sS --max-time 150 -o "$resp" -w '%{http_code}' -X POST "https://api.supabase.com/v1/projects/$PROJETO/database/query" \
+          codigo=$(curl -sS --max-time 330 -o "$resp" -w '%{http_code}' -X POST "https://api.supabase.com/v1/projects/$PROJETO/database/query" \
             -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data @"$corpo")
           echo "HTTP $codigo"
           python3 - "$resp" <<'PY'
@@ -73,9 +74,15 @@ jobs:
           print('--- clientes_b7 (com os excluídos; tamanho do .in(idsB7) das funções):', r.get('clientes_b7'))
           for d in v.get('paridade_b7') or []:   # informativo: permissivas podem esconder linhas de um admin
               print(f"  paridade_b7: {d.get('tabela')} admin vê {d.get('ab')} de {d.get('esperado')}")
+          iso_ruim = False
+          for arq, x in (r.get('isolamento') or {}).items():   # verificação logo depois de cada zzz404..zzz407
+              print(f"--- isolamento depois da {arq}: {'ok' if x.get('ok') else 'ERRO (' + str(x.get('n')) + ')'} ({x.get('ms')} ms)")
+              for n in x.get('itens') or []:
+                  print('::error::isolamento depois da', arq + ':', n)
+              iso_ruim = iso_ruim or not x.get('ok')
           for n in v.get('erro') or []:
               print('::error::verificação:', n)
-          if not v.get('ok') or 'erro' in v:
+          if not v.get('ok') or 'erro' in v or iso_ruim:
               sys.exit(1)
           PY
       # 03/12/2026: a verificação do jeito que o sql.yml roda (aplicar-sql.sh --verificar: begin repeatable read; …; commit)

@@ -310,6 +310,7 @@ declare
   uid_pad constant text := '(^|[^[:alnum:]_$."])"?auth"?[[:space:]]*\.[[:space:]]*"?uid"?[[:space:]]*\([[:space:]]*\)';
   auth_pad constant text := '(^|[^[:alnum:]_$])"?auth"?[[:space:]]*\.';
   s_old text; s_new text; d_old text; n_reescritas int := 0; nao_reescritas text[] := '{}';
+  s_sem text; dinamica_motivo constant text := 'usa auth.* (auth.uid() em texto ou perto de execute/format)';
 begin
   delete from public.agencias_funcoes_dono_postgres e where not exists (select 1 from pg_proc p where p.oid = e.funcao);
 
@@ -386,24 +387,35 @@ begin
    where to_regprocedure(a.assinatura) is not null
   on conflict (funcao) do nothing;
 
-  -- security definer de public (fora das exceções acima) cujo ÚNICO auth.* do corpo é auth.uid(): troca conferida do
-  -- token por public.agencias_uid() (o mesmo valor; o agencias_dono a executa), na definição que está no ar — assim ela
+  -- security definer de public (fora das exceções acima; dono postgres ou agencias_dono) cujo ÚNICO auth.* do corpo é
+  -- auth.uid(): troca conferida do token por (select public.agencias_uid()) (initplan, como nas políticas) (o mesmo valor; o agencias_dono a executa), na definição que está no ar — assim ela
   -- vira do agencias_dono (seção 6) e a camada vale dentro dela. Só sql/plpgsql com corpo em texto; a definição só pode
   -- mudar nesses tokens (replace do corpo inteiro, contagem exata) e depois o corpo não pode citar auth. — senão fica como
   -- está (exceção 'usa auth.*' logo abaixo) e o nome sai no notice. Invoker NÃO é trocada: roda como quem chama
   -- (authenticated/anon/service_role, que têm USAGE em auth e não executam agencias_uid); quem a chama fica do postgres.
   -- Convergente: na 2ª vez não sobra auth.uid() para trocar.
-  delete from public.agencias_funcoes_dono_postgres where motivo = 'usa auth.*';
+  delete from public.agencias_funcoes_dono_postgres where motivo in ('usa auth.*', dinamica_motivo);
   for f in select p.oid, p.prosrc from pg_proc p join pg_language l on l.oid = p.prolang
             where p.pronamespace = 'public'::regnamespace and p.prosecdef and p.prosqlbody is null
               and l.lanname in ('sql', 'plpgsql') and p.oid <> 'public.agencias_uid()'::regprocedure
-              and p.prosrc ~* uid_pad
+              and p.prosrc ~* uid_pad and p.proowner in ('postgres'::regrole, 'agencias_dono'::regrole)
               and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
               and not exists (select 1 from public.agencias_funcoes_dono_postgres e where e.funcao = p.oid)
             order by p.oid::regprocedure::text loop
     s_old := f.prosrc;
-    s_new := regexp_replace(s_old, uid_pad, '\1public.agencias_uid()', 'gi');
+    s_new := regexp_replace(s_old, uid_pad, '\1(select public.agencias_uid())', 'gi');
     continue when s_new ~* auth_pad;   -- cita outro auth.*: fica do postgres ('usa auth.*')
+    -- auth.uid() dentro de literal ('...') ou depois de execute/format no mesmo comando (SQL dinâmico): a troca textual
+    -- não é segura — fica do postgres com motivo próprio. Comentários não contam.
+    s_sem := regexp_replace(regexp_replace(s_old, '/\*.*?\*/', ' ', 'g'), '--[^\n]*', ' ', 'g');
+    if s_sem ~* uid_pad and (
+         (select count(*) from regexp_matches(s_sem, uid_pad, 'gi'))
+           <> (select count(*) from regexp_matches(regexp_replace(s_sem, '''([^'']|'''')*''', ' ', 'g'), uid_pad, 'gi'))
+         or s_sem ~* ('(^|[^[:alnum:]_$])(execute|format)([^[:alnum:]_$][^;]*)?' || uid_pad)) then
+      insert into public.agencias_funcoes_dono_postgres (funcao, motivo) values (f.oid::regprocedure, dinamica_motivo)
+      on conflict (funcao) do nothing;
+      continue;
+    end if;
     d_old := pg_get_functiondef(f.oid);
     if (length(d_old) - length(replace(d_old, s_old, ''))) / length(s_old) <> 1 then
       nao_reescritas := nao_reescritas || f.oid::regprocedure::text;
@@ -772,7 +784,7 @@ $v$],
         when others then
           get stacked diagnostics sonda_m = message_text;
           erros := erros || format('sonda agencias_dono %s em %s (SQLSTATE %s: %s)', case passada when 1 then 'sem sessão' else 'com sessão' end,
-                                   txt, sqlstate, left(split_part(sonda_m, chr(10), 1), 120));
+                                   txt, sqlstate, regexp_replace(left(split_part(sonda_m, chr(10), 1), 120), '[0-9]{7,}', '#', 'g'));
       end;
     end loop;
   end loop;

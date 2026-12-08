@@ -267,6 +267,22 @@ create function public.zz_usa_uid() returns uuid language sql stable security de
 as $$ select public.agencias_uid() $$;
 revoke all on function public.zz_usa_auth(), public.zz_chama_ajuda_auth(), public.zz_chama_usa_auth(), public.zz_usa_uid(), public.zz_so_uid()
   from public, anon, authenticated;
+-- auth.uid() em literal ou depois de execute/format (SQL dinâmico): não é trocada (motivo próprio); só em comentário, é
+create function public.zz_uid_literal() returns uuid language plpgsql stable security definer set search_path = public
+as $$ declare u uuid; begin execute 'select auth.uid()' into u; return u; end $$;
+create function public.zz_uid_format() returns text language plpgsql stable security definer set search_path = public
+as $$ begin return format('%L', auth.uid()); end $$;
+create function public.zz_uid_comentario() returns uuid language plpgsql stable security definer set search_path = public
+as $$ begin /* execute 'auth.uid()' */ return auth.uid(); -- format(auth.uid())
+end $$;
+-- dono que não é postgres nem agencias_dono: a troca não mexe
+create role zz_outro_dono nologin;
+grant create on schema public to zz_outro_dono;
+create function public.zz_uid_outro_dono() returns uuid language sql stable security definer set search_path = public
+as $$ select auth.uid() $$;
+alter function public.zz_uid_outro_dono() owner to zz_outro_dono;
+revoke all on function public.zz_uid_literal(), public.zz_uid_format(), public.zz_uid_comentario(), public.zz_uid_outro_dono()
+  from public, anon, authenticated;
 
 -- ===== a zzz404 de novo (no banco real: a próxima aplicação acha estas funções do postgres) =====
 \i supabase/sql/zzz404_agencias_dono.sql
@@ -283,9 +299,22 @@ do $$ begin
   assert pg_temp.dono('public.zz_usa_uid()') = 'agencias_dono', 'auth: quem usa agencias_uid() é do agencias_dono';
   assert pg_temp.dono('public.zz_so_uid()') = 'agencias_dono'
      and (select prosrc from pg_proc where oid = 'public.zz_so_uid()'::regprocedure)
-         = ' begin return coalesce(public.agencias_uid(), public.agencias_uid()); end ', 'auth: só auth.uid() é trocada e fica do agencias_dono';
+         = ' begin return coalesce((select public.agencias_uid()), (select public.agencias_uid())); end ', 'auth: só auth.uid() é trocada e fica do agencias_dono';
   assert (select prosrc from pg_proc where oid = 'public.zz_ajuda_auth()'::regprocedure) = ' select auth.uid() ',
     'auth: invoker não é trocada';
+  assert pg_temp.dono('public.zz_uid_literal()') = 'postgres' and pg_temp.dono('public.zz_uid_format()') = 'postgres'
+     and (select count(*) from agencias_funcoes_dono_postgres
+           where funcao in ('public.zz_uid_literal()'::regprocedure, 'public.zz_uid_format()'::regprocedure)
+             and motivo = 'usa auth.* (auth.uid() em texto ou perto de execute/format)') = 2
+     and position('auth.uid()' in (select prosrc from pg_proc where oid = 'public.zz_uid_literal()'::regprocedure)) > 0
+     and position('auth.uid()' in (select prosrc from pg_proc where oid = 'public.zz_uid_format()'::regprocedure)) > 0,
+    'auth: auth.uid() em literal ou perto de execute/format não é trocada (motivo próprio)';
+  assert pg_temp.dono('public.zz_uid_comentario()') = 'agencias_dono'
+     and position('return (select public.agencias_uid());' in (select prosrc from pg_proc where oid = 'public.zz_uid_comentario()'::regprocedure)) > 0,
+    'auth: execute/format/literal só em comentário não impedem a troca';
+  assert pg_temp.dono('public.zz_uid_outro_dono()') = 'zz_outro_dono'
+     and (select prosrc from pg_proc where oid = 'public.zz_uid_outro_dono()'::regprocedure) = ' select auth.uid() ',
+    'auth: a troca só mexe em função do postgres ou do agencias_dono';
   assert pg_temp.dono('public.agencias_uid()') = 'postgres'
      and (select prosecdef from pg_proc where oid = 'public.agencias_uid()'::regprocedure)
      and (select motivo from agencias_funcoes_dono_postgres where funcao = 'public.agencias_uid()'::regprocedure) like 'lê auth.uid()%',

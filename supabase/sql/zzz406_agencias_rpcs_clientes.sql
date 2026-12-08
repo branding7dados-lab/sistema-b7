@@ -191,7 +191,7 @@ begin
     continue when o is null or not (select prosecdef from pg_proc where oid = o);   -- esboço (veja acima)
     s := (select prosrc from pg_proc where oid = o);
     if s ~* uid then
-      n := regexp_replace(s, uid, '\1public.agencias_uid()', 'gi');
+      n := regexp_replace(s, uid, '\1(select public.agencias_uid())', 'gi');
       d := pg_get_functiondef(o);
       if (length(d) - length(replace(d, s, ''))) / length(s) <> 1 then
         raise exception 'zzz406: definição inesperada de % (auth.uid).', a;

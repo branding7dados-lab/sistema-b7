@@ -222,8 +222,17 @@ ou invoker que ele chama, inclusive gatilho — e cite `auth.uid()` falha com 42
 (para todo mundo, a B7 inclusive). Por isso:
 - código novo do `agencias_dono` lê o usuário por **`public.agencias_uid()`** (do postgres, `security definer`,
   `search_path = ''`, só o `agencias_dono` executa; devolve o mesmo que `auth.uid()`);
-- `security definer` existente cujo único `auth.*` é `auth.uid()`: a `zzz404` troca o token por `agencias_uid()`
-  (substituição conferida: a definição só muda nesses tokens) e ela vira do `agencias_dono` como as outras;
+- `security definer` existente (dono postgres ou `agencias_dono`) cujo único `auth.*` é `auth.uid()`: a `zzz404` troca
+  o token por `(select public.agencias_uid())` (substituição conferida: a definição só muda nesses tokens) e ela vira do
+  `agencias_dono` como as outras. Se `auth.uid()` aparece dentro de literal (`'...'`) ou depois de `execute`/`format`
+  no mesmo comando (SQL dinâmico; comentários não contam), não troca: fica do postgres com motivo
+  **`usa auth.* (auth.uid() em texto ou perto de execute/format)`** (o ensaio lista em `reescrita_pulada_dinamica`);
+- **migração de remendo depois da `zzz404`**: quem ancora no texto do corpo de uma função (replace conferido) tem de
+  ancorar em `(select public.agencias_uid())`, não em `auth.uid()` — a definição no ar já foi trocada e a âncora
+  antiga não acha nada. Código novo escreve `public.agencias_uid()` direto;
+- **`zzz404` de novo depois da `zzz406`** (convergente, pela leitura do código — não há teste dessa ordem): não sobra
+  `auth.uid()` para trocar; as exceções são recalculadas — as liberadas da `zzz406` (`agencias_funcoes_sem_guarda`)
+  ficam do postgres como `liberada sem guarda`, e as que leem por `agencias_uid()` seguem do `agencias_dono`;
 - a que cita outro `auth.*` (ou chama uma invoker que cita — invoker não é trocada: roda como quem chama, que tem USAGE
   em `auth` e não executa `agencias_uid`) fica do postgres, motivo **`usa auth.*`** — roda sem a camada; o isolamento
   dela vem da guarda (`exige_nao_parceira`) e do marcador da verificação. O ensaio lista as duas (`diag_auth`);
@@ -286,9 +295,10 @@ ensaio). Devolve `{"ok": true, …}` ou `{"erro": [nomes], …}` — só nomes d
 **Actions → ensaio-agencias → Run workflow** (o workflow precisa estar na `main` para aparecer). Manda
 `zzz396..zzz407` numa transação só (REPEATABLE READ, como o aplicador), que termina em
 `raise exception 'ENSAIO: <json>'`: tudo é desfeito e nada fica no banco. Limites: `statement_timeout` 90 s,
-`lock_timeout` 5 s, curl 150 s; usa o mesmo grupo de concorrência do `sql` (nunca roda junto com uma aplicação).
-O log mostra contagens, nomes (`nome(args)`), o resultado da verificação, `tempos` (ms por arquivo e da
-verificação), `dono.marcador_lentas` (as 10 funções do marcador mais lentas, em ms: custo do RLS dentro das
+`lock_timeout` 5 s, curl 330 s; usa o mesmo grupo de concorrência do `sql` (nunca roda junto com uma aplicação).
+O log mostra contagens, nomes (`nome(args)`), o resultado da verificação, `isolamento` (a verificação logo
+depois de cada uma das `zzz404..zzz407`, por arquivo: ok/ms ou n e itens de erro — uns 30 s cada no banco real),
+`tempos` (ms por arquivo e da verificação), `dono.marcador_lentas` (as 10 funções do marcador mais lentas, em ms: custo do RLS dentro das
 definer), `dono.dinamicas` (nomes das funções do `agencias_dono` com `execute` ou que citam `cron.`/`net.`/`vault.`:
 triagem — confira se cada uma ainda funciona sem ignorar o RLS) e `clientes_b7` (clientes da B7, contando os
 excluídos: o tamanho do `.in(idsB7)` das funções). Depois, um segundo passo roda a verificação de hoje pelo

@@ -10,9 +10,13 @@
 # auth.uid (só a contagem) e uma tentativa desfeita de grant usage on schema auth (ok ou SQLSTATE + 1ª linha) com a
 # reconferência logo depois dela (dono_auth_usage_depois: sem grant option o grant só avisa e não concede).
 # E "usa_auth": as exceções 'usa auth.*' (n e nomes) separadas em so_uid (só auth.uid()), outros_auth e via_invoker.
-# E "reescritas" (as que a zzz404 trocou auth.uid() por public.agencias_uid(): n e nomes) e "excecoes_por_motivo" (nomes).
+# E "reescritas" (as que a zzz404 trocou auth.uid() por public.agencias_uid(): n, nomes e por_dono = contagem por dono),
+# "reescrita_pulada_dinamica" (auth.uid() em literal ou perto de execute/format: n e nomes) e "excecoes_por_motivo" (nomes).
 # E "cadeia_aviso_guardadas": funções da cadeia do aviso de papel (e gatilhos de notificacoes/eventos_dominio) que ainda
 # têm a guarda exige_nao_parceira (só nomes).
+# E "isolamento": public.agencias_verificar() logo depois de CADA uma das zzz404..zzz407 (na mesma transação, num
+# subbloco desfeito), por arquivo: ok, ms e, se vermelha, n e os itens de erro (≤200 caracteres, sequências de mais de
+# 6 dígitos viram #). O tempo dessas verificações não entra em "tempos".
 # Limites: statement_timeout 90s (cada instrução) e lock_timeout 5s, ambos só nesta transação, que é REPEATABLE READ
 # (como no aplicador).
 # Uso: bash .github/publicar/ensaio-agencias.sh > ensaio.sql   (o ensaio-agencias.yml manda isso como UMA consulta)
@@ -36,6 +40,31 @@ do \$\$ begin
 end \$\$;
 SQL
 }
+# verificação de isolamento depois de um arquivo: ensaio.isolamento = {"zzz404": {"ok": ..., "ms": ...}, ...}; o subbloco
+# desfaz o que a verificação fizer e ensaio.t é reposto, para não somar no tempo do arquivo seguinte
+isolamento() {
+  cat <<SQL
+do \$\$
+declare v jsonb; m text; t0 timestamptz := clock_timestamp(); e jsonb;
+begin
+  begin
+    v := public.agencias_verificar();
+  exception when others then
+    get stacked diagnostics m = message_text;
+    v := jsonb_build_object('erro', jsonb_build_array('exceção ' || sqlstate || ': ' || split_part(m, chr(10), 1)));
+  end;
+  e := case when v ? 'erro' or not coalesce((v ->> 'ok')::boolean, false)
+            then jsonb_build_object('ok', false, 'n', jsonb_array_length(coalesce(v -> 'erro', '[]')),
+                   'itens', (select coalesce(jsonb_agg(regexp_replace(left(x, 200), '[0-9]{7,}', '#', 'g')), '[]')
+                               from jsonb_array_elements_text(coalesce(v -> 'erro', '[]')) x))
+            else jsonb_build_object('ok', true) end
+       || jsonb_build_object('ms', round(extract(epoch from clock_timestamp() - t0) * 1000));
+  perform set_config('ensaio.isolamento', (coalesce(nullif(current_setting('ensaio.isolamento', true), ''), '{}')::jsonb
+    || jsonb_build_object('$1', e))::text, true);
+  perform set_config('ensaio.t', clock_timestamp()::text, true);
+end \$\$;
+SQL
+}
 echo "do \$\$ begin perform set_config('ensaio.t', clock_timestamp()::text, true); end \$\$;"
 for i in "${!arquivos[@]}"; do
   f="supabase/sql/${arquivos[$i]}"
@@ -48,6 +77,7 @@ for i in "${!arquivos[@]}"; do
   echo "-- ===== ${arquivos[$i]} ====="
   grep -vx -e 'begin;' -e 'commit;' "$f"
   marco "${arquivos[$i]%%_*}"
+  case "${arquivos[$i]}" in zzz40[4-7]_*) isolamento "${arquivos[$i]%%_*}" ;; esac
 done
 cat <<'SQL'
 -- ===== fim: aborta tudo e devolve o resumo =====
@@ -60,6 +90,7 @@ declare
   t jsonb := coalesce(nullif(current_setting('ensaio.tempos', true), ''), '{}')::jsonb
              || jsonb_build_object('verificar', round(extract(epoch from clock_timestamp() - current_setting('ensaio.t')::timestamptz) * 1000));
   -- diagnóstico do esquema auth para o agencias_dono (só nomes, contagens e booleanos; depois da verificação)
+  iso jsonb := coalesce(nullif(current_setting('ensaio.isolamento', true), ''), '{}')::jsonb;
   dg jsonb; g text; m text; dd boolean;
 begin
   dg := jsonb_build_object(
@@ -99,10 +130,16 @@ begin
                           where e.motivo = 'usa auth.*') x),
     -- security definer que leem o usuário por public.agencias_uid() (as trocadas pela zzz404/zzz406 e as escritas assim):
     -- n e nomes; e as exceções restantes por motivo (nomes)
-    'reescritas', (select jsonb_build_object('n', count(*), 'nomes', coalesce(jsonb_agg(p.oid::regprocedure::text order by p.oid::regprocedure::text), '[]'))
+    'reescritas', (select jsonb_build_object('n', count(*), 'nomes', coalesce(jsonb_agg(p.oid::regprocedure::text order by p.oid::regprocedure::text), '[]'),
+                                             'por_dono', (select coalesce(jsonb_object_agg(d.dono, d.n), '{}')
+                                                            from (select pg_get_userbyid(q.proowner) as dono, count(*) as n
+                                                                    from pg_proc q where q.oid = any (array_agg(p.oid)) group by 1) d))
                      from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosecdef
                       and p.oid <> coalesce(to_regprocedure('public.agencias_uid()'), 0)
                       and position('public.agencias_uid()' in p.prosrc) > 0),
+    'reescrita_pulada_dinamica', (select jsonb_build_object('n', count(*), 'nomes', coalesce(jsonb_agg(e.funcao::text order by e.funcao::text), '[]'))
+                                    from public.agencias_funcoes_dono_postgres e
+                                   where e.motivo = 'usa auth.* (auth.uid() em texto ou perto de execute/format)'),
     'excecoes_por_motivo', (select coalesce(jsonb_object_agg(x.motivo, x.nomes), '{}')
                               from (select e.motivo, jsonb_agg(e.funcao::text order by e.funcao::text) as nomes
                                       from public.agencias_funcoes_dono_postgres e join pg_proc p on p.oid = e.funcao
@@ -141,6 +178,6 @@ begin
                  then has_schema_privilege('agencias_dono', 'auth', 'USAGE') end;
   end;
   dg := dg || jsonb_build_object('grant_auth_usage', g, 'dono_auth_usage_depois', dd);
-  raise exception 'ENSAIO: %', left(r, length(r) - 1) || ', "diag_auth" : ' || dg::text || ', "clientes_b7" : ' || nb7 || ', "verificacao" : ' || v || ', "tempos" : ' || t::text || '}';
+  raise exception 'ENSAIO: %', left(r, length(r) - 1) || ', "diag_auth" : ' || dg::text || ', "isolamento" : ' || iso::text || ', "clientes_b7" : ' || nb7 || ', "verificacao" : ' || v || ', "tempos" : ' || t::text || '}';
 end $$;
 SQL
