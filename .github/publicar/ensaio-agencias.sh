@@ -11,6 +11,8 @@
 # reconferência logo depois dela (dono_auth_usage_depois: sem grant option o grant só avisa e não concede).
 # E "usa_auth": as exceções 'usa auth.*' (n e nomes) separadas em so_uid (só auth.uid()), outros_auth e via_invoker.
 # E "reescritas" (as que a zzz404 trocou auth.uid() por public.agencias_uid(): n e nomes) e "excecoes_por_motivo" (nomes).
+# E "cadeia_aviso_guardadas": funções da cadeia do aviso de papel (e gatilhos de notificacoes/eventos_dominio) que ainda
+# têm a guarda exige_nao_parceira (só nomes).
 # Limites: statement_timeout 90s (cada instrução) e lock_timeout 5s, ambos só nesta transação, que é REPEATABLE READ
 # (como no aplicador).
 # Uso: bash .github/publicar/ensaio-agencias.sh > ensaio.sql   (o ensaio-agencias.yml manda isso como UMA consulta)
@@ -105,6 +107,21 @@ begin
                               from (select e.motivo, jsonb_agg(e.funcao::text order by e.funcao::text) as nomes
                                       from public.agencias_funcoes_dono_postgres e join pg_proc p on p.oid = e.funcao
                                      group by e.motivo) x),
+    -- cadeia do aviso (cliente_definir_papel, _cliente_avisar_b7, os gatilhos de notificacoes e eventos_dominio e quem
+    -- eles chamam por nome): as que ainda têm a guarda da zzz399 (só nomes)
+    'cadeia_aviso_guardadas', (with recursive cad(oid) as (
+                                 select p.oid from pg_proc p
+                                  where p.oid in (coalesce(to_regprocedure('public.cliente_definir_papel(uuid, uuid, text)'), 0),
+                                                  coalesce(to_regprocedure('public._cliente_avisar_b7(uuid, text, text)'), 0))
+                                     or p.oid in (select tg.tgfoid from pg_trigger tg where not tg.tgisinternal
+                                                     and tg.tgrelid in (coalesce(to_regclass('public.notificacoes'), 0),
+                                                                        coalesce(to_regclass('public.eventos_dominio'), 0)))
+                                 union
+                                 select q.oid from cad c join pg_proc p on p.oid = c.oid
+                                   join pg_proc q on q.pronamespace = 'public'::regnamespace
+                                  where p.prosrc ~* ('(^|[^[:alnum:]_$])"?' || q.proname || '"?[[:space:]]*\('))
+                               select coalesce(jsonb_agg(distinct p.oid::regprocedure::text), '[]') from cad c join pg_proc p on p.oid = c.oid
+                                where position('exige_nao_parceira()' in p.prosrc) > 0),
     'politicas_dono_uid', (select count(*) from pg_policies pp
                             where position('agencias_dono' in coalesce(pp.qual, '') || coalesce(pp.with_check, '')) > 0
                               and position('auth.uid' in coalesce(pp.qual, '') || coalesce(pp.with_check, '')) > 0));

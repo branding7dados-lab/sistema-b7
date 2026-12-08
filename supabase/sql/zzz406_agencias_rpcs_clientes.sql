@@ -24,6 +24,8 @@
 --  2c) _posso_gerir_cliente(uuid) e meu_papel_cliente(uuid), que as liberadas chamam, e exigir_nivel(text, integer), que
 --      o gatilho zz_trava_nivel (clientes e outras 12 tabelas) chama: a guarda da zzz399 sai e elas entram em
 --      agencias_funcoes_sem_guarda (a parceira levava 42501 dentro da RPC liberada / ao gravar o próprio cliente).
+--  2d) em_silencio(uuid, timestamptz) e silencio_de(uuid) (gatilho notif_silencio, no aviso do portal da parceira à
+--      B7): sem a guarda e sem EXECUTE para public/anon/authenticated (internas); _silencio_valido(jsonb) sem a guarda.
 --   3) cliente_cadastro_pessoas(): a guarda sai, a lista passa a filtrar p.agencia_id = public.minha_agencia() e a
 --      função entra em agencias_funcoes_sem_guarda ('filtra por agência'). Continua do agencias_dono.
 --   4) _cliente_avisar_b7(uuid, text, text): avisa os eh_admin da agência do cliente (não mais "todos os eh_admin").
@@ -252,6 +254,65 @@ begin
                     then 'zzz406: checa o nível de QUEM CHAMA no módulo (void; nivel_modulo por agência, zzz402); o gatilho zz_trava_nivel a chama'
                     else 'ajudante das RPCs liberadas (zzz406): diz só o papel de quem chama no cliente' end)
     on conflict (assinatura) do update set motivo = excluded.motivo;
+  end loop;
+end $$;
+
+-- ===== 2d) silêncio do destinatário (gatilho notif_silencio): internas, sem a guarda =====
+-- Quando o portal da parceira muda um papel, _cliente_avisar_b7 avisa os admins e o gatilho notif_silencio de
+-- notificacoes consulta em_silencio(destinatário) -> silencio_de; elas ganharam a guarda da zzz399 (no banco real o
+-- authenticated as executa) e a parceira levava 42501. São internas (a tela não as chama; migration_horario_silencio
+-- as fechou): a guarda sai e o EXECUTE de public/anon/authenticated também — assim ninguém de fora, nem a parceira,
+-- consulta o silêncio da equipe da B7; quem as chama (gatilho, rotina, security definer) roda como o dono dele.
+-- _silencio_valido(jsonb) (só valida o json recebido, não lê nada): se tiver a guarda, ela sai e entra em
+-- agencias_funcoes_sem_guarda. Invoker que chame em_silencio/silencio_de rodaria como quem chama: a migração volta.
+do $$
+declare
+  internas constant text[] := array['public.em_silencio(uuid, timestamp with time zone)', 'public.silencio_de(uuid)'];
+  linha_sql constant text := 'select public.exige_nao_parceira(); /* agencias */' || chr(10);
+  a text; o oid; s text; d text; lang text; quem text;
+begin
+  select string_agg(p.oid::regprocedure::text, ', ') into quem from pg_proc p
+   where p.pronamespace = 'public'::regnamespace and not p.prosecdef
+     and p.prosrc ~* '(^|[^[:alnum:]_$])(em_silencio|silencio_de)[[:space:]]*\(';
+  if quem is not null then
+    raise exception 'zzz406: invoker chama em_silencio/silencio_de (%): revisar antes de fechar o EXECUTE.', quem;
+  end if;
+  foreach a in array internas || 'public._silencio_valido(jsonb)'::text loop
+    o := to_regprocedure(a);
+    if o is null then raise notice 'zzz406: % não existe — nada a fazer', a; continue; end if;
+    select p.prosrc, l.lanname into s, lang from pg_proc p join pg_language l on l.oid = p.prolang where p.oid = o;
+    if (select prosecdef from pg_proc where oid = o) and position('/* agencias */' in s) > 0 then
+      if lang = 'sql' then
+        if left(s, length(linha_sql)) <> linha_sql
+           or (length(s) - length(replace(s, '/* agencias */', ''))) / length('/* agencias */') <> 1 then
+          raise exception 'zzz406: não achei a guarda de % (1ª linha do corpo sql).', a;
+        end if;
+        d := pg_get_functiondef(o);
+        if (length(d) - length(replace(d, s, ''))) / length(s) <> 1 then
+          raise exception 'zzz406: definição inesperada de %.', a;
+        end if;
+        execute replace(d, s, substr(s, length(linha_sql) + 1));
+      elsif lang = 'plpgsql' then
+        perform pg_temp.zzz406_tirar_guarda_velha(o, a);
+      else
+        raise exception 'zzz406: % em linguagem inesperada (%).', a, lang;
+      end if;
+      if position('/* agencias */' in (select prosrc from pg_proc where oid = o)) > 0 then
+        raise exception 'zzz406: a guarda de % não saiu.', a;
+      end if;
+      raise notice 'zzz406: % sem a guarda velha', a;
+    end if;
+    if a = any (internas) then
+      if exists (select 1 from public.agencias_funcoes_dono_postgres e where e.funcao = o and e.motivo = 'fecho das políticas') then
+        raise exception 'zzz406: % é chamada por política/view (fecho): revisar antes de fechar o EXECUTE.', a;
+      end if;
+      execute format('revoke all on function %s from public, anon, authenticated', o::regprocedure);
+      execute format('grant execute on function %s to agencias_dono', o::regprocedure);
+    elsif (select prosecdef from pg_proc where oid = o) then
+      insert into public.agencias_funcoes_sem_guarda (assinatura, motivo)
+      values (a, 'zzz406: só valida o json recebido (silêncio), não lê dado; chamada no aviso da parceira à B7')
+      on conflict (assinatura) do update set motivo = excluded.motivo;
+    end if;
   end loop;
 end $$;
 

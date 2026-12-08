@@ -246,6 +246,12 @@ ou invoker que ele chama, inclusive gatilho — e cite `auth.uid()` falha com 42
   papel. Sem isso, o gatilho `zz_trava_nivel` recusava a parceira ao gravar o próprio cliente e a Equipe do portal da
   parceira (RPC liberada) dava 42501. As 80 RPCs que chamam `exigir_nivel` continuam com a guarda delas: a parceira não
   passa a chamar nenhuma.
+- `em_silencio(uuid, timestamptz)` e `silencio_de(uuid)` (o gatilho `notif_silencio` consulta o silêncio do
+  DESTINATÁRIO quando o portal da parceira avisa a B7): sem a guarda e **sem EXECUTE para public/anon/authenticated**
+  (`zzz406`, 2d) — eram internas (a tela não as chama; a `migration_horario_silencio` já as fechava) e ninguém de fora,
+  nem a parceira, passa a consultar o silêncio da equipe da B7. Para a B7 nada muda (gatilho, rotina e funções do servidor
+  as chamam como dono). `_silencio_valido(jsonb)` (só valida o json recebido), se tiver a guarda, perde-a e vai para
+  `agencias_funcoes_sem_guarda`. Invoker que as chame faria a migração voltar.
 - `_cliente_avisar_b7`: o 6º argumento de `_acesso_notificar` (a chave de `eventos_dominio`, NOT NULL) passa de null a um
   uuid novo por aviso — antes todo aviso de mudança de papel dava 23502 (também na B7).
 
