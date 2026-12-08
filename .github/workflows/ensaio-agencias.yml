@@ -69,6 +69,7 @@ jobs:
           for n in v.get('sem_guarda_aceitas') or []:   # informativo: listadas em agencias_funcoes_sem_guarda
               print('  sem_guarda_aceitas:', n)
           print('--- tempos (ms):', ', '.join(f'{k}={t}' for k, t in (r.get('tempos') or {}).items()))
+          print('--- diag_auth:', json.dumps(r.get('diag_auth')))   # diagnóstico: privilégios no esquema auth (nomes e booleanos)
           print('--- clientes_b7 (com os excluídos; tamanho do .in(idsB7) das funções):', r.get('clientes_b7'))
           for d in v.get('paridade_b7') or []:   # informativo: permissivas podem esconder linhas de um admin
               print(f"  paridade_b7: {d.get('tabela')} admin vê {d.get('ab')} de {d.get('esperado')}")
