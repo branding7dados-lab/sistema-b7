@@ -324,3 +324,40 @@ begin
      and v #>> '{etapa3,sondas,portal_definir_papel_sqlstate}' = 'P0001', 'e: booleano e SQLSTATE: ' || v::text;
 end $$;
 rollback;
+
+-- ===== f) auth.*: o agencias_dono não tem USAGE em auth (como no banco real; esbocos-auth.sql desfaz o grant) =====
+begin;
+do $$ begin perform set_config('teste.uid', '', false); end $$;
+do $$ begin
+  assert not has_schema_privilege('agencias_dono', 'auth', 'USAGE'), 'f: agencias_dono sem USAGE em auth';
+end $$;
+-- função do agencias_dono que cita auth.uid(), e uma dele que chama uma invoker que cita
+create function public.zz_dono_cita_auth() returns uuid language sql stable security definer set search_path = public
+as $$ select auth.uid() $$;
+create function public.zz_inv_cita_auth() returns uuid language sql stable set search_path = public as $$ select auth.uid() $$;
+create function public.zz_dono_chama_inv() returns uuid language sql stable security definer set search_path = public
+as $$ select public.zz_inv_cita_auth() $$;
+revoke all on function public.zz_dono_cita_auth(), public.zz_dono_chama_inv() from public, anon, authenticated;
+alter function public.zz_dono_cita_auth() owner to agencias_dono;
+alter function public.zz_dono_chama_inv() owner to agencias_dono;
+do $$
+declare v jsonb := public.agencias_verificar(); e text := coalesce(v ->> 'erro', '');
+begin
+  assert position('zz_dono_cita_auth() (cita auth.* e roda como agencias_dono)' in e) > 0, 'f: definer do agencias_dono que cita auth: ' || e;
+  assert position('zz_inv_cita_auth() (cita auth.* e roda como agencias_dono)' in e) > 0, 'f: invoker chamada pelo agencias_dono: ' || e;
+  assert position('zz_dono_chama_inv() (cita' in e) = 0, 'f: quem só chama a invoker não é acusado por ela: ' || e;
+  assert position('sonda agencias_dono' in e) = 0, 'f: a sonda passa: ' || e;
+end $$;
+drop function public.zz_dono_cita_auth(), public.zz_dono_chama_inv(), public.zz_inv_cita_auth();
+-- política que, avaliada como agencias_dono, busca um nome em auth: a sonda acusa (sem sessão e com sessão)
+create function public.zz_pol_auth() returns boolean language plpgsql stable as $$ begin return auth.uid() is null or true; end $$;
+create policy zz_pol_auth on public.clientes as restrictive for select to public using (public.zz_pol_auth());
+do $$
+declare v jsonb := public.agencias_verificar(); e text := coalesce(v ->> 'erro', '');
+begin
+  -- (com sessão de um uid sem perfil a agencia_camada, avaliada antes — ordem do nome —, já corta toda linha e a
+  -- política nova nem é chamada: só a passada sem sessão é conferida aqui)
+  assert position('sonda agencias_dono sem sessão em public.clientes (SQLSTATE 42501: permission denied for schema auth)' in e) > 0,
+    'f: sonda acusa auth: ' || e;
+end $$;
+rollback;

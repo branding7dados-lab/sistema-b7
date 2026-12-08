@@ -216,6 +216,20 @@ linha é de um cliente da mesma agência (passa na camada), ou `WHEN` B7, ou exc
 O que o postgres não pode repassar ao `agencias_dono` sai em `public.agencias_dono_negados()` (só nomes); função que
 cita um desses objetos fica do postgres ("privilégio que o postgres não repassa").
 
+**O `agencias_dono` não tem USAGE no esquema `auth`** (no banco real o `auth` é do `supabase_admin` e o postgres não tem
+grant option: o `grant` só avisaria "no privileges were granted"). Corpo de função que rode como `agencias_dono` — dele,
+ou invoker que ele chama, inclusive gatilho — e cite `auth.uid()` falha com 42501 "permission denied for schema auth"
+(para todo mundo, a B7 inclusive). Por isso:
+- código novo do `agencias_dono` lê o usuário por **`public.agencias_uid()`** (do postgres, `security definer`,
+  `search_path = ''`, só o `agencias_dono` executa; devolve o mesmo que `auth.uid()`);
+- função existente que cita `auth.` (ou chama uma invoker que cita) fica do postgres, motivo **`usa auth.*`** — roda sem
+  a camada; o isolamento delas vem da guarda (`exige_nao_parceira`: a parceira não as chama) e do marcador da
+  verificação. As RPCs liberadas da `zzz406` trocam `auth.uid()` por `agencias_uid()` e continuam do `agencias_dono`;
+- políticas continuam com `(select auth.uid())`: a expressão guarda o OID da função e não busca o nome no esquema;
+- a verificação acusa função do `agencias_dono` (ou invoker que ela chama) que cite `auth.` ou esquema sem USAGE dele, e
+  uma sonda lê `clientes` e uma tabela com cliente como `agencias_dono`, sem e com sessão (erro = vermelho). Os testes
+  locais desfazem o grant em `auth` (`testes/sql/esbocos-auth.sql`) para reproduzir o banco real.
+
 ---
 
 ## O que `agencias_verificar()` confere

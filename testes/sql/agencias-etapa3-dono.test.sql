@@ -251,8 +251,49 @@ create function public.zz_cita_net() returns text language sql stable security d
 as $$ select 'net.http_post'::text $$;
 revoke all on function public.zz_cita_net() from public, anon, authenticated;
 
+-- auth.*: o agencias_dono não tem USAGE em auth (como no banco real — esbocos-auth.sql desfaz o grant). Quem cita auth.
+-- fica do postgres ('usa auth.*'), e quem chama uma INVOKER que cita também; quem chama uma security definer que cita, não.
+create function public.zz_usa_auth() returns uuid language sql stable security definer set search_path = public
+as $$ select auth.uid() $$;
+create function public.zz_ajuda_auth() returns uuid language sql stable set search_path = public as $$ select auth.uid() $$;
+create function public.zz_chama_ajuda_auth() returns uuid language sql stable security definer set search_path = public
+as $$ select public.zz_ajuda_auth() $$;
+create function public.zz_chama_usa_auth() returns uuid language sql stable security definer set search_path = public
+as $$ select public.zz_usa_auth() $$;
+create function public.zz_usa_uid() returns uuid language sql stable security definer set search_path = public
+as $$ select public.agencias_uid() $$;
+revoke all on function public.zz_usa_auth(), public.zz_chama_ajuda_auth(), public.zz_chama_usa_auth(), public.zz_usa_uid()
+  from public, anon, authenticated;
+
 -- ===== a zzz404 de novo (no banco real: a próxima aplicação acha estas funções do postgres) =====
 \i supabase/sql/zzz404_agencias_dono.sql
+
+-- ===== auth.*: do postgres quem cita (ou chama invoker que cita); o resto do agencias_dono, que lê o uid por agencias_uid() =====
+do $$ begin
+  assert not has_schema_privilege('agencias_dono', 'auth', 'USAGE'), 'auth: agencias_dono sem USAGE em auth';
+  assert pg_temp.dono('public.zz_usa_auth()') = 'postgres' and pg_temp.dono('public.zz_chama_ajuda_auth()') = 'postgres',
+    'auth: quem cita auth. (direto ou por invoker) fica do postgres';
+  assert (select motivo from agencias_funcoes_dono_postgres where funcao = 'public.zz_usa_auth()'::regprocedure) = 'usa auth.*'
+     and (select motivo from agencias_funcoes_dono_postgres where funcao = 'public.zz_chama_ajuda_auth()'::regprocedure) = 'usa auth.*',
+    'auth: motivo usa auth.*';
+  assert pg_temp.dono('public.zz_chama_usa_auth()') = 'agencias_dono', 'auth: quem chama uma definer que cita auth. não é arrastado';
+  assert pg_temp.dono('public.zz_usa_uid()') = 'agencias_dono', 'auth: quem usa agencias_uid() é do agencias_dono';
+  assert pg_temp.dono('public.agencias_uid()') = 'postgres'
+     and (select prosecdef from pg_proc where oid = 'public.agencias_uid()'::regprocedure)
+     and (select motivo from agencias_funcoes_dono_postgres where funcao = 'public.agencias_uid()'::regprocedure) like 'lê auth.uid()%',
+    'auth: agencias_uid do postgres, security definer, nas exceções';
+  assert has_function_privilege('agencias_dono', 'public.agencias_uid()', 'execute')
+     and not has_function_privilege('authenticated', 'public.agencias_uid()', 'execute')
+     and not has_function_privilege('anon', 'public.agencias_uid()', 'execute'), 'auth: só o agencias_dono executa agencias_uid';
+  -- (chamadas pelo postgres: dentro delas o current_user é o agencias_dono)
+  perform pg_temp.sou('00000000-0000-0000-0000-0000000404b1');
+  assert public.zz_usa_uid() = '00000000-0000-0000-0000-0000000404b1'::uuid,
+    'auth: dentro do agencias_dono, agencias_uid() devolve o usuário da sessão';
+  assert public.zz_chama_usa_auth() = '00000000-0000-0000-0000-0000000404b1'::uuid,
+    'auth: a definer do postgres chamada de dentro do agencias_dono lê auth.uid()';
+  perform pg_temp.sou(null);
+  assert public.zz_usa_uid() is null, 'auth: sem sessão, agencias_uid() é nulo';
+end $$;
 
 -- ===== b7-auth: resolver_login, ponte_usar e modulos_niveis continuam do postgres e enxergam toda agência sem sessão =====
 do $$
@@ -456,7 +497,8 @@ begin
      and has_sequence_privilege('agencias_dono', 'public.zz_auditoria_id_seq', 'usage'), 'd) privilégios do agencias_dono';
   assert has_function_privilege('agencias_dono', 'public.agencia_livre()', 'execute')
      and has_function_privilege('agencias_dono', 'public.clientes_da_minha_agencia()', 'execute'), 'd) executa os ajudantes da camada';
-  assert (select count(*) from public.agencias_dono_negados()) = 0, 'd) aqui (superusuário) nada é negado';
+  assert not exists (select 1 from public.agencias_dono_negados() where esquema <> 'auth'), 'd) aqui (superusuário) só auth é negado';
+  assert exists (select 1 from public.agencias_dono_negados() where tipo = 'esquema' and esquema = 'auth'), 'd) USAGE em auth negado';
   -- clientes_b7(): invoker (qualquer um que avalie a camada precisa poder iniciá-la); pela /rpc, só o que já lê
   assert not (select prosecdef from pg_proc where oid = 'public.clientes_b7()'::regprocedure), 'd) clientes_b7 é invoker';
   assert pg_temp.chamar('00000000-0000-0000-0000-0000000404b1', 'select count(*)::text from public.clientes_b7()') = '0',
@@ -577,8 +619,8 @@ begin
   assert (v ->> 'ok')::boolean and not v ? 'erro', 'e) agencias_verificar: ' || v::text;
   assert v -> 'dono' ? 'trocadas' and v -> 'dono' ? 'excecoes' and v -> 'dono' ? 'negados'
      and v -> 'dono' ? 'marcador_chamadas' and v -> 'dono' ? 'marcador_puladas', 'e) saída dono: ' || (v -> 'dono')::text;
-  assert (v -> 'dono' ->> 'trocadas')::int >= 6 and (v -> 'dono' ->> 'excecoes')::int > 0 and (v -> 'dono' ->> 'negados')::int = (select count(*) from public.agencias_dono_negados() g  -- (as da zzz405)
-                                               where g.nome in ('agencias_camada_expr', 'agencias_camada_aplicar')),
+  assert (v -> 'dono' ->> 'trocadas')::int >= 6 and (v -> 'dono' ->> 'excecoes')::int > 0 and (v -> 'dono' ->> 'negados')::int = (select count(*) from public.agencias_dono_negados() g  -- (as da zzz405 e o esquema auth)
+                                               where g.nome in ('agencias_camada_expr', 'agencias_camada_aplicar') or g.esquema = 'auth'),
     'e) contagens: ' || (v -> 'dono')::text;
   assert (v -> 'dono' ->> 'marcador_chamadas')::int >= 1, 'e) chamou as funções do marcador: ' || (v -> 'dono')::text;
   assert v -> 'dono' -> 'marcador_puladas_nomes' ? 'zz_lista_clientes()', 'e) puladas com o nome: ' || (v -> 'dono')::text;

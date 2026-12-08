@@ -176,7 +176,7 @@ alter table public.clientes alter column agencia_id drop default;
 -- current_user é o dono, mas o "role" da requisição não muda. Invoker; só os gatilhos (donos) executam.
 create or replace function public.agencia_de_quem_grava()
 returns uuid language sql stable set search_path = public as $$
-  select case when auth.uid() is not null and not exists (
+  select case when public.agencias_uid() is not null and not exists (
                      select 1 from pg_roles r
                       where r.rolname = coalesce(nullif(current_setting('role', true), 'none'), session_user::text)
                         and (r.rolsuper or r.rolbypassrls))

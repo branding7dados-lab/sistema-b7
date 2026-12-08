@@ -19,6 +19,8 @@
 --      da agência do cliente (ou que não existe). Para a B7 nada muda.
 --      cliente_definir_papel: o insert em auditoria (tabela da B7, fechada para a parceira: 42501 dentro do
 --      agencias_dono) passa a rodar só para quem não é de parceira, como a auditoria de exclusão da zzz405.
+--  2b) nas mesmas quatro, auth.uid() vira public.agencias_uid() (o agencias_dono não tem USAGE em auth) e, se a zzz404
+--      as deixou do postgres por 'usa auth.*', voltam ao agencias_dono; sobrando outro auth.* no corpo, a migração volta.
 --   3) cliente_cadastro_pessoas(): a guarda sai, a lista passa a filtrar p.agencia_id = public.minha_agencia() e a
 --      função entra em agencias_funcoes_sem_guarda ('filtra por agência'). Continua do agencias_dono.
 --   4) _cliente_avisar_b7(uuid, text, text): avisa os eh_admin da agência do cliente (não mais "todos os eh_admin").
@@ -41,7 +43,7 @@ returns void language plpgsql volatile security definer set search_path = public
 begin
   if not coalesce(public.cliente_da_minha_agencia(p), false)
      or not coalesce(public.agencia_libera_tabela('clientes'), false)
-     or (auth.uid() is not null and public.agencia_livre()   -- portal: só empresa da agência do perfil
+     or (public.agencias_uid() is not null and public.agencia_livre()   -- portal: só empresa da agência do perfil
          and not exists (select 1 from public.clientes zz6c where zz6c.id = p and zz6c.agencia_id = public.minha_agencia())) then
     raise exception 'Recurso não liberado para a sua agência.' using errcode = '42501';
   end if;
@@ -162,6 +164,44 @@ begin
   if position('zzz406: auditoria' in (select prosrc from pg_proc where oid = o)) = 0 then
     raise exception 'zzz406: cliente_definir_papel não recebeu o filtro da auditoria.';
   end if;
+end $$;
+
+-- ===== 2b) as RPCs liberadas leem o usuário por public.agencias_uid() =====
+-- Rodam como agencias_dono (a camada vale dentro delas), que não tem USAGE em auth: auth.uid() no corpo daria 42501
+-- "permission denied for schema auth" para todo mundo, e a zzz404 as teria deixado do postgres ('usa auth.*') — a parceira
+-- as chamaria sem a camada. Aqui auth.uid() vira public.agencias_uid() (o mesmo valor), na definição que está no ar;
+-- se ainda sobrar auth.* no corpo, a migração volta (revisar à mão). Então saem da exceção 'usa auth.*' e voltam ao
+-- agencias_dono.
+do $$
+declare
+  alvos constant text[] := array['public.cliente_cadastro(uuid)', 'public.cliente_cadastro_salvar(uuid, jsonb)',
+                                 'public.cliente_pessoas(uuid)', 'public.cliente_definir_papel(uuid, uuid, text)'];
+  uid constant text := '(^|[^[:alnum:]_$."])"?auth"?[[:space:]]*\.[[:space:]]*"?uid"?[[:space:]]*\([[:space:]]*\)';
+  a text; o oid; s text; d text; n text;
+begin
+  foreach a in array alvos loop
+    o := to_regprocedure(a);
+    continue when o is null or not (select prosecdef from pg_proc where oid = o);   -- esboço (veja acima)
+    s := (select prosrc from pg_proc where oid = o);
+    if s ~* uid then
+      n := regexp_replace(s, uid, '\1public.agencias_uid()', 'gi');
+      d := pg_get_functiondef(o);
+      if (length(d) - length(replace(d, s, ''))) / length(s) <> 1 then
+        raise exception 'zzz406: definição inesperada de % (auth.uid).', a;
+      end if;
+      execute replace(d, s, n);
+      raise notice 'zzz406: % lê o usuário por agencias_uid()', a;
+    end if;
+    if (select prosrc from pg_proc where oid = o) ~* '(^|[^[:alnum:]_$])"?auth"?[[:space:]]*\.' then
+      raise exception 'zzz406: % ainda cita auth.* (não roda como agencias_dono) — revisar.', a;
+    end if;
+    delete from public.agencias_funcoes_dono_postgres where funcao = o and motivo = 'usa auth.*';
+    if not exists (select 1 from public.agencias_funcoes_dono_postgres where funcao = o)
+       and pg_get_userbyid((select proowner from pg_proc where oid = o)) = 'postgres' then
+      execute format('alter routine %s owner to agencias_dono', o::regprocedure);
+      raise notice 'zzz406: % voltou para o agencias_dono', a;
+    end if;
+  end loop;
 end $$;
 
 -- ===== 3) cliente_cadastro_pessoas: sem guarda, filtrada por agência =====

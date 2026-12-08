@@ -11,7 +11,8 @@
 --
 --   1) papel agencias_dono: nologin, nobypassrls, noinherit, membro de ninguém; grant agencias_dono to postgres (o
 --      postgres troca o dono e, herdando, continua executando as funções que perdem o grant dele — rotinas do cron).
---   2) privilégios, por laço, em public/storage/auth/extensions/net/cron/vault: o que o postgres tem E pode conceder
+--   2) privilégios, por laço, em public/storage/extensions/net/cron/vault (auth NUNCA: no banco real o postgres não tem
+--      grant option nele — o grant só avisaria; veja agencias_uid() no item 4): o que o postgres tem E pode conceder
 --      (has_*_privilege ... with grant option), mais usage nos esquemas e create em public (exigido para receber a
 --      posse de funções). O que o postgres tem e não pode conceder fica em public.agencias_dono_negados() (só nomes).
 --      Default privileges: tabela/sequência/função nova do postgres em public já nasce com o grant.
@@ -21,6 +22,8 @@
 --      só a CHAMA dentro do agencias_dono sem sessão, mas o Postgres confere o EXECUTE de toda função de uma política
 --      ao INICIAR a consulta (mesmo no ramo que não roda); sem o grant, toda consulta de authenticated/anon numa
 --      tabela com cliente daria 42501. Como invoker ela não dá a ninguém nada além do que o RLS de clientes já dá.
+--      public.agencias_uid(): auth.uid() para o código do agencias_dono (do postgres, security definer, só o agencias_dono
+--      executa). Políticas continuam com auth.uid(): a expressão guarda o OID e não busca o nome no esquema.
 --   5) exceções — public.agencias_funcoes_dono_postgres(funcao regprocedure, motivo): continuam do postgres:
 --      • "fecho das políticas": toda função chamada numa política (pg_policies) ou numa view de dono de public,
 --        e as que elas chamam, até parar de crescer (a lógica de nomes_fecho da zzz401), mais os ajudantes de
@@ -36,6 +39,8 @@
 --        cedido a alguém da equipe da parceira também vence. As outras rotinas do cron que agem sobre a equipe
 --        (agenda_verificar_lembretes, notif_verificar_agendados, _resumo_silencio) ficam só com a B7: o que elas emitem é da B7;
 --      • "liberada sem guarda": as de public.agencias_funcoes_sem_guarda (a parceira chama: comportamento de hoje);
+--      • "usa auth.*": corpo cita auth. (auth.uid(), auth.users…), ou chama ("nome(") uma INVOKER que cita: dentro do
+--        agencias_dono a busca do nome daria 42501 (sem USAGE em auth). Chamar uma security definer que cita não conta;
 --      • "privilégio que o postgres não repassa": corpo cita (esquema.nome, com ou sem aspas; em public também o
 --        nome sozinho) um objeto de agencias_dono_negados();
 --      • "cita relação fora de public com RLS ativo" (menos storage.objects): dentro do agencias_dono perderia linhas.
@@ -65,7 +70,9 @@
 --   8) gatilho clientes_site_avatar (escreve site_itens, que é da B7): WHEN (new.agencia_id = B7). Sem o WHEN, uma
 --      troca de logo de cliente de parceira sem sessão (service_role) mudaria o site da B7.
 --   9) agencias_verificar() estendida por substituição conferida (como a zzz402): estrutura (security definer do
---      postgres fora das exceções; fecho do agencias_dono; tabela com RLS sem agencias_dono_tudo), marcador (cli_p com
+--      postgres fora das exceções; fecho do agencias_dono; tabela com RLS sem agencias_dono_tudo; função do agencias_dono
+--      ou invoker que ela chama citando auth.* ou esquema sem USAGE dele; sonda: ler clientes e uma tabela com cliente
+--      como agencias_dono, sem sessão e com sessão, sem erro), marcador (cli_p com
 --      nome zzverif-<8 hex>, uma linha dele em cada tabela com cliente que aceite só o client_id, e cada função de
 --      agencias_funcoes_marcador chamada como admin da B7: o resultado não pode ter o marcador nem o uuid de cli_p;
 --      erro na chamada = "pulada") e uma passada como agencias_dono sem sessão (toda relação de public; nas de cliente,
@@ -159,10 +166,19 @@ declare
   r record; p text; privs text[];
   controle constant text[] := array['b7_migracoes', 'agencias_funcoes_sem_guarda', 'agencias_funcoes_dono_postgres', 'agencias_funcoes_marcador'];
 begin
+  -- auth: nunca. No banco real o esquema é do supabase_admin e o postgres o usa SEM grant option (o grant só avisaria e
+  -- não concederia nada); o agencias_dono não depende dele: código que cita auth.* fica do postgres ('usa auth.*', seção 5)
+  -- e o código novo do agencias_dono lê o usuário por public.agencias_uid() (seção 4). Nos outros esquemas, o USAGE que o
+  -- postgres não pode repassar sai em agencias_dono_negados() (aviso abaixo) e a função que cita o esquema fica do
+  -- postgres ('privilégio que o postgres não repassa'); código do agencias_dono que ainda o cite é erro na verificação.
   for r in select n.oid, n.nspname from pg_namespace n
-            where n.nspname in ('public', 'storage', 'auth', 'extensions', 'net', 'cron', 'vault') loop
-    if not has_schema_privilege('agencias_dono', r.oid, 'USAGE') and has_schema_privilege(r.oid, 'USAGE WITH GRANT OPTION') then
-      execute format('grant usage on schema %I to agencias_dono', r.nspname);
+            where n.nspname in ('public', 'storage', 'extensions', 'net', 'cron', 'vault') loop
+    if not has_schema_privilege('agencias_dono', r.oid, 'USAGE') then
+      if has_schema_privilege(r.oid, 'USAGE WITH GRANT OPTION') then
+        execute format('grant usage on schema %I to agencias_dono', r.nspname);
+      else
+        raise notice 'zzz404: o postgres não pode conceder USAGE em % ao agencias_dono', r.nspname;
+      end if;
     end if;
   end loop;
   -- receber a posse de uma função exige CREATE no esquema dela (para quem não é superusuário, como o postgres do Supabase)
@@ -175,7 +191,7 @@ begin
   end if;
 
   for r in select c.oid, n.nspname, c.relname, c.relkind from pg_class c join pg_namespace n on n.oid = c.relnamespace
-            where n.nspname in ('public', 'storage', 'auth', 'extensions', 'net', 'cron', 'vault')
+            where n.nspname in ('public', 'storage', 'extensions', 'net', 'cron', 'vault')
               and c.relkind in ('r', 'p', 'v', 'm', 'f', 'S')
               and not (n.nspname = 'public' and c.relname = any (controle)) loop
     privs := '{}';
@@ -201,7 +217,7 @@ begin
   end loop;
 
   for r in select f.oid, n.nspname, f.proname from pg_proc f join pg_namespace n on n.oid = f.pronamespace
-            where n.nspname in ('public', 'storage', 'auth', 'extensions', 'net', 'cron', 'vault') and f.prokind in ('f', 'p')
+            where n.nspname in ('public', 'storage', 'extensions', 'net', 'cron', 'vault') and f.prokind in ('f', 'p')
               and not has_function_privilege('agencias_dono', f.oid, 'EXECUTE')
               and has_function_privilege(f.oid, 'EXECUTE WITH GRANT OPTION') loop
     execute format('grant execute on routine %I.%I(%s) to agencias_dono', r.nspname, r.proname,
@@ -254,6 +270,24 @@ returns setof uuid language sql stable security invoker set search_path = public
   select c.id from public.clientes c where c.agencia_id = public.minha_agencia()
 $$;
 grant execute on function public.clientes_da_agencia_da_sessao() to public;
+-- o usuário da sessão para o código que roda como agencias_dono. Ele não tem (nem pode receber, no banco real) USAGE no
+-- esquema auth: um corpo de função que cite auth.uid() e rode como agencias_dono (security definer dele, ou invoker que
+-- ele chama — ex.: um gatilho de clientes) falha com 42501 "permission denied for schema auth" na busca do nome. Esta
+-- é do postgres (exceção), security definer e só o agencias_dono executa; o valor é o mesmo de auth.uid() (as claims
+-- são da sessão). Políticas continuam com (select auth.uid()): guardadas por OID, não buscam o nome no esquema.
+create or replace function public.agencias_uid()
+returns uuid language sql stable security definer set search_path = '' as $$ select auth.uid() $$;
+revoke all on function public.agencias_uid() from public, anon, authenticated, service_role;
+grant execute on function public.agencias_uid() to agencias_dono;
+do $$ begin
+  if pg_get_userbyid((select proowner from pg_proc where oid = 'public.agencias_uid()'::regprocedure)) <> 'postgres' then
+    alter function public.agencias_uid() owner to postgres;
+    grant execute on function public.agencias_uid() to agencias_dono;
+  end if;
+end $$;
+insert into public.agencias_funcoes_dono_postgres (funcao, motivo)
+values ('public.agencias_uid()', 'lê auth.uid() para o agencias_dono (sem USAGE em auth)')
+on conflict (funcao) do update set motivo = excluded.motivo;
 
 -- ===== 5) exceções (continuam do postgres) e funções do marcador =====
 do $$
@@ -269,7 +303,7 @@ declare
   -- rotina do cron sem sessão que age sobre a equipe de toda agência (o acesso cedido da parceira também vence)
   rotina_todas constant text[] := array['public.acesso_expirar_vencidos()', 'public._acesso_desfazer(uuid, text, text, uuid)'];
   raizes text[]; motivo_raiz text; raiz_nomes text[]; k int;
-  tipos oid[]; nomes text[]; args text[]; a text; i int; ok boolean;
+  tipos oid[]; nomes text[]; args text[]; a text; i int; ok boolean; usa_auth oid[]; novos_oid oid[];
 begin
   delete from public.agencias_funcoes_dono_postgres e where not exists (select 1 from pg_proc p where p.oid = e.funcao);
 
@@ -346,6 +380,29 @@ begin
    where to_regprocedure(a.assinatura) is not null
   on conflict (funcao) do nothing;
 
+  -- corpo que cita auth.* (auth.uid(), auth.users…): o agencias_dono não tem USAGE em auth (seção 2) e a busca do nome
+  -- falharia (42501) dentro dele. Fica do postgres ('usa auth.*'), e também quem chama ("nome(") uma função INVOKER
+  -- marcada (ela roda como quem chama). Chamar uma security definer do postgres não passa o problema adiante (ela roda
+  -- como postgres). Código novo do agencias_dono lê o usuário por public.agencias_uid().
+  select coalesce(array_agg(p.oid), '{}') into usa_auth from pg_proc p
+   where p.pronamespace = 'public'::regnamespace
+     and (case when p.prosqlbody is null then p.prosrc else pg_get_functiondef(p.oid) end) ~* '(^|[^[:alnum:]_$])"?auth"?[[:space:]]*\.';
+  loop
+    select array_agg(p.oid) into novos_oid from pg_proc p
+     where p.pronamespace = 'public'::regnamespace and not (p.oid = any (usa_auth))
+       and exists (select 1 from pg_proc q
+                    where q.oid = any (usa_auth) and not q.prosecdef
+                      and (case when p.prosqlbody is null then p.prosrc else pg_get_functiondef(p.oid) end)
+                          ~* ('(^|[^[:alnum:]_$])"?' || regexp_replace(q.proname, '([^[:alnum:]_])', '\\\1', 'g') || '"?[[:space:]]*\('));
+    exit when novos_oid is null;
+    usa_auth := usa_auth || novos_oid;
+  end loop;
+  insert into public.agencias_funcoes_dono_postgres (funcao, motivo)
+  select p.oid::regprocedure, 'usa auth.*' from pg_proc p
+   where p.oid = any (usa_auth) and p.prosecdef
+     and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+  on conflict (funcao) do nothing;
+
   -- corpo que cita (a) objeto que o postgres não repassa (esquema.nome; em public também o nome sozinho) ou
   -- (b) relação fora de public com RLS ligado (menos storage.objects, que tem a agencias_dono_tudo): dentro do
   -- agencias_dono ela perderia linhas em silêncio (ex.: cron.job filtra por current_user, storage.buckets).
@@ -358,7 +415,7 @@ begin
                else '(^|[^[:alnum:]_$])' || case when n.esquema = 'public' then '("?public"?[[:space:]]*\.[[:space:]]*)?'
                       else '"?' || regexp_replace(n.esquema, '([^[:alnum:]_])', '\\\1', 'g') || '"?[[:space:]]*\.[[:space:]]*' end
                     || '"?' || regexp_replace(n.nome, '([^[:alnum:]_])', '\\\1', 'g') || '"?($|[^[:alnum:]_$])' end), '{}')
-        into pads from public.agencias_dono_negados() n;
+        into pads from public.agencias_dono_negados() n where n.esquema <> 'auth';   -- auth: a regra 'usa auth.*' acima
     else
       select coalesce(array_agg('(^|[^[:alnum:]_$])"?' || regexp_replace(ns.nspname, '([^[:alnum:]_])', '\\\1', 'g')
                                 || '"?[[:space:]]*\.[[:space:]]*"?' || regexp_replace(c.relname, '([^[:alnum:]_])', '\\\1', 'g')
@@ -587,6 +644,7 @@ $v$, $v$  res jsonb; restricao text;
   n_marc_linhas int := 0; n_marc_sem_linha int := 0; txt text; negados_sel text[];
   marc_t timestamptz; marc_ms jsonb := '{}'; nomes_dinamicas text[] := '{}';
   passada int; saidas jsonb := '{}'; nomes_puladas text[] := '{}'; marc_f text;
+  dono_alcance oid[]; dono_novos oid[]; esq_sem_usage text[]; sonda_uid uuid; sonda_rel regclass; sonda_m text;
 $v$],
     -- o cliente da P_VERIF leva o nome-marcador
     [$v$values (cli_p, 'P_VERIF', ag_p);$v$, $v$values (cli_p, marcador, ag_p);  /* zzz404: nome-marcador */$v$],
@@ -621,6 +679,60 @@ $v$],
        select 1 from pg_policy p where p.polrelid = 'storage.objects'::regclass and p.polname = 'agencias_dono_tudo' and p.polpermissive) then
     erros := erros || 'storage.objects (sem agencias_dono_tudo)'::text;
   end if;
+  -- código que roda como agencias_dono (as funções dele e as invoker que elas chamam, pelo nome, até parar de crescer)
+  -- não pode citar esquema em que ele não tem USAGE: auth (no banco real o postgres não o repassa) e os de
+  -- agencias_dono_negados(). A busca do nome falharia com 42501 para todo mundo (B7 inclusive).
+  select coalesce(array_agg(distinct g.esquema), '{}') into esq_sem_usage from public.agencias_dono_negados() g where g.tipo = 'esquema';
+  if to_regnamespace('auth') is not null and not has_schema_privilege('agencias_dono', 'auth', 'USAGE') and not ('auth' = any (esq_sem_usage)) then
+    esq_sem_usage := esq_sem_usage || 'auth'::text;
+  end if;
+  select coalesce(array_agg(p.oid), '{}') into dono_alcance from pg_proc p
+   where p.pronamespace = 'public'::regnamespace and p.proowner = to_regrole('agencias_dono');
+  loop
+    select array_agg(p.oid) into dono_novos from pg_proc p
+     where p.pronamespace = 'public'::regnamespace and not p.prosecdef and not (p.oid = any (dono_alcance))
+       and exists (select 1 from pg_proc q where q.oid = any (dono_alcance)
+                    and (case when q.prosqlbody is null then q.prosrc else pg_get_functiondef(q.oid) end)
+                        ~* ('(^|[^[:alnum:]_$])"?' || regexp_replace(p.proname, '([^[:alnum:]_])', '\\\1', 'g') || '"?[[:space:]]*\('));
+    exit when dono_novos is null;
+    dono_alcance := dono_alcance || dono_novos;
+  end loop;
+  select coalesce(array_agg(distinct p.oid::regprocedure::text || ' (cita ' || e.nsp || '.* e roda como agencias_dono)'), '{}')
+    into novos
+    from pg_proc p cross join unnest(esq_sem_usage) e(nsp)
+   where p.oid = any (dono_alcance)
+     and (case when p.prosqlbody is null then p.prosrc else pg_get_functiondef(p.oid) end)
+         ~* ('(^|[^[:alnum:]_$])"?' || regexp_replace(e.nsp, '([^[:alnum:]_])', '\\\1', 'g') || '"?[[:space:]]*\.');
+  erros := erros || novos;
+  -- sonda (sempre desfeita): como agencias_dono, sem sessão e com uma sessão qualquer, ler clientes e uma tabela com
+  -- cliente (as políticas da camada) não pode falhar — em especial com 42501 "permission denied for schema auth"
+  select c.oid::regclass into sonda_rel from pg_class c
+   where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relispartition and c.relrowsecurity
+     and c.relname <> 'clientes' and exists (select 1 from pg_policy pp where pp.polrelid = c.oid and pp.polname = 'agencia_camada')
+     and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+                  and a.attname = 'client_id' and a.atttypid = 'uuid'::regtype)
+   order by c.relname limit 1;
+  sonda_uid := gen_random_uuid();
+  for passada in 1 .. 2 loop
+    foreach txt in array array['public.clientes'] || case when sonda_rel is null then '{}'::text[] else array[sonda_rel::text] end loop
+      begin
+        if passada = 2 then
+          perform set_config('request.jwt.claims', json_build_object('sub', sonda_uid, 'role', 'authenticated')::text, true);
+          perform set_config('request.jwt.claim.sub', sonda_uid::text, true);
+          perform set_config('teste.uid', sonda_uid::text, true);
+        end if;
+        execute 'set local role agencias_dono';
+        execute format('select count(*) from %s', txt) into n;
+        raise sqlstate 'P0B7S';
+      exception
+        when sqlstate 'P0B7S' then null;
+        when others then
+          get stacked diagnostics sonda_m = message_text;
+          erros := erros || format('sonda agencias_dono %s em %s (SQLSTATE %s: %s)', case passada when 1 then 'sem sessão' else 'com sessão' end,
+                                   txt, sqlstate, left(split_part(sonda_m, chr(10), 1), 120));
+      end;
+    end loop;
+  end loop;
   select coalesce(array_agg(c.oid::regclass::text || ' (view de dono com cliente sem a camada do agencias_dono)' order by c.relname), '{}')
     into novos
     from pg_class c
