@@ -162,6 +162,7 @@ const APELIDOS = { seguranca: 'conta', abertura: 'aparencia', aparelho: 'apps', 
 
 /* ================================================================ tarefa 2: visual */
 const visivel = (pg, sel) => pg.$eval(sel, e => !!e.offsetParent).catch(() => false);
+const rolador = pg => pg.evaluate(() => document.getElementById('painel-dashboard').scrollTop);
 /* o campo vem readonly (contra o preenchimento automático) até ganhar foco: escreve como a pessoa */
 const buscar = (pg, v) => pg.evaluate(t => { const i = document.querySelector('#cfg-q'); i.value = t; i.dispatchEvent(new Event('input', { bubbles: true })); }, v);
 
@@ -279,6 +280,77 @@ for (const [p, tem] of [['adminB7', true], ['coordenador', false]]) {
   await pg.evaluate(() => { localStorage.setItem('b7_pref_cfg_grupos', JSON.stringify({ conta: false })); localStorage.setItem('b7_pref_cfg_aba', JSON.stringify('notificacoes')); location.hash = '#/'; });
   await pg.waitForTimeout(400); await irCfg(pg);
   ok(!(await visivel(pg, '.cfg-nav [data-secao="notificacoes"]')), 'revisão 3: celular, Sua conta fechado como guardado, mesmo sendo o grupo da última seção');
+  await ctx.close(); }
+
+/* ================================================================ tarefa 2, rodada de correções 1 */
+const recarregarCfg = async pg => { await pg.evaluate(() => B7.Dashboard.abrirConfig()); await pg.waitForTimeout(500); };
+/* 1. as notas dos grupos esvaziados pelos destaques continuam na seção */
+{ const { ctx, pg } = await abrir('admin', { larg: 1600, alt: 1000 });
+  await irCfg(pg, 'equipe');
+  const NOTAS = [['equipe', 'O recado fica fixo no alto'], ['equipe', 'Só para conferir'], ['saude', 'Só números'], ['saude', 'Só leitura'],
+    ['preferencias', 'Um link direto continua abrindo'], ['sis-equipe', 'As mensagens prontas'], ['sis-equipe', 'As novidades de cada versão chegam sozinhas']];
+  for (const [sec, nota] of NOTAS)
+    ok(await pg.$eval('[data-painel="' + sec + '"]', (pn, t) => pn.textContent.includes(t), nota), 'r1.1 ' + sec + ': a nota "' + nota + '…" continua');
+  ok(await pg.$eval('[data-ver-como]', l => { const c = l.closest('.cfg-dest, .cfg-g'); return !!c && c.textContent.includes('Só para conferir') && !c.closest('.cfg-mais'); }),
+    'r1.1 a nota "Só para conferir" fica junto de "Visualizar como outra pessoa"');
+  ok(await pg.$eval('[data-ir="#/ajuda"]', l => { const g = l.closest('.cfg-g'); return !l.closest('.cfg-mais') && !!g && !!g.querySelector('[data-ver-como]'); }),
+    'r1.1 "Ajuda da administração" continua no grupo de "Ver como a equipe vê", fora de "Mais opções"');
+
+  /* 2. apps: a grade de apps desenhada continua inteira */
+  ok(!(await pg.$('[data-painel="apps"] .cfg-destaque')), 'r1.2 Apps e aparelho sem destaques');
+  ok(!!(await pg.$('[data-painel="apps"] .cfg-app-nov [data-novidades]')) && !!(await pg.$('[data-painel="apps"] .cfg-app-tv [data-ir="#/tv"]')),
+    'r1.2 o cartão Novidades e "Abrir o Painel de TV" dentro do cartão da TV');
+
+  /* 10. cada parte juntada tem uma marca só */
+  const marcas = await pg.$$eval('[data-ancora]', l => l.map(e => e.closest('[data-painel]').dataset.painel + ':' + e.dataset.ancora));
+  ok(marcas.length && new Set(marcas).size === marcas.length, 'r1.10 cada parte juntada tem uma marca só (' + marcas.join(',') + ')');
+
+  /* 6. a busca acha pelo título do grupo que saiu */
+  await buscar(pg, 'recado e comunicado'); await pg.waitForTimeout(300);
+  ok(await visivel(pg, '[data-recado]') && await visivel(pg, '[data-comunicado]'), 'r1.6 "recado e comunicado" acha os dois cartões');
+  await buscar(pg, 'cuidar do sistema'); await pg.waitForTimeout(300);
+  ok(await visivel(pg, '[data-saude]') && await visivel(pg, '[data-medico]'), 'r1.6 "cuidar do sistema" acha Saúde e Médico');
+  await buscar(pg, ''); await pg.waitForTimeout(300);
+
+  /* 7. trilha sem repetir o grupo */
+  await irCfg(pg, 'equipe');
+  const tr = await pg.$eval('[data-cfg-trilha]', e => e.textContent);
+  ok(!/Equipe › Equipe/.test(tr), 'r1.7 sem "Equipe › Equipe" na trilha (' + tr + ')');
+  await irCfg(pg, 'preferencias');
+  ok(/Sua conta › Preferências/.test(await pg.$eval('[data-cfg-trilha]', e => e.textContent)), 'r1.7 as outras seções mantêm "Sua conta › Preferências"');
+
+  /* 9. no máximo 2 colunas de destaques */
+  await irCfg(pg, 'saude');
+  const cols = await pg.$$eval('[data-painel="saude"] .cfg-dest', l => new Set(l.map(e => Math.round(e.getBoundingClientRect().left))).size);
+  ok(cols >= 1 && cols <= 2, 'r1.9 destaques em no máximo 2 colunas (' + cols + ')');
+
+  /* 5. "Mais opções" aberto continua aberto ao redesenhar */
+  await pg.click('[data-painel="saude"] .cfg-mais summary'); await pg.waitForTimeout(200);
+  await recarregarCfg(pg);
+  ok(await pg.$eval('[data-painel="saude"] .cfg-mais', d => d.open) === true, 'r1.5 "Mais opções" aberto continua aberto depois de redesenhar');
+  await ctx.close(); }
+
+/* 3. redesenhar não rola de novo até a parte; 4. voltar às Configurações abre do alto */
+{ const { ctx, pg } = await abrir('admin', { larg: 1360, alt: 900 });
+  await irCfg(pg, 'abertura'); await pg.waitForTimeout(1300);
+  await pg.evaluate(() => { document.getElementById('painel-dashboard').scrollTop = 0; });
+  await recarregarCfg(pg); await pg.waitForTimeout(300);
+  ok(await rolador(pg) === 0, 'r1.3 redesenhar (salvar) não rola de novo até a parte (' + await rolador(pg) + ')');
+  await irCfg(pg, 'equipe'); await pg.waitForTimeout(1300);
+  await pg.evaluate(() => { location.hash = '#/'; }); await pg.waitForTimeout(800);
+  await pg.evaluate(() => { const s = document.getElementById('painel-dashboard'); s.style.minHeight = '0'; const f = document.createElement('div'); f.style.height = '5000px'; s.appendChild(f); s.scrollTop = 3000; });
+  await pg.evaluate(() => { location.hash = '#/config?s=equipe'; }); await pg.waitForTimeout(1300);
+  const t = await pg.$eval('.cfg-titulo', e => e.getBoundingClientRect().top);
+  ok(t >= 0, 'r1.4 sair e voltar à mesma seção abre do alto (' + Math.round(t) + ')');
+  await ctx.close(); }
+
+/* 8. celular: destaques compactos, Segurança da equipe já na primeira tela */
+{ const { ctx, pg } = await abrir('admin', { larg: 390, alt: 844 });
+  await irCfg(pg, 'equipe'); await pg.waitForTimeout(600);
+  const r = await pg.evaluate(() => { const g = Array.from(document.querySelectorAll('[data-painel="equipe"] .cfg-g')).find(x => /Segurança da equipe/.test(x.textContent));
+    return { seg: g && g.getBoundingClientRect().top, alt: Math.max(...Array.from(document.querySelectorAll('[data-painel="equipe"] .cfg-dest')).map(c => c.getBoundingClientRect().height)) }; });
+  ok(r.seg < 844, 'r1.8 Segurança da equipe começa na primeira tela em 390×844 (' + Math.round(r.seg) + ')');
+  ok(r.alt < 120, 'r1.8 cartões de destaque compactos no celular (' + Math.round(r.alt) + 'px)');
   await ctx.close(); }
 
 /* ------------------------------------------------------------ e. nenhum ajuste some */

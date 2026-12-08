@@ -67,7 +67,14 @@ html[data-identidade="espectro"] .cfg-v2 .cfg-painel{max-width:720px;}
 @media (min-width:1024px){ html[data-identidade="espectro"] .cfg-v2 .cfg-grade{max-width:calc(240px + 24px + 720px);} }
 html[data-identidade="espectro"] .cfg-v2 [data-ancora]{scroll-margin-top:16px;}
 /* destaques: os ajustes mais usados da seção em cartões no topo */
-html[data-identidade="espectro"] .cfg-v2 .cfg-destaque{display:grid;grid-template-columns:repeat(auto-fit,minmax(14em,1fr));gap:16px;}
+/* no máximo 2 colunas em 720px (3 títulos lado a lado quebravam em duas linhas); o cartão que sobra sozinho ocupa a linha */
+html[data-identidade="espectro"] .cfg-v2 .cfg-destaque{display:grid;grid-template-columns:repeat(auto-fit,minmax(max(14em, calc(50% - 8px)),1fr));gap:16px;}
+html[data-identidade="espectro"] .cfg-v2 .cfg-dest:nth-of-type(odd):last-of-type{grid-column:1/-1;}
+html[data-identidade="espectro"] .cfg-v2 .cfg-painel .cfg-dest:nth-of-type(odd):last-of-type > .cfg-l{flex-direction:row;align-items:center;}
+html[data-identidade="espectro"] .cfg-v2 .cfg-painel .cfg-dest:nth-of-type(odd):last-of-type .cfg-seta{position:static;}
+/* a explicação do grupo que virou destaque: no cartão, ou embaixo dos cartões quando vale para mais de um */
+html[data-identidade="espectro"] .cfg-v2 .cfg-dest-nota{margin:-6px 20px 18px;}
+html[data-identidade="espectro"] .cfg-v2 .cfg-destaque-nota{grid-column:1/-1;margin:-4px 12px 0;}
 html[data-identidade="espectro"] .cfg-v2 :is(.cfg-destaque, .cfg-dest, .cfg-mais)[hidden]{display:none !important;}
 html[data-identidade="espectro"] .cfg-v2 .cfg-dest{display:flex;flex-direction:column;min-width:0;border-radius:22px;background:var(--card);border:1px solid var(--esp-cartao-borda);box-shadow:var(--sh-2);
   transition:border-color .18s;}
@@ -320,9 +327,6 @@ html[data-identidade="espectro"][data-theme="dark"] .cfg-v2 .cfg-hospede .lu6-g.
   html[data-identidade="espectro"] .cfg-v2 .cfg-painel .cfg-l{gap:14px;flex-wrap:wrap;}
   html[data-identidade="espectro"] .cfg-v2 .cfg-painel .cfg-l-tx{flex:1 1 160px;}
   html[data-identidade="espectro"] .cfg-v2 .cfg-sel{min-width:0;max-width:100%;}
-  html[data-identidade="espectro"] .cfg-v2 .cfg-destaque{gap:12px;}
-  html[data-identidade="espectro"] .cfg-v2 .cfg-painel .cfg-dest > .cfg-l{gap:10px;padding:16px 18px;}
-  html[data-identidade="espectro"] .cfg-v2 .cfg-painel .cfg-dest .cfg-seta{top:18px;right:18px;}
   html[data-identidade="espectro"] .cfg-v2 .cfg-seg.cfg-temas{gap:8px;}
   html[data-identidade="espectro"] .cfg-v2 .cfg-temas button{padding:8px;border-radius:18px;}
   html[data-identidade="espectro"] .cfg-v2 .cfg-temas button.on{padding:7px;}
@@ -330,6 +334,19 @@ html[data-identidade="espectro"][data-theme="dark"] .cfg-v2 .cfg-hospede .lu6-g.
   html[data-identidade="espectro"] .cfg-v2 .cfg-tm-topo{left:calc(34% + 6px);right:6px;top:6px;height:20px;}
   html[data-identidade="espectro"] .cfg-v2 .cfg-tm-a{left:calc(34% + 6px);right:6px;top:32px;height:36px;}
   html[data-identidade="espectro"] .cfg-v2 .cfg-tm-rot{font-size:12.5px;}
+}
+
+/* celular: destaques compactos, como uma linha (texto à esquerda, botão à direita) */
+@media (max-width:700px){
+  html[data-identidade="espectro"] .cfg-v2 .cfg-destaque{gap:10px;}
+  html[data-identidade="espectro"] .cfg-v2 .cfg-dest{border-radius:20px;}
+  html[data-identidade="espectro"] .cfg-v2 .cfg-painel .cfg-dest > .cfg-l{flex-direction:row;align-items:center;flex-wrap:wrap;gap:10px 12px;padding:14px 16px 14px 18px;border-radius:20px;}
+  html[data-identidade="espectro"] .cfg-v2 .cfg-painel .cfg-dest .cfg-l-tx{flex:1 1 150px;width:auto;padding-right:0;}
+  html[data-identidade="espectro"] .cfg-v2 .cfg-painel .cfg-dest .cfg-l-tx b{font-size:15px;}
+  html[data-identidade="espectro"] .cfg-v2 .cfg-painel .cfg-dest .cfg-seta{position:static;}
+  html[data-identidade="espectro"] .cfg-v2 .cfg-painel .cfg-dest :is(.cfg-sel, .cfg-seg){width:auto;}
+  html[data-identidade="espectro"] .cfg-v2 .cfg-painel .cfg-dest .cfg-l-abaixo{padding:0 16px 14px 18px;}
+  html[data-identidade="espectro"] .cfg-v2 .cfg-dest-nota{margin:-4px 18px 14px;}
 }
 
 /* ---------------------------------------------------------------- escuro: cartões em vidro, como no Panorama */
