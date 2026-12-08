@@ -242,32 +242,39 @@ begin
   end if;
 end $$;
 
--- ===== 8) auditoria de exclusão: só cliente da B7 =====
+-- ===== 8) gatilhos de exclusão que são da B7: só cliente da B7 =====
+-- zz_auditar_cliente: a auditoria é da B7. zz_trava_exclusao_cliente (_clientes_trava_exclusao -> limite_admin, a trava
+-- que o super admin põe nos admins DA B7): para a parceira ela batia na guarda de limite_admin (42501 "Recurso não
+-- liberado") e a parceira não excluía o próprio cliente. Com o WHEN, cliente da B7 segue exatamente como antes; o da
+-- parceira não passa por essa trava (a tela da parceira já não consulta limite_admin) — e ela só alcança os clientes
+-- dela (agencia_camada). Gatilho que não existe: notice.
 do $$
-declare d text; n text;
+declare d text; n text; g text;
 begin
-  select pg_get_triggerdef(t.oid) into d from pg_trigger t
-   where t.tgrelid = 'public.clientes'::regclass and t.tgname = 'zz_auditar_cliente' and not t.tgisinternal;
-  if d is null then
-    raise notice 'zzz405: gatilho zz_auditar_cliente não existe — nada a fazer';
-    return;
-  end if;
-  if position('agencia_id' in d) > 0 then return; end if;   -- já tem o WHEN
-  if position(' INSERT' in d) > 0 then
-    raise exception 'zzz405: zz_auditar_cliente dispara em INSERT (sem OLD) — revisar antes.';
-  end if;
-  if position(' FOR EACH ROW WHEN (' in d) > 0 then
-    n := regexp_replace(d, ' FOR EACH ROW WHEN \((.*)\) EXECUTE ',
-                        ' FOR EACH ROW WHEN ((\1) AND (old.agencia_id = ''00000000-0000-0000-0000-0000000000b7''::uuid)) EXECUTE ');
-  else
-    n := replace(d, ' FOR EACH ROW EXECUTE ', ' FOR EACH ROW WHEN (old.agencia_id = ''00000000-0000-0000-0000-0000000000b7''::uuid) EXECUTE ');
-  end if;
-  if n = d or left(n, 15) <> 'CREATE TRIGGER ' then raise exception 'zzz405: definição inesperada do gatilho zz_auditar_cliente.'; end if;
-  execute 'CREATE OR REPLACE TRIGGER ' || substr(n, 16);
-  if position('agencia_id' in (select pg_get_triggerdef(t.oid) from pg_trigger t
-                                where t.tgrelid = 'public.clientes'::regclass and t.tgname = 'zz_auditar_cliente')) = 0 then
-    raise exception 'zzz405: o gatilho zz_auditar_cliente não recebeu o WHEN.';
-  end if;
+  foreach g in array array['zz_auditar_cliente', 'zz_trava_exclusao_cliente'] loop
+    select pg_get_triggerdef(t.oid) into d from pg_trigger t
+     where t.tgrelid = 'public.clientes'::regclass and t.tgname = g and not t.tgisinternal;
+    if d is null then
+      raise notice 'zzz405: gatilho % não existe — nada a fazer', g;
+      continue;
+    end if;
+    continue when position('agencia_id' in d) > 0;   -- já tem o WHEN
+    if position(' INSERT' in d) > 0 then
+      raise exception 'zzz405: % dispara em INSERT (sem OLD) — revisar antes.', g;
+    end if;
+    if position(' FOR EACH ROW WHEN (' in d) > 0 then
+      n := regexp_replace(d, ' FOR EACH ROW WHEN \((.*)\) EXECUTE ',
+                          ' FOR EACH ROW WHEN ((\1) AND (old.agencia_id = ''00000000-0000-0000-0000-0000000000b7''::uuid)) EXECUTE ');
+    else
+      n := replace(d, ' FOR EACH ROW EXECUTE ', ' FOR EACH ROW WHEN (old.agencia_id = ''00000000-0000-0000-0000-0000000000b7''::uuid) EXECUTE ');
+    end if;
+    if n = d or left(n, 15) <> 'CREATE TRIGGER ' then raise exception 'zzz405: definição inesperada do gatilho %.', g; end if;
+    execute 'CREATE OR REPLACE TRIGGER ' || substr(n, 16);
+    if position('agencia_id' in (select pg_get_triggerdef(t.oid) from pg_trigger t
+                                  where t.tgrelid = 'public.clientes'::regclass and t.tgname = g)) = 0 then
+      raise exception 'zzz405: o gatilho % não recebeu o WHEN.', g;
+    end if;
+  end loop;
 end $$;
 
 -- ===== 9) storage: logos dos clientes da parceira =====

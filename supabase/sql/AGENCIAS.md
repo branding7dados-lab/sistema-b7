@@ -234,6 +234,21 @@ ou invoker que ele chama, inclusive gatilho — e cite `auth.uid()` falha com 42
 
 ---
 
+**Mudanças de acesso da etapa 3 para a parceira (explicar antes do merge):**
+- `zz_trava_exclusao_cliente` (gatilho de `clientes`, `_clientes_trava_exclusao` → `limite_admin`): ganha
+  `WHEN (old.agencia_id = B7)` (`zzz405`, seção 8). Cliente da B7: exatamente como antes (a trava do super admin sobre
+  os admins da B7 continua). Cliente da parceira: não passa por essa trava — antes a guarda de `limite_admin` dava 42501
+  e a parceira não conseguia excluir o próprio cliente. Ela continua só alcançando os clientes dela (`agencia_camada`), e
+  a tela dela já não consulta `limite_admin`.
+- `exigir_nivel(text, integer)`, `_posso_gerir_cliente(uuid)` e `meu_papel_cliente(uuid)`: sem a guarda
+  `exige_nao_parceira` e em `agencias_funcoes_sem_guarda` (`zzz406`, 2c). As três só olham QUEM CHAMA (o nível dele no
+  módulo — por agência desde a `zzz402` —, se é admin/dono do cliente, o papel dele no cliente) e devolvem void/booleano/
+  papel. Sem isso, o gatilho `zz_trava_nivel` recusava a parceira ao gravar o próprio cliente e a Equipe do portal da
+  parceira (RPC liberada) dava 42501. As 80 RPCs que chamam `exigir_nivel` continuam com a guarda delas: a parceira não
+  passa a chamar nenhuma.
+- `_cliente_avisar_b7`: o 6º argumento de `_acesso_notificar` (a chave de `eventos_dominio`, NOT NULL) passa de null a um
+  uuid novo por aviso — antes todo aviso de mudança de papel dava 23502 (também na B7).
+
 ## O que `agencias_verificar()` confere
 
 Chamada como postgres pelo passo "Verificar isolamento das agências" do workflow `sql` (e no fim do

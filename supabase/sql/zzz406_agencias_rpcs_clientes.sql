@@ -21,12 +21,15 @@
 --      agencias_dono) passa a rodar só para quem não é de parceira, como a auditoria de exclusão da zzz405.
 --  2b) nas mesmas quatro, auth.uid() vira public.agencias_uid() (o agencias_dono não tem USAGE em auth) e, se a zzz404
 --      as deixou do postgres por 'usa auth.*', voltam ao agencias_dono; sobrando outro auth.* no corpo, a migração volta.
---  2c) _posso_gerir_cliente(uuid) e meu_papel_cliente(uuid), que as liberadas chamam: a guarda da zzz399 sai e elas
---      entram em agencias_funcoes_sem_guarda (o portal/admin da parceira levava 42501 dentro da RPC liberada).
+--  2c) _posso_gerir_cliente(uuid) e meu_papel_cliente(uuid), que as liberadas chamam, e exigir_nivel(text, integer), que
+--      o gatilho zz_trava_nivel (clientes e outras 12 tabelas) chama: a guarda da zzz399 sai e elas entram em
+--      agencias_funcoes_sem_guarda (a parceira levava 42501 dentro da RPC liberada / ao gravar o próprio cliente).
 --   3) cliente_cadastro_pessoas(): a guarda sai, a lista passa a filtrar p.agencia_id = public.minha_agencia() e a
 --      função entra em agencias_funcoes_sem_guarda ('filtra por agência'). Continua do agencias_dono.
 --   4) _cliente_avisar_b7(uuid, text, text): avisa os eh_admin da agência do cliente (não mais "todos os eh_admin").
 --      A b7-auth a chama sem sessão (service role): dentro do agencias_dono ela não acharia o cliente da parceira.
+--      O 6º argumento de _acesso_notificar (vira a chave NOT NULL de eventos_dominio) deixa de ser null: um uuid novo por
+--      aviso (antes todo aviso dava 23502).
 --      Volta para o postgres (exceção "chamada sem sessão pela b7-auth ...") com o execute do agencias_dono
 --      (cliente_definir_papel a chama).
 --   5) agencias_verificar(): a checagem estrutural da guarda (plpgsql) aceita também a linha do item 2 — primeira
@@ -210,11 +213,12 @@ end $$;
 -- _posso_gerir_cliente(uuid) (cliente_pessoas e cliente_definir_papel: "sou admin ou dono deste cliente") e
 -- meu_papel_cliente(uuid) (o papel de QUEM CHAMA no cliente) são security definer que authenticated executa: a zzz399
 -- lhes deu a guarda exige_nao_parceira(), e o portal/admin da parceira levava 42501 ("Recurso não liberado...") dentro
--- da RPC já liberada. A guarda sai (contagem exata) e elas entram em agencias_funcoes_sem_guarda: só devolvem um
+-- da RPC já liberada. exigir_nivel(text, integer): o mesmo, no gatilho zz_trava_nivel, quando a parceira grava o próprio
+-- cliente; ela só confere o nível de quem chama (void) e continua valendo para a equipe da parceira. A guarda sai (contagem exata) e elas entram em agencias_funcoes_sem_guarda: só devolvem um
 -- booleano/papel sobre quem chama, e as RPCs que as chamam já exigem cliente da agência (agencias:cliente).
 do $$
 declare
-  ajud constant text[] := array['public._posso_gerir_cliente(uuid)', 'public.meu_papel_cliente(uuid)'];
+  ajud constant text[] := array['public._posso_gerir_cliente(uuid)', 'public.meu_papel_cliente(uuid)', 'public.exigir_nivel(text, integer)'];
   linha_sql constant text := 'select public.exige_nao_parceira(); /* agencias */' || chr(10);
   a text; o oid; s text; d text; lang text;
 begin
@@ -244,7 +248,9 @@ begin
       raise notice 'zzz406: % sem a guarda velha', a;
     end if;
     insert into public.agencias_funcoes_sem_guarda (assinatura, motivo)
-    values (a, 'ajudante das RPCs liberadas (zzz406): diz só o papel de quem chama no cliente')
+    values (a, case when a = 'public.exigir_nivel(text, integer)'
+                    then 'zzz406: checa o nível de QUEM CHAMA no módulo (void; nivel_modulo por agência, zzz402); o gatilho zz_trava_nivel a chama'
+                    else 'ajudante das RPCs liberadas (zzz406): diz só o papel de quem chama no cliente' end)
     on conflict (assinatura) do update set motivo = excluded.motivo;
   end loop;
 end $$;
@@ -315,6 +321,25 @@ begin
     execute replace(d, s, n);
     if position('zzz406: agência do cliente' in (select prosrc from pg_proc where oid = f)) = 0 then
       raise exception 'zzz406: _cliente_avisar_b7 não recebeu o filtro de agência.';
+    end if;
+  end if;
+  -- _acesso_notificar (corpo só no banco real) monta a chave de eventos_dominio (NOT NULL, única) com o 6º argumento
+  -- (o "pedido"/alvo: os outros chamadores passam o id do lead/pedido); daqui ia null e todo aviso dava 23502. Passa um
+  -- uuid novo por aviso (único: dois avisos nunca colidem na chave); o cliente continua em dados.client_id.
+  s := (select prosrc from pg_proc where oid = f);
+  if position('zzz406: chave do aviso' in s) = 0 then
+    if (select count(*) from regexp_matches(s, '(_acesso_notificar\([^;]*''#/cliente/''[[:space:]]*\|\|[[:space:]]*[[:alnum:]_]+,[[:space:]]*)null([[:space:]]*,)', 'gi')) <> 1 then
+      raise exception 'zzz406: não achei o null do pedido na chamada de _acesso_notificar em _cliente_avisar_b7.';
+    end if;
+    n := regexp_replace(s, '(_acesso_notificar\([^;]*''#/cliente/''[[:space:]]*\|\|[[:space:]]*[[:alnum:]_]+,[[:space:]]*)null([[:space:]]*,)',
+                        '\1gen_random_uuid() /* zzz406: chave do aviso */\2', 'i');
+    d := pg_get_functiondef(f);
+    if (length(d) - length(replace(d, s, ''))) / length(s) <> 1 then
+      raise exception 'zzz406: definição inesperada de _cliente_avisar_b7 (chave).';
+    end if;
+    execute replace(d, s, n);
+    if position('zzz406: chave do aviso' in (select prosrc from pg_proc where oid = f)) = 0 then
+      raise exception 'zzz406: _cliente_avisar_b7 não recebeu a chave do aviso.';
     end if;
   end if;
   insert into public.agencias_funcoes_dono_postgres (funcao, motivo)

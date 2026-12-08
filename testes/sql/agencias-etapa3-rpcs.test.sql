@@ -252,6 +252,9 @@ begin
   assert (select motivo from agencias_funcoes_sem_guarda where assinatura = 'public.cliente_cadastro_pessoas()') = 'filtra por agência',
     'cliente_cadastro_pessoas em agencias_funcoes_sem_guarda';
   assert pg_temp.dono('public._cliente_avisar_b7(uuid,text,text)') = 'postgres', '_cliente_avisar_b7 do postgres';
+  assert (select count(*) from regexp_matches((select prosrc from pg_proc where oid = 'public._cliente_avisar_b7(uuid,text,text)'::regprocedure),
+                                              ', gen_random_uuid\(\) /\* zzz406: chave do aviso \*/, ', 'g')) = 1,
+    '_cliente_avisar_b7 passa um uuid (não null) como pedido de _acesso_notificar';
   assert (select motivo from agencias_funcoes_dono_postgres where funcao = 'public._cliente_avisar_b7(uuid,text,text)'::regprocedure)
          like 'chamada sem sessão%', '_cliente_avisar_b7: exceção "chamada sem sessão"';
   assert has_function_privilege('agencias_dono', 'public._cliente_avisar_b7(uuid,text,text)', 'execute'),

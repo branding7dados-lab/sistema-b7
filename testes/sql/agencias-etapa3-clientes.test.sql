@@ -84,6 +84,19 @@ alter function public._auditar_cliente_excluido() owner to agencias_dono;
 drop trigger if exists zz_auditar_cliente on public.clientes;
 create trigger zz_auditar_cliente after delete on public.clientes
   for each row execute function public._auditar_cliente_excluido();
+-- _clientes_trava_exclusao (corpo só no banco real): a trava do super admin via limite_admin, que tem a guarda da zzz399
+-- (aqui: recusa toda parceira, como a guarda). Com o WHEN B7 da zzz405, a parceira exclui o cliente dela.
+create or replace function public._clientes_trava_exclusao()
+ returns trigger language plpgsql security definer set search_path to 'public' as $$
+begin
+  perform public.exige_nao_parceira();
+  return old;
+end $$;
+revoke all on function public._clientes_trava_exclusao() from public, anon, authenticated;
+alter function public._clientes_trava_exclusao() owner to agencias_dono;
+drop trigger if exists zz_trava_exclusao_cliente on public.clientes;
+create trigger zz_trava_exclusao_cliente before delete on public.clientes
+  for each row execute function public._clientes_trava_exclusao();
 -- o portal só lê o próprio cliente (no esboço as permissivas de clientes são "true")
 -- (não precisa: o portal é livre na camada; o teste só confere que a camada não o corta)
 
@@ -412,6 +425,8 @@ begin
     'reaplicada: uma guarda só';
   assert (select count(*) from pg_trigger where tgrelid = 'public.clientes'::regclass and tgname = 'zz_auditar_cliente'
            and pg_get_triggerdef(oid) like '%agencia_id%') = 1, 'reaplicada: auditoria com o WHEN';
+  assert (select count(*) from pg_trigger where tgrelid = 'public.clientes'::regclass and tgname = 'zz_trava_exclusao_cliente'
+           and pg_get_triggerdef(oid) like '%WHEN ((old.agencia_id = %b7''::uuid))%') = 1, 'reaplicada: trava de exclusão com o WHEN B7';
   perform set_config('teste.uid', '', false);
   v := public.agencias_verificar();
   assert (v ->> 'ok')::boolean and not v ? 'erro', 'agencias_verificar: ' || v::text;
