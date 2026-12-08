@@ -24,9 +24,13 @@ const SESSOES = {
   admin: { id: 'u1', username: 'bruna', nome: 'Bruna', papel: 'admin', estado: 'ativa', eh_admin: true, superadmin: 'super', empresas: [], funcao: null, funcoes_extra: [], modulos: TODOS, niveis: null, acoes: null },
   equipe: { id: 'u3', username: 'davi', nome: 'Davi', papel: 'designer', estado: 'ativa', eh_admin: false, superadmin: null, empresas: [], funcao: 'designer', funcoes_extra: [],
     modulos: ['clientes', 'design', 'calendario', 'kanban'], niveis: null, acoes: null },
-  parceira: { id: 'p1', username: 'ana', nome: 'Ana', papel: 'admin', estado: 'ativa', eh_admin: true, superadmin: 'super', empresas: [], funcao: null, funcoes_extra: [], modulos: [], niveis: null, acoes: null }
+  parceira: { id: 'p1', username: 'ana', nome: 'Ana', papel: 'admin', estado: 'ativa', eh_admin: true, superadmin: 'super', empresas: [], funcao: null, funcoes_extra: [], modulos: [], niveis: null, acoes: null },
+  /* os mesmos de agencias-tela.test.mjs: administrador da B7 sem Super admin e coordenador */
+  adminB7: { id: 'u1', username: 'bruna', nome: 'Bruna', papel: 'admin', estado: 'ativa', eh_admin: true, superadmin: null, empresas: [], funcao: null, funcoes_extra: [], modulos: TODOS, niveis: null, acoes: null },
+  coordenador: { id: 'u2', username: 'cora', nome: 'Cora', papel: 'coordenador', estado: 'ativa', eh_admin: false, superadmin: null, empresas: [], funcao: 'coordenador', funcoes_extra: [],
+    modulos: TODOS.filter(m => !['lixeira', 'equipe', 'site'].includes(m)), niveis: null, acoes: null }
 };
-const AGENCIA = { admin: B7AG, equipe: B7AG, parceira: PARC };
+const AGENCIA = { admin: B7AG, equipe: B7AG, parceira: PARC, adminB7: B7AG, coordenador: B7AG };
 const nav = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
 
 async function entrar(pg) {
@@ -154,6 +158,127 @@ const APELIDOS = { seguranca: 'conta', abertura: 'aparencia', aparelho: 'apps', 
   ok(igual(await painelVisivel(pg), ['super-limites']) && !!(await pg.$('[data-painel="super-limites"] .cfg-hospede[data-hospede="super:seguranca"][data-montado]')),
     'celular: ?s=super-seguranca abre Limites e segurança já em Segurança');
   ok(await pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'celular: a seção cabe na tela');
+  await ctx.close(); }
+
+/* ================================================================ tarefa 2: visual */
+const visivel = (pg, sel) => pg.$eval(sel, e => !!e.offsetParent).catch(() => false);
+/* o campo vem readonly (contra o preenchimento automático) até ganhar foco: escreve como a pessoa */
+const buscar = (pg, v) => pg.evaluate(t => { const i = document.querySelector('#cfg-q'); i.value = t; i.dispatchEvent(new Event('input', { bubbles: true })); }, v);
+
+/* ------------------------------------------------------------ 2a. destaques no topo da seção */
+{ const { ctx, pg } = await abrir('admin', { larg: 1600, alt: 1000 });
+  await irCfg(pg, 'equipe');
+  const pri = await pg.$eval('[data-painel="equipe"] .cfg-painel-corpo', c => c.firstElementChild && c.firstElementChild.className).catch(() => '');
+  ok(/cfg-destaque/.test(pri), '2a. equipe começa com os destaques (' + pri + ')');
+  ok(!!(await pg.$('[data-painel="equipe"] .cfg-destaque .cfg-dest [data-recado]')) && !!(await pg.$('[data-painel="equipe"] .cfg-destaque .cfg-dest [data-comunicado]')),
+    '2a. Recado fixo e Enviar comunicado estão nos cartões de destaque');
+  await pg.click('[data-painel="equipe"] .cfg-destaque [data-recado]', { timeout: 3000 }).catch(() => null); await pg.waitForTimeout(600);
+  const modal = await pg.$eval('.fundo-modal:not(.saindo)', m => m.textContent).catch(() => '');
+  ok(/[Rr]ecado/.test(modal), '2a. "Escrever" abre a janela do recado como antes');
+
+  /* ------------------------------------------------------------ 2b. nada de segurança em Mais opções */
+  const mais = await pg.$$eval('.cfg-mais .cfg-l', l => l.map(e => e.textContent));
+  const nMais = await pg.$$eval('.cfg-mais', l => l.length);
+  ok(nMais > 0, '2b. há seções com "Mais opções" (' + nMais + ')');
+  const ruins = mais.filter(t => /senha|2 etapas|sess(õ|o)es|permiss|manuten/i.test(t));
+  ok(!ruins.length, '2b. nenhum ajuste de segurança em "Mais opções" (' + ruins.join(' | ') + ')');
+  await ctx.close(); }
+
+/* ------------------------------------------------------------ 2c. largura máxima: o botão perto do texto */
+{ const { ctx, pg } = await abrir('admin', { larg: 1600, alt: 1000 });
+  await irCfg(pg, 'equipe');
+  const larg = await pg.$eval('[data-painel="equipe"]', e => e.getBoundingClientRect().width);
+  ok(larg <= 720, '2c. a seção tem no máximo 720px numa janela de 1600px (' + Math.round(larg) + ')');
+  const dist = await pg.$eval('[data-painel="equipe"] [data-sessoes]', l => {
+    const fim = Math.max(...Array.from(l.querySelectorAll('.cfg-l-tx b, .cfg-l-tx small')).map(e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().right; }));
+    return l.querySelector('.cfg-acao').getBoundingClientRect().left - fim;
+  });
+  ok(dist < 400, '2c. do fim do texto ao botão: ' + Math.round(dist) + 'px (< 400)');
+  await ctx.close(); }
+
+/* ------------------------------------------------------------ 2d. busca */
+{ const { ctx, pg } = await abrir('admin', { larg: 1600, alt: 1000 });
+  await pg.evaluate(() => localStorage.removeItem('b7_pref_cfg_grupos'));
+  await irCfg(pg, 'conta');
+  ok(!(await visivel(pg, '.cfg-nav [data-secao="super-uso"]')), '2d. Super admin começa fechado');
+  await buscar(pg, 'backup'); await pg.waitForTimeout(300);
+  ok(await visivel(pg, '[data-exportar]'), '2d. "backup" com Super admin fechado mostra Exportar backup');
+  ok(await visivel(pg, '.cfg-nav [data-secao="super-uso"]'), '2d. o grupo fechado abre enquanto há termo');
+  await buscar(pg, ''); await pg.waitForTimeout(300);
+  ok(!(await visivel(pg, '.cfg-nav [data-secao="super-uso"]')), '2d. sem termo, o grupo volta a fechar');
+  await buscar(pg, 'comunicado'); await pg.waitForTimeout(300);
+  ok(await visivel(pg, '[data-comunicado]') && !(await visivel(pg, '[data-sessoes]')), '2d. os destaques entram na busca como qualquer linha');
+  await buscar(pg, 'banco de dados'); await pg.waitForTimeout(300);
+  ok(await pg.$eval('[data-painel="saude"] .cfg-mais', d => d.open).catch(() => null) === true && await visivel(pg, '[data-verificar-banco]'),
+    '2d. "Mais opções" abre sozinho onde há resultado');
+  await buscar(pg, ''); await pg.waitForTimeout(300);
+  ok(await pg.$eval('[data-painel="saude"] .cfg-mais', d => d.open).catch(() => null) === false, '2d. sem termo, "Mais opções" fecha de novo');
+  await buscar(pg, 'zzzz'); await pg.waitForTimeout(300);
+  ok(await visivel(pg, '.cfg-nada') && /Nenhum ajuste com esse nome\./.test(await pg.$eval('.cfg-nada', e => e.textContent)), '2d. "zzzz" mostra "Nenhum ajuste com esse nome."');
+  await ctx.close(); }
+
+/* ------------------------------------------------------------ 2e/2f. celular: lista → seção → voltar, sem corte no topo */
+{ const { ctx, pg } = await abrir('admin', { larg: 390, alt: 844 });
+  await irCfg(pg);
+  ok(await visivel(pg, '.cfg-nav [data-secao="equipe"]'), '2e. celular abre na lista');
+  await pg.evaluate(() => { document.getElementById('painel-dashboard').scrollTop = 400; });
+  await pg.click('.cfg-nav [data-secao="equipe"]'); await pg.waitForTimeout(900);
+  ok(igual(await painelVisivel(pg), ['equipe']) && await visivel(pg, '[data-painel="equipe"]'), '2e. abrir Equipe');
+  ok(await pg.evaluate(() => document.documentElement.scrollWidth <= 390), '2e. a seção cabe em 390px');
+  const cab = await pg.$eval('[data-painel="equipe"] .cfg-painel-cab', e => e.getBoundingClientRect().top);
+  ok(cab >= 0, '2f. o cabeçalho da seção aparece inteiro ao abrir, mesmo vindo de uma lista rolada (' + Math.round(cab) + ')');
+  await pg.evaluate(() => { document.getElementById('painel-dashboard').scrollTop = 99999; });
+  await pg.click('[data-cfg-voltar]'); await pg.waitForTimeout(900);
+  ok(await visivel(pg, '.cfg-nav [data-secao="equipe"]'), '2e. voltar leva à lista');
+  const tit = await pg.$eval('.cfg-titulo', e => e.getBoundingClientRect().top);
+  ok(tit >= 0, '2f. o título "Configurações" aparece inteiro ao voltar (' + Math.round(tit) + ')');
+  ok(await pg.evaluate(() => document.documentElement.scrollWidth <= 390), '2e. a lista cabe em 390px');
+  /* de novo, agora vindo da lista rolada até o fim */
+  await pg.evaluate(() => { document.getElementById('painel-dashboard').scrollTop = 99999; });
+  await pg.click('.cfg-nav [data-secao="saude"]'); await pg.waitForTimeout(900);
+  const cab2 = await pg.$eval('[data-painel="saude"] .cfg-painel-cab', e => e.getBoundingClientRect().top);
+  ok(cab2 >= 0, '2f. o cabeçalho de outra seção também aparece inteiro (' + Math.round(cab2) + ')');
+  await ctx.close(); }
+{ const { ctx, pg } = await abrir('admin', { larg: 1600, alt: 900 });
+  await irCfg(pg, 'equipe');
+  await pg.evaluate(() => { document.getElementById('painel-dashboard').scrollTop = 2000; });
+  await pg.click('.cfg-nav [data-secao="preferencias"]'); await pg.waitForTimeout(500);
+  const t = await pg.evaluate(() => [document.querySelector('.cfg-titulo').getBoundingClientRect().top, document.querySelector('[data-painel="preferencias"]').getBoundingClientRect().top]);
+  ok(t[0] >= 0 && t[1] >= 0, '2f. computador: trocar de seção rolado mostra o título e o primeiro cartão inteiros (' + t.map(Math.round) + ')');
+  await ctx.close(); }
+
+/* ------------------------------------------------------------ revisão 1: link antigo de uma parte rola até ela */
+for (const [larg, alt] of [[1360, 900], [390, 844]]) {
+  const { ctx, pg } = await abrir('admin', { larg, alt });
+  for (const [velho, novo] of [['seguranca', 'conta'], ['abertura', 'aparencia'], ['aparelho', 'apps'], ['agenda-equipe', 'equipe']]) {
+    if (larg < 700 && velho !== 'seguranca') continue;
+    /* trocar de seção dentro das Configurações passa pela troca suave (até 0,9 s) */
+    await irCfg(pg, velho); await pg.waitForTimeout(1300);
+    const r = await pg.evaluate(([n, v]) => { const a = document.querySelector('[data-painel="' + n + '"] [data-ancora="' + v + '"]'), sc = document.getElementById('painel-dashboard');
+      return a ? { top: a.getBoundingClientRect().top, alt: innerHeight, rol: sc.scrollTop, fim: sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2 } : null; }, [novo, velho]);
+    ok(!!r && r.rol > 0 && r.top >= 0 && (r.top < r.alt * 0.4 || r.fim), larg + 'px: ?s=' + velho + ' abre ' + novo + ' rolado até a parte (' + JSON.stringify(r) + ')');
+  }
+  await ctx.close();
+}
+
+/* ------------------------------------------------------------ revisão 2: Funções e a agenda onde estavam antes */
+for (const [p, tem] of [['adminB7', true], ['coordenador', false]]) {
+  const { ctx, pg } = await abrir(p);
+  await irCfg(pg);
+  const f = !!(await pg.$('[data-painel="pessoas"] .cfg-hospede[data-parte="funcoes"]')), a = !!(await pg.$('[data-painel="equipe"] [data-eq-agenda]'));
+  ok(f === tem && a === tem, p + ': Funções em Pessoas e acessos e a agenda em Equipe ' + (tem ? 'continuam' : 'continuam ausentes, como antes') + ' (funções ' + f + ', agenda ' + a + ')');
+  await ctx.close();
+}
+
+/* ------------------------------------------------------------ revisão 3: celular, lista segue cfg_grupos */
+{ const { ctx, pg } = await abrir('admin', { larg: 390, alt: 844 });
+  await pg.evaluate(() => { localStorage.removeItem('b7_pref_cfg_grupos'); localStorage.setItem('b7_pref_cfg_aba', JSON.stringify('super-uso')); });
+  await irCfg(pg);
+  ok(!(await visivel(pg, '.cfg-nav [data-secao="super-uso"]')) && await visivel(pg, '.cfg-nav [data-secao="notificacoes"]'),
+    'revisão 3: celular, lista com Super admin fechado (padrão), mesmo com a última seção sendo de lá');
+  await pg.evaluate(() => { localStorage.setItem('b7_pref_cfg_grupos', JSON.stringify({ conta: false })); localStorage.setItem('b7_pref_cfg_aba', JSON.stringify('notificacoes')); location.hash = '#/'; });
+  await pg.waitForTimeout(400); await irCfg(pg);
+  ok(!(await visivel(pg, '.cfg-nav [data-secao="notificacoes"]')), 'revisão 3: celular, Sua conta fechado como guardado, mesmo sendo o grupo da última seção');
   await ctx.close(); }
 
 /* ------------------------------------------------------------ e. nenhum ajuste some */

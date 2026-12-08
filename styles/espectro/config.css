@@ -62,6 +62,32 @@ html[data-identidade="espectro"] .cfg-v2 .cfg-painel-corpo{display:flex;flex-dir
 html[data-identidade="espectro"] .cfg-v2 .cfg-painel-corpo > *{margin:0;}
 html[data-identidade="espectro"] .cfg-v2.cfg-procurando .cfg-painel + .cfg-painel{margin-top:16px;}
 
+/* redesenho: conteúdo com largura máxima (o botão fica perto do texto); a busca acompanha a borda do conteúdo */
+html[data-identidade="espectro"] .cfg-v2 .cfg-painel{max-width:720px;}
+@media (min-width:1024px){ html[data-identidade="espectro"] .cfg-v2 .cfg-grade{max-width:calc(240px + 24px + 720px);} }
+html[data-identidade="espectro"] .cfg-v2 [data-ancora]{scroll-margin-top:16px;}
+/* destaques: os ajustes mais usados da seção em cartões no topo */
+html[data-identidade="espectro"] .cfg-v2 .cfg-destaque{display:grid;grid-template-columns:repeat(auto-fit,minmax(14em,1fr));gap:16px;}
+html[data-identidade="espectro"] .cfg-v2 :is(.cfg-destaque, .cfg-dest, .cfg-mais)[hidden]{display:none !important;}
+html[data-identidade="espectro"] .cfg-v2 .cfg-dest{display:flex;flex-direction:column;min-width:0;border-radius:22px;background:var(--card);border:1px solid var(--esp-cartao-borda);box-shadow:var(--sh-2);
+  transition:border-color .18s;}
+html[data-identidade="espectro"] .cfg-v2 .cfg-dest:has(> button.cfg-l:hover){border-color:var(--esp-v,#7328A5);}
+html[data-identidade="espectro"] .cfg-v2 .cfg-painel .cfg-dest > .cfg-l{flex:1;flex-direction:column;align-items:flex-start;gap:14px;padding:20px;border-top:0;border-radius:22px;}
+html[data-identidade="espectro"] .cfg-v2 .cfg-painel .cfg-dest .cfg-l-tx{flex:1 1 auto;width:100%;padding-right:20px;box-sizing:border-box;}
+html[data-identidade="espectro"] .cfg-v2 .cfg-painel .cfg-dest .cfg-l-tx b{font-size:16px;}
+html[data-identidade="espectro"] .cfg-v2 .cfg-painel .cfg-dest .cfg-seta{position:absolute;top:22px;right:20px;}
+html[data-identidade="espectro"] .cfg-v2 .cfg-painel .cfg-dest :is(.cfg-sel, .cfg-seg){width:100%;max-width:100%;min-width:0;box-sizing:border-box;}
+html[data-identidade="espectro"] .cfg-v2 .cfg-painel .cfg-dest .cfg-l-abaixo{padding:0 20px 20px;}
+/* "Mais opções": o raro e o técnico, fechado no fim da seção */
+html[data-identidade="espectro"] .cfg-v2 .cfg-mais{display:flex;flex-direction:column;gap:16px;}
+html[data-identidade="espectro"] .cfg-v2 .cfg-mais summary{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;padding:6px 12px;margin-left:12px;border-radius:12px;list-style:none;cursor:pointer;
+  font-size:13px;color:var(--ink-3);transition:color .18s, background-color .18s;}
+html[data-identidade="espectro"] .cfg-v2 .cfg-mais summary::-webkit-details-marker{display:none;}
+html[data-identidade="espectro"] .cfg-v2 .cfg-mais summary::after{content:"";width:6px;height:6px;margin-top:-3px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);transition:transform .18s;}
+html[data-identidade="espectro"] .cfg-v2 .cfg-mais[open] summary::after{margin-top:3px;transform:rotate(-135deg);}
+html[data-identidade="espectro"] .cfg-v2 .cfg-mais summary:hover{color:var(--ink);background:var(--suave);}
+html[data-identidade="espectro"] .cfg-v2 .cfg-mais summary:focus-visible{outline:none;box-shadow:0 0 0 3px rgba(var(--esp-v-rgb,115,40,165),.3);}
+
 /* grupo = cartão */
 html[data-identidade="espectro"] .cfg-v2 .cfg-g{display:flex;flex-direction:column;margin:0;padding:24px;border-radius:26px;box-sizing:border-box;
   background:var(--card);border:1px solid var(--esp-cartao-borda);box-shadow:var(--sh-2);animation:none;}
@@ -294,6 +320,9 @@ html[data-identidade="espectro"][data-theme="dark"] .cfg-v2 .cfg-hospede .lu6-g.
   html[data-identidade="espectro"] .cfg-v2 .cfg-painel .cfg-l{gap:14px;flex-wrap:wrap;}
   html[data-identidade="espectro"] .cfg-v2 .cfg-painel .cfg-l-tx{flex:1 1 160px;}
   html[data-identidade="espectro"] .cfg-v2 .cfg-sel{min-width:0;max-width:100%;}
+  html[data-identidade="espectro"] .cfg-v2 .cfg-destaque{gap:12px;}
+  html[data-identidade="espectro"] .cfg-v2 .cfg-painel .cfg-dest > .cfg-l{gap:10px;padding:16px 18px;}
+  html[data-identidade="espectro"] .cfg-v2 .cfg-painel .cfg-dest .cfg-seta{top:18px;right:18px;}
   html[data-identidade="espectro"] .cfg-v2 .cfg-seg.cfg-temas{gap:8px;}
   html[data-identidade="espectro"] .cfg-v2 .cfg-temas button{padding:8px;border-radius:18px;}
   html[data-identidade="espectro"] .cfg-v2 .cfg-temas button.on{padding:7px;}
@@ -304,10 +333,11 @@ html[data-identidade="espectro"][data-theme="dark"] .cfg-v2 .cfg-hospede .lu6-g.
 }
 
 /* ---------------------------------------------------------------- escuro: cartões em vidro, como no Panorama */
-html[data-identidade="espectro"][data-theme="dark"] .cfg-v2 :is(.cfg-g:not(.cfg-meu-perfil), .cfg-busca),
+html[data-identidade="espectro"][data-theme="dark"] .cfg-v2 :is(.cfg-g:not(.cfg-meu-perfil), .cfg-busca, .cfg-dest),
 html[data-identidade="espectro"][data-theme="dark"] .cfg-meu-perfil :is(.pf-cartao, .pf-grupo),
 html[data-identidade="espectro"][data-theme="dark"] .cfg-v2 .cfg-hospede :is(.lu5-bloco, .lu4-grade, .lu6-g){
   background:rgba(255,255,255,.06);border-color:var(--esp-cartao-borda);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);}
 html[data-identidade="espectro"][data-theme="dark"] .cfg-v2 .cfg-temas button{background:rgba(255,255,255,.04);border-color:var(--borda);}
 html[data-identidade="espectro"][data-theme="dark"] .cfg-v2 .cfg-temas button.on{border-color:var(--acento);}
 html[data-identidade="espectro"][data-theme="dark"] .cfg-v2 .cfg-sel{background-color:rgba(255,255,255,.06);}
+html[data-identidade="espectro"][data-theme="dark"] .cfg-v2 .cfg-dest:has(> button.cfg-l:hover){border-color:var(--acento);}

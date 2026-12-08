@@ -2365,10 +2365,29 @@ B7.Dashboard = (function () {
       const partes = [x].concat(PARTES.filter(y => CFG_APELIDO[y[0]] === x[0])).filter(y => y[6]);
       if (!CFG_JUNTA[x[0]] || !partes.length) return x;
       const hosp = partes.filter(ehHosp);
-      const corpo = (hosp.length > 1 ? seletor('parte', hosp[0][0], hosp.map(y => [y[0], CFG_PARTE_CURTA[y[0]] || y[1]])) : '') + partes.map(y => y[6]).join('');
+      /* .cfg-ancora marca onde começa cada parte juntada (o link antigo rola até ela) */
+      const corpo = (hosp.length > 1 ? seletor('parte', hosp[0][0], hosp.map(y => [y[0], CFG_PARTE_CURTA[y[0]] || y[1]])) : '') +
+        partes.map(y => (y === x ? '' : '<i class="cfg-ancora" data-ancora="' + y[0] + '"></i>') + y[6]).join('');
       return [x[0], CFG_JUNTA[x[0]], x[2], x[3], partes.length > 1 ? partes.map(y => y[1]).join(' · ') : partes[0][4], x[5], corpo, x[7]];
     }).filter(x => x[6]);
     const BLOCOS = [['conta', 'Sua conta'], ['equipe', 'Equipe'], ['sistema', 'Sistema'], ['super', 'Super admin']];
+    /* redesenho: até 3 ajustes mais usados de cada seção sobem para cartões no topo
+       (a linha é achada pelo atributo que já tem; a que não existir para a pessoa é ignorada) */
+    const CFG_DESTAQUE = {
+      preferencias: ['[data-sel="inicio"]', '[data-grupo="cal_vista"]'],
+      apps: ['[data-ir="#/tv"]', '[data-novidades]'],
+      equipe: ['[data-recado]', '[data-comunicado]', '[data-ver-como]'],
+      'sis-equipe': ['[data-aparencia]', '[data-textos]', '[data-novidades-adm]'],
+      saude: ['[data-saude]', '[data-medico]', '[data-uso-ia]']
+    };
+    /* o raro ou técnico vai para "Mais opções" no fim da seção (pelo título do grupo). Nunca segurança */
+    const CFG_MAIS = {
+      preferencias: ['Filtros'],
+      apps: ['Diagnóstico'],
+      equipe: ['Ver como a equipe vê'],
+      'sis-equipe': ['Painel de TV', 'Integrações'],
+      saude: ['Servidor']
+    };
     const qsCfg = new URLSearchParams((location.hash.split('?')[1]) || '');
     const pedidaBruta = qsCfg.get('s') === 'super' ? 'super-painel' : qsCfg.get('s');
     const pedida = pedidaBruta && novoId(pedidaBruta);
@@ -2380,6 +2399,7 @@ B7.Dashboard = (function () {
     /* grupos que fecham: a escolha fica no aparelho; Super admin começa fechado */
     const gruposAbertos = Object.assign({ conta: true, equipe: true, sistema: true, super: false }, B7.pref.ler('cfg_grupos', {}) || {});
     const dentro = !!pedida && SECOES.some(x => x[0] === pedida);
+    const largoCfg = !!(window.matchMedia && window.matchMedia('(min-width:1024px)').matches);
     const secDe = id => SECOES.find(x => x[0] === id);
     /* Espectro: "Você › Perfil" acima do título (quadros Config-*) */
     const trilhaCfg = id => { const s = secDe(id); return s ? esc(((BLOCOS.find(b => b[0] === s[5]) || [])[1] || '') + ' › ' + s[1]) : ''; };
@@ -2397,7 +2417,8 @@ B7.Dashboard = (function () {
           if (!lista.length) return '';
           /* zzz243: --k = posição no degradê da B7 (violeta → magenta) */
           const kDe = x => (SECOES.length > 1 ? SECOES.indexOf(x) / (SECOES.length - 1) : 0).toFixed(3);
-          const aberto = !!gruposAbertos[b] || lista.some(x => x[0] === abaAtual);
+          /* no celular a lista vem antes da seção: vale só a escolha guardada */
+          const aberto = !!gruposAbertos[b] || (largoCfg && lista.some(x => x[0] === abaAtual));
           return '<p class="cfg-nav-g"><button type="button" class="cfg-nav-gb" data-cfg-grupo="' + b + '" aria-expanded="' + aberto + '">' + rot +
             '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></p><div class="cfg-nav-lista"' + (aberto ? '' : ' hidden') + '>' + lista.map(x =>
             '<button type="button" class="cfg-nav-i' + (x[0] === abaAtual ? ' on' : '') + '" data-secao="' + x[0] + '" style="--k:' + kDe(x) + '"' + (x[0] === abaAtual ? ' aria-current="page"' : '') + '>' +
@@ -2413,8 +2434,40 @@ B7.Dashboard = (function () {
       '</div></div>' +
     '</div>';
 
+    /* redesenho: destaques e "Mais opções" mudam de lugar no DOM antes de ligar os eventos */
+    painel().querySelectorAll('.cfg-ancora').forEach(a => { const nx = a.nextElementSibling; if (nx && !nx.dataset.ancora) nx.dataset.ancora = a.dataset.ancora; a.remove(); });
+    painel().querySelectorAll('[data-painel]').forEach(pn => {
+      const corpo = pn.querySelector('.cfg-painel-corpo'), id = pn.dataset.painel;
+      /* grupo que ficou sem linha sai; a marca da parte passa para o vizinho */
+      const tirarVazio = g => { if (!g || !g.classList.contains('cfg-g') || g.querySelector('.cfg-lista > *')) return;
+        const nx = g.nextElementSibling; if (g.dataset.ancora && nx && !nx.dataset.ancora) nx.dataset.ancora = g.dataset.ancora; g.remove(); };
+      const linhas = (CFG_DESTAQUE[id] || []).map(sl => { const e = corpo.querySelector(sl); return e && e.closest('.cfg-l'); })
+        .filter((l, i, a) => l && !l.closest('.cfg-hospede') && a.indexOf(l) === i).slice(0, 3);
+      if (linhas.length) {
+        const dest = document.createElement('div'); dest.className = 'cfg-destaque';
+        linhas.forEach(l => {
+          const g = l.closest('.cfg-g'), ab = l.nextElementSibling, c = document.createElement('div');
+          c.className = 'cfg-dest'; c.appendChild(l);
+          if (ab && ab.classList.contains('cfg-l-abaixo')) c.appendChild(ab);
+          dest.appendChild(c); tirarVazio(g);
+        });
+        corpo.insertBefore(dest, corpo.firstChild);
+      }
+      const titulos = CFG_MAIS[id] || [];
+      const gs = Array.from(corpo.querySelectorAll(':scope > .cfg-g')).filter(g => titulos.includes(((g.querySelector('.cfg-g-t') || {}).textContent || '').trim()));
+      if (gs.length) {
+        const mais = document.createElement('details'); mais.className = 'cfg-mais';
+        mais.innerHTML = '<summary>Mais opções</summary>';
+        gs.forEach(g => { const nx = g.nextElementSibling; if (g.dataset.ancora && nx && !nx.dataset.ancora) nx.dataset.ancora = g.dataset.ancora; mais.appendChild(g); });
+        corpo.appendChild(mais);
+      }
+    });
+
     ligar();
     const p = painel();
+    /* topo sem corte: outra seção (ou a lista) abre do alto, não na rolagem da anterior */
+    if (abrirConfig.hash !== location.hash) p.scrollTop = 0;
+    abrirConfig.hash = location.hash;
     p.querySelectorAll('[data-abrir-perfil]').forEach(b => b.onclick = () => irSecao('conta'));
     if (B7.Pacotes) p.querySelectorAll('[data-pacotes]').forEach(el => B7.Pacotes.montar(el));
     if (B7.Agencias) p.querySelectorAll('[data-agencias]').forEach(el => B7.Agencias.montar(el));
@@ -2483,13 +2536,22 @@ B7.Dashboard = (function () {
       const tr = p.querySelector('[data-cfg-trilha]'); if (tr) tr.innerHTML = trilhaCfg(id);
       p.querySelectorAll('.cfg-nav-i').forEach(b => { const on = b.dataset.secao === id; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
       try { history.replaceState(history.state, '', '#/config?s=' + id); } catch (e) {}
+      abrirConfig.hash = location.hash;
+      p.scrollTop = 0; rolarParte(id, parte);
       requestAnimationFrame(() => p.querySelectorAll('.cfg-seg').forEach(x => moverPilula(x, false)));
     };
     p.querySelectorAll('.cfg-nav-i').forEach(b => b.onclick = () => irSecao(b.dataset.secao));
-    if (largo() || dentro) carregarHospede(abaAtual, parteAtual);
+    /* link antigo de uma parte juntada (?s=seguranca, abertura…): a seção abre rolada até ela */
+    function rolarParte(id, parte) {
+      const pn = p.querySelector('[data-painel="' + id + '"]'), a = pn && parte && parte !== id && pn.querySelector('[data-ancora="' + parte + '"]');
+      if (!a || a.classList.contains('cfg-hospede')) return;
+      const m = a.closest('.cfg-mais'); if (m) m.open = true;
+      requestAnimationFrame(() => a.scrollIntoView({ block: 'start' }));
+    }
+    if (largo() || dentro) { carregarHospede(abaAtual, parteAtual); rolarParte(abaAtual, parteAtual); }
     p.querySelectorAll('[data-cfg-grupo]').forEach(b => b.onclick = () => {
       const ls = b.parentNode.nextElementSibling, abrir = ls.hidden;
-      ls.hidden = !abrir; b.setAttribute('aria-expanded', String(abrir));
+      ls.hidden = !abrir; delete ls.dataset.buscaAbriu; b.setAttribute('aria-expanded', String(abrir));
       const o = B7.pref.ler('cfg_grupos', {}) || {}; o[b.dataset.cfgGrupo] = abrir; B7.pref.gravar('cfg_grupos', o);
     });
     const btVoltar = p.querySelector('[data-cfg-voltar]');
@@ -2738,23 +2800,39 @@ B7.Dashboard = (function () {
         let achou = 0;
         p.querySelectorAll('[data-painel]').forEach(pn => {
           let noPainel = 0;
-          pn.querySelectorAll('.cfg-g').forEach(g => {
+          pn.querySelectorAll('.cfg-g, .cfg-destaque').forEach(g => {
             const tituloBate = q && sem((g.querySelector('.cfg-g-t') || {}).textContent).includes(q);
             let visiveis = 0;
             g.querySelectorAll('.cfg-l').forEach(l => {
               const ok = !q || tituloBate || sem(l.textContent).includes(q);
               l.hidden = !ok; const ab = l.nextElementSibling;
               if (ab && ab.classList.contains('cfg-l-abaixo')) ab.hidden = !ok;
+              if (l.parentNode.classList.contains('cfg-dest')) l.parentNode.hidden = !ok;
               if (ok) visiveis++;
             });
             /* zzz245: cartão do perfil (sem linhas): vale o texto dele */
             if (!g.querySelector('.cfg-l') && q && sem(g.textContent).includes(q)) visiveis = 1;
             g.hidden = !!q && !visiveis; noPainel += visiveis;
           });
+          /* "Mais opções" abre sozinho onde há resultado e fecha de novo sem termo */
+          pn.querySelectorAll('.cfg-mais').forEach(m => {
+            const tem = !!m.querySelector('.cfg-g:not([hidden])');
+            m.hidden = !!q && !tem;
+            if (q && tem && !m.open) { m.open = true; m.dataset.buscaAbriu = '1'; }
+            else if (!q && m.dataset.buscaAbriu) { m.open = false; delete m.dataset.buscaAbriu; }
+          });
           pn.hidden = q ? !noPainel : pn.dataset.painel !== novoId(B7.pref.ler('cfg_aba', '') || abaAtual);
           achou += noPainel;
         });
         if (nada) nada.hidden = !q || !!achou;
+        /* grupo fechado da lista abre enquanto há termo */
+        p.querySelectorAll('.cfg-nav-lista').forEach(ls => {
+          const gb = ls.previousElementSibling && ls.previousElementSibling.querySelector('[data-cfg-grupo]');
+          if (q && ls.hidden) { ls.hidden = false; ls.dataset.buscaAbriu = '1'; }
+          else if (!q && ls.dataset.buscaAbriu) { ls.hidden = true; delete ls.dataset.buscaAbriu; }
+          else return;
+          if (gb) gb.setAttribute('aria-expanded', String(!ls.hidden));
+        });
         requestAnimationFrame(() => p.querySelectorAll('[data-painel]:not([hidden]) .cfg-seg').forEach(x => moverPilula(x, false)));
       };
       campoQ.addEventListener('input', procurar);
