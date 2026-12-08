@@ -4,7 +4,10 @@
 # NADA fica no banco. O json traz só contagens e NOMES (nome(args)) do resumo da zzz399 (zzz399.resultado),
 # mais "verificacao": o resultado de public.agencias_verificar() (zzz401) com tudo aplicado (só nomes e contagens),
 # mais "tempos": milissegundos de cada arquivo (e da verificação), medidos com clock_timestamp() entre um e outro,
-# mais "clientes_b7": quantos clientes a B7 tem, contando os excluídos (só o número).
+# mais "clientes_b7": quantos clientes a B7 tem, contando os excluídos (só o número),
+# mais "diag_auth" (diagnóstico, depois da verificação): quem roda, dono/USAGE do esquema auth para o agencias_dono, EXECUTE
+# em auth.uid(), funções do agencias_dono que citam auth. e gatilhos de clientes (só nomes), políticas com agencias_dono e
+# auth.uid (só a contagem) e uma tentativa desfeita de grant usage on schema auth (ok ou SQLSTATE + 1ª linha).
 # Limites: statement_timeout 90s (cada instrução) e lock_timeout 5s, ambos só nesta transação, que é REPEATABLE READ
 # (como no aplicador).
 # Uso: bash .github/publicar/ensaio-agencias.sh > ensaio.sql   (o ensaio-agencias.yml manda isso como UMA consulta)
@@ -51,7 +54,40 @@ declare
   nb7 bigint := (select count(*) from public.clientes where agencia_id = '00000000-0000-0000-0000-0000000000b7');
   t jsonb := coalesce(nullif(current_setting('ensaio.tempos', true), ''), '{}')::jsonb
              || jsonb_build_object('verificar', round(extract(epoch from clock_timestamp() - current_setting('ensaio.t')::timestamptz) * 1000));
+  -- diagnóstico do esquema auth para o agencias_dono (só nomes, contagens e booleanos; depois da verificação)
+  dg jsonb; g text; m text;
 begin
-  raise exception 'ENSAIO: %', left(r, length(r) - 1) || ', "clientes_b7" : ' || nb7 || ', "verificacao" : ' || v || ', "tempos" : ' || t::text || '}';
+  dg := jsonb_build_object(
+    'current_user', current_user, 'session_user', session_user,
+    'auth_dono', (select pg_get_userbyid(n.nspowner) from pg_namespace n where n.nspname = 'auth'),
+    'eu_auth_usage_grant_option', case when to_regnamespace('auth') is not null then has_schema_privilege('auth', 'USAGE WITH GRANT OPTION') end,
+    'dono_auth_usage', case when to_regnamespace('auth') is not null and to_regrole('agencias_dono') is not null
+                            then has_schema_privilege('agencias_dono', 'auth', 'USAGE') end,
+    'dono_exec_auth_uid', case when to_regprocedure('auth.uid()') is not null and to_regrole('agencias_dono') is not null
+                               then has_function_privilege('agencias_dono', 'auth.uid()', 'EXECUTE') end,
+    'eu_membro_supabase_auth_admin', case when to_regrole('supabase_auth_admin') is not null
+                                          then pg_has_role(current_user, 'supabase_auth_admin', 'MEMBER') end,
+    'funcoes_dono_auth', (select jsonb_build_object('n', count(*), 'nomes', coalesce(jsonb_agg(p.oid::regprocedure::text order by p.oid::regprocedure::text), '[]'))
+                            from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proowner = to_regrole('agencias_dono')
+                             and position('auth.' in p.prosrc) > 0),
+    'gatilhos_clientes', (select coalesce(jsonb_agg(jsonb_build_object('gatilho', tg.tgname, 'funcao', tg.tgfoid::regprocedure::text,
+                                                                      'dono', pg_get_userbyid(fp.proowner)) order by tg.tgname), '[]')
+                            from pg_trigger tg join pg_proc fp on fp.oid = tg.tgfoid
+                           where tg.tgrelid = 'public.clientes'::regclass and not tg.tgisinternal),
+    'politicas_dono_uid', (select count(*) from pg_policies pp
+                            where position('agencias_dono' in coalesce(pp.qual, '') || coalesce(pp.with_check, '')) > 0
+                              and position('auth.uid' in coalesce(pp.qual, '') || coalesce(pp.with_check, '')) > 0));
+  -- tentativa (sempre desfeita) de grant usage on schema auth to agencias_dono
+  begin
+    grant usage on schema auth to agencias_dono;
+    g := 'ok';
+    raise sqlstate 'P0B7D';
+  exception when sqlstate 'P0B7D' then null;
+    when others then
+      get stacked diagnostics m = message_text;
+      g := sqlstate || ': ' || left(split_part(m, chr(10), 1), 160);
+  end;
+  dg := dg || jsonb_build_object('grant_auth_usage', g);
+  raise exception 'ENSAIO: %', left(r, length(r) - 1) || ', "diag_auth" : ' || dg::text || ', "clientes_b7" : ' || nb7 || ', "verificacao" : ' || v || ', "tempos" : ' || t::text || '}';
 end $$;
 SQL
