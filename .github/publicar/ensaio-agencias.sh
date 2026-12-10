@@ -17,7 +17,8 @@
 # E "isolamento": public.agencias_verificar() logo depois de CADA uma das zzz404..zzz407 (na mesma transação, num
 # subbloco desfeito), por arquivo: ok, ms, marcador_puladas (funções do marcador que deram erro na chamada: só nomes)
 # e, se vermelha, n e os itens de erro (≤200 caracteres, sequências de mais de
-# 6 dígitos viram #). O tempo dessas verificações não entra em "tempos".
+# 6 dígitos viram #). O tempo dessas verificações não entra em "tempos". Depois da zzz405 ela roda duas vezes seguidas
+# (a 2ª em "zzz405_repeticao", diagnóstico).
 # Limites: statement_timeout 90s (cada instrução) e lock_timeout 5s, ambos só nesta transação, que é REPEATABLE READ
 # (como no aplicador).
 # Uso: bash .github/publicar/ensaio-agencias.sh > ensaio.sql   (o ensaio-agencias.yml manda isso como UMA consulta)
@@ -80,6 +81,9 @@ for i in "${!arquivos[@]}"; do
   grep -vx -e 'begin;' -e 'commit;' "$f"
   marco "${arquivos[$i]%%_*}"
   case "${arquivos[$i]}" in zzz40[4-7]_*) isolamento "${arquivos[$i]%%_*}" ;; esac
+  # diagnóstico: a verificação de novo logo depois da zzz405, sem nada entre as duas ("zzz405_repeticao") — diz se a
+  # 1ª verificação depois da DDL da zzz405 difere de uma 2ª
+  case "${arquivos[$i]}" in zzz405_*) isolamento zzz405_repeticao ;; esac
 done
 cat <<'SQL'
 -- ===== fim: aborta tudo e devolve o resumo =====
