@@ -851,7 +851,9 @@ $v$, $v$
           txt := null;
           marc_t := clock_timestamp();
           begin
-            execute format('select coalesce(string_agg(x::text, '' ''), '''') from %s x', r.chamada) into txt;
+            -- linhas em ordem de texto: função sem ORDER BY (catálogo, laço) pode trocar a ordem entre chamadas quando o
+            -- plano em cache muda (custom -> genérico depois de 5 execuções); a comparação é do conjunto de linhas
+            execute format('select coalesce(string_agg(x::text, '' '' order by x::text), '''') from %s x', r.chamada) into txt;
           exception when others then
             txt := null;
           end;

@@ -769,6 +769,30 @@ begin
   assert v ? 'erro' and (v -> 'erro')::text like '%zz_conta_tudo() (resultado do admin B7 muda com linhas da parceira; dono: postgres, motivo: teste)%',
     'g) agregado que muda com a parceira: ' || v::text;
 end $$;
+-- só a ORDEM das linhas muda (aqui da 3ª chamada em diante, como um plano em cache que troca no meio da verificação):
+-- não é vazamento — a comparação é do conjunto de linhas. A contagem acima continua acusada.
+create sequence public.zz_ordem_seq;
+create function public.zz_ordem_muda() returns setof text language plpgsql volatile security definer set search_path = public
+as $$declare _guarda_parceira boolean := public.exige_nao_parceira() is null; /* agencias */
+begin
+  if nextval('public.zz_ordem_seq') >= 3 then return query select unnest(array['b', 'a']);
+  else return query select unnest(array['a', 'b']); end if;
+end$$;
+grant execute on function public.zz_ordem_muda() to authenticated;
+alter function public.zz_ordem_muda() owner to agencias_dono;
+grant usage on sequence public.zz_ordem_seq to agencias_dono;
+insert into agencias_funcoes_marcador (funcao, chamada) values ('public.zz_ordem_muda()', 'public.zz_ordem_muda()');
+do $$
+declare v jsonb := public.agencias_verificar();
+begin
+  assert nextval('public.zz_ordem_seq') > 3, 'g) a verificação chamou zz_ordem_muda nas 3 passadas';
+  assert v ? 'erro' and (v -> 'erro')::text like '%zz_conta_tudo() (resultado do admin B7 muda com linhas da parceira%'
+     and (v -> 'erro')::text not like '%zz_ordem_muda()%',
+    'g) só a ordem muda: não acusa; a contagem que muda continua acusada: ' || v::text;
+end $$;
+delete from agencias_funcoes_marcador where funcao = 'public.zz_ordem_muda()'::regprocedure;
+drop function public.zz_ordem_muda();
+drop sequence public.zz_ordem_seq;
 -- a mesma contagem do agencias_dono: estável
 alter function public.zz_conta_tudo() owner to agencias_dono;
 delete from agencias_funcoes_dono_postgres where funcao = 'public.zz_conta_tudo()'::regprocedure;
