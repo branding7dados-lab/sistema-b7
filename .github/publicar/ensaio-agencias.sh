@@ -17,7 +17,7 @@
 # E "isolamento": public.agencias_verificar() logo depois de CADA uma das zzz404..zzz407 (na mesma transação, num
 # subbloco desfeito), por arquivo: ok, ms, marcador_puladas (funções do marcador que deram erro na chamada: só nomes)
 # e, se vermelha, n e os itens de erro (≤200 caracteres, sequências de mais de
-# 6 dígitos viram #). O tempo dessas verificações não entra em "tempos".
+# 6 dígitos viram #). O tempo dessas verificações não entra em "tempos". E "bissecao_zzz406" (veja bissecao() abaixo).
 # Limites: statement_timeout 90s (cada instrução) e lock_timeout 5s, ambos só nesta transação, que é REPEATABLE READ
 # (como no aplicador).
 # Uso: bash .github/publicar/ensaio-agencias.sh > ensaio.sql   (o ensaio-agencias.yml manda isso como UMA consulta)
@@ -67,6 +67,31 @@ begin
 end \$\$;
 SQL
 }
+# bisseção da zzz406 (diagnóstico): se a verificação logo depois da zzz405 ficou vermelha, roda a verificação de novo
+# depois de cada seção ("-- ===== N) ...") da zzz406, aplicadas em ordem (o estado final é o mesmo da zzz406 inteira):
+# ensaio.bissecao = {"1": {"ok": ..., "erros": [nomes das funções/sondas, sem detalhe]}, ...}. Com a zzz405 verde, não roda
+# nada. O tempo dela não entra em "tempos".
+bissecao() {
+  cat <<SQL
+do \$\$
+declare v jsonb; m text; t0 timestamptz := clock_timestamp();
+begin
+  if coalesce((coalesce(nullif(current_setting('ensaio.isolamento', true), ''), '{}')::jsonb -> 'zzz405' ->> 'ok')::boolean, true) then
+    return;
+  end if;
+  begin
+    v := public.agencias_verificar();
+  exception when others then
+    get stacked diagnostics m = message_text;
+    v := jsonb_build_object('erro', jsonb_build_array('exceção ' || sqlstate));
+  end;
+  perform set_config('ensaio.bissecao', (coalesce(nullif(current_setting('ensaio.bissecao', true), ''), '{}')::jsonb
+    || jsonb_build_object('$1', jsonb_build_object('ok', not (v ? 'erro') and coalesce((v ->> 'ok')::boolean, false),
+         'erros', (select coalesce(jsonb_agg(split_part(x, ' (', 1)), '[]') from jsonb_array_elements_text(coalesce(v -> 'erro', '[]')) x))))::text, true);
+  perform set_config('ensaio.t', (current_setting('ensaio.t')::timestamptz + (clock_timestamp() - t0))::text, true);
+end \$\$;
+SQL
+}
 echo "do \$\$ begin perform set_config('ensaio.t', clock_timestamp()::text, true); end \$\$;"
 for i in "${!arquivos[@]}"; do
   f="supabase/sql/${arquivos[$i]}"
@@ -77,7 +102,19 @@ for i in "${!arquivos[@]}"; do
   fi
   if grep -qix -e 'rollback;' -e 'abort;' -e 'commit work;' -e 'end transaction;' "$f"; then echo "ensaio: $f tem fim de transação inesperado" >&2; exit 1; fi
   echo "-- ===== ${arquivos[$i]} ====="
-  grep -vx -e 'begin;' -e 'commit;' "$f"
+  if [ "${arquivos[$i]}" = zzz406_agencias_rpcs_clientes.sql ]; then
+    # por seção, com a bisseção depois de cada uma (menos a última: a verificação por arquivo vem logo abaixo)
+    secao=""
+    while IFS= read -r linha; do
+      if [[ "$linha" =~ ^--\ =====\ ([0-9]+[a-z]?)\) ]]; then
+        [ -n "$secao" ] && bissecao "$secao"
+        secao="${BASH_REMATCH[1]}"
+      fi
+      printf '%s\n' "$linha"
+    done < <(grep -vx -e 'begin;' -e 'commit;' "$f")
+  else
+    grep -vx -e 'begin;' -e 'commit;' "$f"
+  fi
   marco "${arquivos[$i]%%_*}"
   case "${arquivos[$i]}" in zzz40[4-7]_*) isolamento "${arquivos[$i]%%_*}" ;; esac
 done
@@ -93,6 +130,7 @@ declare
              || jsonb_build_object('verificar', round(extract(epoch from clock_timestamp() - current_setting('ensaio.t')::timestamptz) * 1000));
   -- diagnóstico do esquema auth para o agencias_dono (só nomes, contagens e booleanos; depois da verificação)
   iso jsonb := coalesce(nullif(current_setting('ensaio.isolamento', true), ''), '{}')::jsonb;
+  bis jsonb := coalesce(nullif(current_setting('ensaio.bissecao', true), ''), '{}')::jsonb;
   dg jsonb; g text; m text; dd boolean;
 begin
   dg := jsonb_build_object(
@@ -180,6 +218,6 @@ begin
                  then has_schema_privilege('agencias_dono', 'auth', 'USAGE') end;
   end;
   dg := dg || jsonb_build_object('grant_auth_usage', g, 'dono_auth_usage_depois', dd);
-  raise exception 'ENSAIO: %', left(r, length(r) - 1) || ', "diag_auth" : ' || dg::text || ', "isolamento" : ' || iso::text || ', "clientes_b7" : ' || nb7 || ', "verificacao" : ' || v || ', "tempos" : ' || t::text || '}';
+  raise exception 'ENSAIO: %', left(r, length(r) - 1) || ', "diag_auth" : ' || dg::text || ', "bissecao_zzz406" : ' || bis::text || ', "isolamento" : ' || iso::text || ', "clientes_b7" : ' || nb7 || ', "verificacao" : ' || v || ', "tempos" : ' || t::text || '}';
 end $$;
 SQL

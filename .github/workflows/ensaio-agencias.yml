@@ -92,6 +92,8 @@ jobs:
               for n in x.get('itens') or []:
                   print('::error::isolamento depois da', arq + ':', n)
               iso_ruim = iso_ruim or not x.get('ok')
+          for sec, x in (r.get('bissecao_zzz406') or {}).items():   # só quando a zzz405 ficou vermelha
+              print(f"--- bisseção: depois da seção {sec} da zzz406: {'ok' if x.get('ok') else 'ERRO'} {', '.join(x.get('erros') or [])}")
           for n in v.get('erro') or []:
               print('::error::verificação:', n)
           if not v.get('ok') or 'erro' in v or iso_ruim:
