@@ -32,6 +32,8 @@
 --  11b) _posso_gerir_cliente(uuid), meu_papel_cliente(uuid) e exigir_nivel(text, integer): a guarda da zzz399 sai e
 --      elas entram em agencias_funcoes_sem_guarda (era a seção 2c da zzz406; aqui para a verificação desta migração
 --      passar sozinha: a parceira excluindo o próprio cliente passa pelo gatilho zz_trava_nivel -> exigir_nivel).
+--  11c) EXECUTE de cliente_da_minha_agencia(uuid), agencia_livre() e minha_agencia() para o agencias_dono (era da
+--      seção 1 da zzz406; a verificação desta migração já depende dele).
 
 set local lock_timeout = '5s';
 
@@ -416,6 +418,11 @@ begin
     on conflict (assinatura) do update set motivo = excluded.motivo;
   end loop;
 end $$;
+
+-- ===== 11c) execute do agencias_dono nas funções da camada (era da seção 1 da zzz406) =====
+-- Veio da zzz406 para cá: sem ele a verificação desta migração acusava conferir_permissoes() (resultado do
+-- admin B7 mudando com linhas da parceira) e o aplicador voltaria o arquivo. A zzz406 só o repetia.
+grant execute on function public.cliente_da_minha_agencia(uuid), public.agencia_livre(), public.minha_agencia() to agencias_dono;
 
 -- ===== 12) agencias_verificar(): views com o termo do módulo e a parceira exclui o próprio cliente =====
 -- Substituição conferida (como a zzz402/zzz404). A exclusão roda no bloco sempre desfeito, como o admin da P_VERIF,

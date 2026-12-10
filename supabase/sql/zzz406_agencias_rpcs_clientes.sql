@@ -60,7 +60,8 @@ do $$ begin
     alter function public.exige_cliente_da_minha_agencia(uuid) owner to agencias_dono;
   end if;
 end $$;
-grant execute on function public.cliente_da_minha_agencia(uuid), public.agencia_livre(), public.minha_agencia() to agencias_dono;
+-- (o grant de execute de cliente_da_minha_agencia(uuid), agencia_livre() e minha_agencia() ao agencias_dono foi para a
+-- zzz405, seção 11c: a verificação da zzz405 já precisa dele)
 
 -- tira a linha de guarda da zzz399 (plpgsql) de uma função, na definição que está no ar: a linha exata 1 vez e o
 -- marcador '/* agencias */' 1 vez, senão exceção. Usada quando a zzz399 é reaplicada (o ensaio reaplica tudo) depois da

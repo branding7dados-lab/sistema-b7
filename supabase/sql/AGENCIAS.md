@@ -298,8 +298,7 @@ ensaio). Devolve `{"ok": true, …}` ou `{"erro": [nomes], …}` — só nomes d
 `raise exception 'ENSAIO: <json>'`: tudo é desfeito e nada fica no banco. Limites: `statement_timeout` 90 s,
 `lock_timeout` 5 s, curl 330 s; usa o mesmo grupo de concorrência do `sql` (nunca roda junto com uma aplicação).
 O log mostra contagens, nomes (`nome(args)`), o resultado da verificação, `isolamento` (a verificação logo
-depois de cada uma das `zzz404..zzz407`, por arquivo: ok/ms ou n e itens de erro — uns 30 s cada no banco real;
-se a da `zzz405` ficar vermelha, `bissecao_zzz406` repete a verificação depois de cada seção da `zzz406`),
+depois de cada uma das `zzz404..zzz407`, por arquivo: ok/ms ou n e itens de erro — uns 30 s cada no banco real),
 `tempos` (ms por arquivo e da verificação), `dono.marcador_lentas` (as 10 funções do marcador mais lentas, em ms: custo do RLS dentro das
 definer), `dono.dinamicas` (nomes das funções do `agencias_dono` com `execute` ou que citam `cron.`/`net.`/`vault.`:
 triagem — confira se cada uma ainda funciona sem ignorar o RLS) e `clientes_b7` (clientes da B7, contando os
