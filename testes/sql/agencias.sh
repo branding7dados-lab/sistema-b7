@@ -23,16 +23,19 @@ P -f testes/sql/esbocos-agencias-portal.sql >/dev/null   # o portal só vê os c
 # ensaio de produção (.github/publicar/ensaio-agencias.sh) sobre o esboço ainda sem as zzz — por arquivo (-f): passou do
 # limite de um argumento (-c, 128 KB); o workflow manda o arquivo inteiro como UMA consulta pela API:
 # tem de abortar devolvendo o resumo (nomes) e não deixar nada (nem agencias, nem guarda na função de amostra)
+# forma do banco real só para o ensaio: gatilho zz_trava_nivel em clientes -> exigir_nivel (security definer, ganha a
+# guarda da zzz399): a verificação logo depois da zzz405 passa por ele (desfeito antes dos testes por etapa)
+P -f testes/sql/esbocos-trava-nivel.sql >/dev/null
 P -c 'create function public.zz_ensaio() returns int language plpgsql security definer as $$begin return 1; end$$'
 bash .github/publicar/ensaio-agencias.sh > "$DIR/ensaio.sql"; saida=$(P -f "$DIR/ensaio.sql" 2>&1 || true)
-if ! printf '%s' "$saida" | grep -q 'ENSAIO: {"protegidas" : 1, ' \
-   || ! printf '%s' "$saida" | grep -q '"nomes_protegidas" : \["zz_ensaio()"\]' \
+if ! printf '%s' "$saida" | grep -q 'ENSAIO: {"protegidas" : 2, ' \
+   || ! printf '%s' "$saida" | grep -q '"nomes_protegidas" : \["exigir_nivel(text,integer)","zz_ensaio()"\]' \
    || ! printf '%s' "$saida" | grep -Eq '"clientes_b7" : [0-9]+, "verificacao" : \{"ok": true, ' \
    || ! printf '%s' "$saida" | grep -q '"dono_auth_usage_depois": false' \
    || ! printf '%s' "$saida" | grep -q '"usa_auth": {"n": [0-9]' \
    || ! printf '%s' "$saida" | grep -q '"reescrita_pulada_dinamica": {"n": [0-9]' \
    || ! printf '%s' "$saida" | grep -q '"por_dono": {' \
-   || ! printf '%s' "$saida" | grep -Eq '"isolamento" : \{"zzz404": \{"ms": [0-9]+, "ok": true\}, "zzz405": \{"ms": [0-9]+, "ok": true\}, "zzz406": \{"ms": [0-9]+, "ok": true\}, "zzz407": \{"ms": [0-9]+, "ok": true\}\}, "clientes_b7"' \
+   || ! printf '%s' "$saida" | grep -Eq '"isolamento" : \{"zzz404": \{"ms": [0-9]+, "ok": true, "marcador_puladas": \[[^]]*\]\}, "zzz405": \{"ms": [0-9]+, "ok": true, "marcador_puladas": \[[^]]*\]\}, "zzz406": \{"ms": [0-9]+, "ok": true, "marcador_puladas": \[[^]]*\]\}, "zzz407": \{"ms": [0-9]+, "ok": true, "marcador_puladas": \[[^]]*\]\}\}, "clientes_b7"' \
    || ! printf '%s' "$saida" | grep -Eq '"tempos" : \{"zzz396": [0-9]+, "zzz397": [0-9]+, "zzz398": [0-9]+, "zzz399": [0-9]+, "zzz400": [0-9]+, "zzz401": [0-9]+, "zzz402": [0-9]+, "zzz403": [0-9]+, "zzz404": [0-9]+, "zzz405": [0-9]+, "zzz406": [0-9]+, "zzz407": [0-9]+, "verificar": [0-9]+\}\}'; then
   printf '%s\n' "$saida" | head -5; echo "FALHOU: ensaio sem o resumo esperado"; exit 1
 fi
@@ -57,6 +60,8 @@ printf '%s' "$saida" | grep -q '"verificacao" : {\("dono": {.*}, \)\{0,1\}"erro"
   || { printf '%s\n' "$saida" | head -5; echo "FALHOU: ensaio não acusou a verificação vermelha"; exit 1; }
 P -c 'drop function public.zz_ensaio_quebrada()'
 echo "ensaio: verificação vermelha aparece no resumo"
+P -c 'drop trigger zz_trava_nivel on public.clientes; drop function public.trava_nivel_modulo();
+      create or replace function public.exigir_nivel(p_modulo text, p_min integer) returns void language sql stable as $$ select $$'
 # etapa 2: definições realistas das funções que a zzz402 embrulha/destrava (antes das migrações, como no banco real)
 P -f testes/sql/esbocos-agencias-etapa2.sql >/dev/null
 for f in supabase/sql/zzz39[6-9]_*.sql supabase/sql/zzz40[01]_*.sql; do

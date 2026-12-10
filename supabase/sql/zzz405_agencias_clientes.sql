@@ -29,6 +29,9 @@
 --      (42501 dentro do agencias_dono) e, se fosse do postgres, a auditoria da B7 mostraria o nome do cliente dela.
 --   9) storage.objects: a restritiva (zzz400/zzz404, to authenticated, agencias_dono) aceita também, para a parceira
 --      com o módulo clientes, objetos de client-logos cuja primeira pasta é um cliente dela. novos/ continua fechado.
+--  11b) _posso_gerir_cliente(uuid), meu_papel_cliente(uuid) e exigir_nivel(text, integer): a guarda da zzz399 sai e
+--      elas entram em agencias_funcoes_sem_guarda (era a seção 2c da zzz406; aqui para a verificação desta migração
+--      passar sozinha: a parceira excluindo o próprio cliente passa pelo gatilho zz_trava_nivel -> exigir_nivel).
 
 set local lock_timeout = '5s';
 
@@ -344,6 +347,75 @@ begin
   end if;
 end $$;
 revoke all on function public.agencias_dono_negados() from public, anon, authenticated, service_role;
+
+-- tira a linha de guarda da zzz399 (plpgsql) de uma função, na definição que está no ar: a linha exata 1 vez e o
+-- marcador '/* agencias */' 1 vez, senão exceção. Usada quando a zzz399 é reaplicada (o ensaio reaplica tudo) depois da
+-- zzz405: ela só conhece a guarda velha e a poria de volta.
+create or replace function pg_temp.zzz405_tirar_guarda_velha(o oid, nome text) returns void language plpgsql as $$
+declare
+  velha constant text := 'declare _guarda_parceira boolean := public.exige_nao_parceira() is null; /* agencias */' || chr(10);
+  s text := (select prosrc from pg_proc where oid = o); d text := pg_get_functiondef(o);
+begin
+  if (length(s) - length(replace(s, velha, ''))) / length(velha) <> 1
+     or (length(s) - length(replace(s, '/* agencias */', ''))) / length('/* agencias */') <> 1
+     or (length(d) - length(replace(d, s, ''))) / length(s) <> 1 then
+    raise exception 'zzz405: não consegui tirar a guarda velha de %.', nome;
+  end if;
+  execute replace(d, s, replace(s, velha, ''));
+  if position('/* agencias */' in (select prosrc from pg_proc where oid = o)) > 0 then
+    raise exception 'zzz405: a guarda velha de % não saiu.', nome;
+  end if;
+  raise notice 'zzz405: guarda velha (de novo) tirada de %', nome;
+end $$;
+
+-- ===== 11b) ajudantes sem a guarda velha (eram a seção 2c da zzz406) =====
+-- Vieram da zzz406 para cá: o aplicador confere agencias_exigir_isolamento() no fim de CADA arquivo, e a sonda
+-- "parceira exclui o próprio cliente" desta migração (seção 12) passa pelo gatilho zz_trava_nivel -> exigir_nivel;
+-- com a guarda da zzz399 ali, a verificação ficava vermelha na zzz405 e o arquivo voltava inteiro.
+-- _posso_gerir_cliente(uuid) (cliente_pessoas e cliente_definir_papel: "sou admin ou dono deste cliente") e
+-- meu_papel_cliente(uuid) (o papel de QUEM CHAMA no cliente) são security definer que authenticated executa: a zzz399
+-- lhes deu a guarda exige_nao_parceira(), e o portal/admin da parceira levava 42501 ("Recurso não liberado...") dentro
+-- da RPC já liberada. exigir_nivel(text, integer): o mesmo, no gatilho zz_trava_nivel, quando a parceira grava o próprio
+-- cliente; ela só confere o nível de quem chama (void) e continua valendo para a equipe da parceira. A guarda sai (contagem exata) e elas entram em agencias_funcoes_sem_guarda: só devolvem um
+-- booleano/papel sobre quem chama, e as RPCs que as chamam já exigem cliente da agência (agencias:cliente).
+do $$
+declare
+  ajud constant text[] := array['public._posso_gerir_cliente(uuid)', 'public.meu_papel_cliente(uuid)', 'public.exigir_nivel(text, integer)'];
+  linha_sql constant text := 'select public.exige_nao_parceira(); /* agencias */' || chr(10);
+  a text; o oid; s text; d text; lang text;
+begin
+  foreach a in array ajud loop
+    o := to_regprocedure(a);
+    if o is null then raise notice 'zzz405: % não existe — nada a fazer', a; continue; end if;
+    select p.prosrc, l.lanname into s, lang from pg_proc p join pg_language l on l.oid = p.prolang where p.oid = o;
+    if (select prosecdef from pg_proc where oid = o) and position('/* agencias */' in s) > 0 then
+      if lang = 'sql' then
+        if left(s, length(linha_sql)) <> linha_sql
+           or (length(s) - length(replace(s, '/* agencias */', ''))) / length('/* agencias */') <> 1 then
+          raise exception 'zzz405: não achei a guarda de % (1ª linha do corpo sql).', a;
+        end if;
+        d := pg_get_functiondef(o);
+        if (length(d) - length(replace(d, s, ''))) / length(s) <> 1 then
+          raise exception 'zzz405: definição inesperada de %.', a;
+        end if;
+        execute replace(d, s, substr(s, length(linha_sql) + 1));
+      elsif lang = 'plpgsql' then
+        perform pg_temp.zzz405_tirar_guarda_velha(o, a);
+      else
+        raise exception 'zzz405: % em linguagem inesperada (%).', a, lang;
+      end if;
+      if position('/* agencias */' in (select prosrc from pg_proc where oid = o)) > 0 then
+        raise exception 'zzz405: a guarda de % não saiu.', a;
+      end if;
+      raise notice 'zzz405: % sem a guarda velha', a;
+    end if;
+    insert into public.agencias_funcoes_sem_guarda (assinatura, motivo)
+    values (a, case when a = 'public.exigir_nivel(text, integer)'
+                    then 'zzz405: checa o nível de QUEM CHAMA no módulo (void; nivel_modulo por agência, zzz402); o gatilho zz_trava_nivel a chama'
+                    else 'ajudante das RPCs liberadas (zzz405/zzz406): diz só o papel de quem chama no cliente' end)
+    on conflict (assinatura) do update set motivo = excluded.motivo;
+  end loop;
+end $$;
 
 -- ===== 12) agencias_verificar(): views com o termo do módulo e a parceira exclui o próprio cliente =====
 -- Substituição conferida (como a zzz402/zzz404). A exclusão roda no bloco sempre desfeito, como o admin da P_VERIF,

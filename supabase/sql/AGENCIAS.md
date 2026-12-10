@@ -250,7 +250,8 @@ ou invoker que ele chama, inclusive gatilho — e cite `auth.uid()` falha com 42
   e a parceira não conseguia excluir o próprio cliente. Ela continua só alcançando os clientes dela (`agencia_camada`), e
   a tela dela já não consulta `limite_admin`.
 - `exigir_nivel(text, integer)`, `_posso_gerir_cliente(uuid)` e `meu_papel_cliente(uuid)`: sem a guarda
-  `exige_nao_parceira` e em `agencias_funcoes_sem_guarda` (`zzz406`, 2c). As três só olham QUEM CHAMA (o nível dele no
+  `exige_nao_parceira` e em `agencias_funcoes_sem_guarda` (`zzz405`, seção 11b — era a 2c da `zzz406`; a verificação
+  da `zzz405` já passa por `exigir_nivel` ao excluir o cliente da parceira). As três só olham QUEM CHAMA (o nível dele no
   módulo — por agência desde a `zzz402` —, se é admin/dono do cliente, o papel dele no cliente) e devolvem void/booleano/
   papel. Sem isso, o gatilho `zz_trava_nivel` recusava a parceira ao gravar o próprio cliente e a Equipe do portal da
   parceira (RPC liberada) dava 42501. As 80 RPCs que chamam `exigir_nivel` continuam com a guarda delas: a parceira não

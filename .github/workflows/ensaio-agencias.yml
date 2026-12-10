@@ -87,7 +87,8 @@ jobs:
               print(f"  paridade_b7: {d.get('tabela')} admin vê {d.get('ab')} de {d.get('esperado')}")
           iso_ruim = False
           for arq, x in (r.get('isolamento') or {}).items():   # verificação logo depois de cada zzz404..zzz407
-              print(f"--- isolamento depois da {arq}: {'ok' if x.get('ok') else 'ERRO (' + str(x.get('n')) + ')'} ({x.get('ms')} ms)")
+              print(f"--- isolamento depois da {arq}: {'ok' if x.get('ok') else 'ERRO (' + str(x.get('n')) + ')'} ({x.get('ms')} ms);"
+                    f" marcador_puladas: {', '.join(x.get('marcador_puladas') or []) or '-'}")
               for n in x.get('itens') or []:
                   print('::error::isolamento depois da', arq + ':', n)
               iso_ruim = iso_ruim or not x.get('ok')

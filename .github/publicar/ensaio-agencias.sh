@@ -15,7 +15,8 @@
 # E "cadeia_aviso_guardadas": funções da cadeia do aviso de papel (e gatilhos de notificacoes/eventos_dominio) que ainda
 # têm a guarda exige_nao_parceira (só nomes).
 # E "isolamento": public.agencias_verificar() logo depois de CADA uma das zzz404..zzz407 (na mesma transação, num
-# subbloco desfeito), por arquivo: ok, ms e, se vermelha, n e os itens de erro (≤200 caracteres, sequências de mais de
+# subbloco desfeito), por arquivo: ok, ms, marcador_puladas (funções do marcador que deram erro na chamada: só nomes)
+# e, se vermelha, n e os itens de erro (≤200 caracteres, sequências de mais de
 # 6 dígitos viram #). O tempo dessas verificações não entra em "tempos".
 # Limites: statement_timeout 90s (cada instrução) e lock_timeout 5s, ambos só nesta transação, que é REPEATABLE READ
 # (como no aplicador).
@@ -58,6 +59,7 @@ begin
                    'itens', (select coalesce(jsonb_agg(regexp_replace(left(x, 200), '[0-9]{7,}', '#', 'g')), '[]')
                                from jsonb_array_elements_text(coalesce(v -> 'erro', '[]')) x))
             else jsonb_build_object('ok', true) end
+       || jsonb_build_object('marcador_puladas', coalesce(v -> 'dono' -> 'marcador_puladas_nomes', '[]'))
        || jsonb_build_object('ms', round(extract(epoch from clock_timestamp() - t0) * 1000));
   perform set_config('ensaio.isolamento', (coalesce(nullif(current_setting('ensaio.isolamento', true), ''), '{}')::jsonb
     || jsonb_build_object('$1', e))::text, true);
