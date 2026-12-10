@@ -58,6 +58,16 @@ if s=$(api 400 '{"message": "ERROR: linha um\nlinha dois com corpo"}'); then fal
 printf '%s' "$s" | grep -q 'HTTP 400' || falha "API: mostra o código HTTP"
 printf '%s' "$s" | grep -q 'ERROR: linha um' || falha "API: mostra a 1ª linha da mensagem"
 if printf '%s' "$s" | grep -q 'linha dois'; then falha "API: não mostra além da 1ª linha"; fi
+# conexão direta (SUPABASE_DB_URL, sem B7_SQL_LOCAL): aplica, e no erro mostra só a 1ª linha, sem CONTEXT nem corpo
+direto() { (cd "$T" && env -u B7_SQL_LOCAL SUPABASE_DB_URL="$B7_SQL_LOCAL" PATH="$T/bin:$PATH" PROJETO=x SUPABASE_ACCESS_TOKEN=x FALSO_CODIGO=500 FALSO_CORPO='{}' bash "$A" "$@" 2>&1); }
+echo "create table direta_930 (n int);" > "$T/supabase/sql/zzz930_teste_direta.sql"
+direto supabase/sql/zzz930_teste_direta.sql >/dev/null || falha "direta: aplica sem passar pela API"
+[ "$(P "select count(*) from b7_migracoes where arquivo = 'zzz930_teste_direta.sql'")" = "1" ] || falha "direta: registra"
+P "create function public.f_corpo_931() returns void language plpgsql as \$\$ begin perform 1/0; /* SEGREDO_DO_CORPO */ end; \$\$"
+echo "select public.f_corpo_931();" > "$T/supabase/sql/zzz931_teste_direta_erro.sql"
+if s=$(direto supabase/sql/zzz931_teste_direta_erro.sql); then falha "direta: erro falha"; fi
+printf '%s' "$s" | grep -q 'division by zero' || falha "direta: mostra a 1ª linha do erro"
+if printf '%s' "$s" | grep -q 'SEGREDO_DO_CORPO\|CONTEXT\|HTTP 500'; then falha "direta: não mostra corpo/CONTEXT nem cai na API"; fi
 # --- zzz402 em diante: o aplicador envolve em begin/commit e confere agencias_exigir_isolamento() na MESMA transação ---
 # Stand-in mínimo da função de exigência: a real chega na Tarefa 2 (etapa 2); aqui ela só levanta erro se existir a tabela "vazou".
 P "create function public.agencias_exigir_isolamento() returns void language plpgsql as \$\$ begin if to_regclass('public.vazou') is not null then raise exception 'vazou: tabela sem camada'; end if; end; \$\$"

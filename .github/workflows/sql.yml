@@ -22,6 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      # 10/12/2026: conexão direta (session pooler); vazio = segue pela API (corta em ~2 min)
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
       PROJETO: rartcafydsaocdzshqcx
       ARQUIVO: ${{ inputs.arquivo }}
     steps:

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Aplica migrações do B7 (supabase/sql/zzzNNN_*.sql) no banco, em ordem de número, uma vez só cada:
 #   • confere em public.b7_migracoes se já rodou (se a tabela ainda não existe, nada rodou por aqui);
-#   • aplica pela API de gestão do Supabase (SUPABASE_ACCESS_TOKEN + PROJETO);
+#   • aplica pela conexão direta (SUPABASE_DB_URL) se houver; senão pela API de gestão do Supabase (SUPABASE_ACCESS_TOKEN + PROJETO);
 #   • registra; no primeiro erro, para e falha (as seguintes não rodam).
 # Uso: aplicar-sql.sh arquivo1.sql arquivo2.sql …   (o sql.yml passa os arquivos NOVOS do merge)
 #      aplicar-sql.sh --verificar   roda public.agencias_verificar() (zzz401, em repeatable read) e falha se o json não tiver "ok": true
@@ -16,6 +16,17 @@ consulta() {   # $1 = arquivo com o SQL; imprime a resposta
   if [ -n "${B7_SQL_LOCAL:-}" ]; then
     PGOPTIONS=--client-min-messages=warning psql "$B7_SQL_LOCAL" -tAq -v ON_ERROR_STOP=1 -f "$1"
     return
+  fi
+  # 10/12/2026: conexão direta (segredo SUPABASE_DB_URL, session pooler) quando existe — sem o corte de ~2 min do
+  # gateway da API (HTTP 524). Erro: só a 1ª linha (até 200 caracteres), em modo terse (sem CONTEXT nem corpo de função).
+  if [ -n "${SUPABASE_DB_URL:-}" ]; then
+    local err; err=$(mktemp); tmps+=("$err")
+    if PGCONNECT_TIMEOUT=15 PGOPTIONS=--client-min-messages=warning psql "$SUPABASE_DB_URL" -X -tAq -v ON_ERROR_STOP=1 -v VERBOSITY=terse -f "$1" 2>"$err"; then
+      return 0
+    fi
+    echo "conexão direta: falhou" >&2
+    head -n 1 "$err" | sed -E 's#^psql:[^:]*:[0-9]+: ##' | cut -c1-200 >&2
+    return 1
   fi
   local corpo resp codigo
   corpo=$(mktemp); resp=$(mktemp); tmps+=("$corpo" "$resp")
