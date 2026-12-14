@@ -80,7 +80,7 @@
 --      agencias_funcoes_marcador chamada como admin da B7: o resultado não pode ter o marcador nem o uuid de cli_p;
 --      erro na chamada = "pulada") e uma passada como agencias_dono sem sessão (toda relação de public; nas de cliente,
 --      nenhuma linha de parceira). Saída: dono: {trocadas, excecoes, negados, marcador_chamadas, marcador_puladas, …,
---      marcador_lentas (as 10 funções do marcador mais lentas: nome(args) e ms, soma das 3 passadas), dinamicas (nomes
+--      marcador_lentas (as 10 funções do marcador mais lentas: nome(args) e ms, soma das 4 passadas), dinamicas (nomes
 --      das do agencias_dono cujo corpo tem execute ou cita cron./net./vault. — triagem, informativa; o corpo não sai)}.
 --
 -- Gatilhos com o dono novo: um gatilho do agencias_dono que tente escrever numa tabela fechada para a parceira faz o
@@ -696,6 +696,7 @@ $v$, $v$  res jsonb; restricao text;
   marc_t timestamptz; marc_ms jsonb := '{}'; nomes_dinamicas text[] := '{}';
   passada int; saidas jsonb := '{}'; nomes_puladas text[] := '{}'; marc_f text;
   dono_alcance oid[]; dono_novos oid[]; dono_fronteira oid[]; esq_sem_usage text[]; sonda_uid uuid; sonda_rel regclass; sonda_m text;
+  saidas_parceira jsonb := '{}';
 $v$],
     -- o cliente da P_VERIF leva o nome-marcador
     [$v$values (cli_p, 'P_VERIF', ag_p);$v$, $v$values (cli_p, marcador, ag_p);  /* zzz404: nome-marcador */$v$],
@@ -817,10 +818,13 @@ $v$],
 $v$, $v$
     /* zzz404: marcador e agencias_dono sem sessão */
     if criado then
-      -- cada função do marcador, como o admin da B7, em 3 passadas: 1 e 2 antes das linhas-marcador (a 2ª só diz se o
-      -- resultado é estável), 3 depois. Na 3ª nada do cliente da parceira pode voltar (nome-marcador, uuid de cli_p), e
-      -- resultado estável (< 100 KB) não pode mudar só porque entraram linhas da parceira (agregado que vaza).
-      for passada in 1 .. 3 loop
+      -- cada função do marcador, como o admin da B7, em 4 passadas: 1 e 2 antes das linhas-marcador (a 2ª só diz se o
+      -- resultado é estável), 3 com elas (num subbloco desfeito logo depois) e 4 de novo sem elas. Na 3ª nada do cliente
+      -- da parceira pode voltar (nome-marcador, uuid de cli_p), e resultado estável (< 100 KB) não pode mudar só porque
+      -- entraram linhas da parceira (agregado que vaza): acusa quando a 3ª difere da 2ª E da 4ª. Uma diferença que não
+      -- vem das linhas da parceira (plano em cache que troca no meio, empate sem ORDER BY) some na 4ª e não é acusada.
+      for passada in 1 .. 4 loop
+       begin
         if passada = 3 then
           -- uma linha de cli_p em cada tabela com cliente que aceite só o client_id (as outras são puladas e contadas)
           for r in select c.oid, (select a.attname from pg_attribute a
@@ -875,22 +879,28 @@ $v$, $v$
             end if;
           elsif passada = 2 then
             if (saidas ->> marc_f) is distinct from txt then saidas := saidas - marc_f; end if;
-          elsif txt is null then
+          elsif passada = 3 then
+            saidas_parceira := saidas_parceira || jsonb_build_object(marc_f, txt);
+          elsif (saidas_parceira ->> marc_f) is null then
             n_marc_puladas := n_marc_puladas + 1;
             nomes_puladas := nomes_puladas || marc_f;
           else
             n_marc_chamadas := n_marc_chamadas + 1;
-            if position(marcador in txt) > 0 or position(cli_p::text in txt) > 0 then
+            if position(marcador in (saidas_parceira ->> marc_f)) > 0 or position(cli_p::text in (saidas_parceira ->> marc_f)) > 0 then
               erros := erros || format('%s (devolve dado da parceira ao admin B7; dono: %s)', marc_f, (
                 select pg_get_userbyid(p.proowner) || coalesce(', motivo: ' || e.motivo, '') from pg_proc p
                   left join public.agencias_funcoes_dono_postgres e on e.funcao = p.oid where p.oid = r.funcao));
-            elsif saidas ? marc_f and (saidas ->> marc_f) <> txt then
+            elsif saidas ? marc_f and (saidas ->> marc_f) <> (saidas_parceira ->> marc_f)
+                  and txt is distinct from (saidas_parceira ->> marc_f) then
               erros := erros || format('%s (resultado do admin B7 muda com linhas da parceira; dono: %s)', marc_f, (
                 select pg_get_userbyid(p.proowner) || coalesce(', motivo: ' || e.motivo, '') from pg_proc p
                   left join public.agencias_funcoes_dono_postgres e on e.funcao = p.oid where p.oid = r.funcao));
             end if;
           end if;
         end loop;
+        if passada = 3 then raise sqlstate 'P0B7G'; end if;   -- desfaz as linhas-marcador antes da 4ª
+       exception when sqlstate 'P0B7G' then null;
+       end;
       end loop;
       if n_marc_chamadas = 0 then
         erros := erros || 'marcador: nenhuma função chamada'::text;

@@ -785,7 +785,7 @@ insert into agencias_funcoes_marcador (funcao, chamada) values ('public.zz_ordem
 do $$
 declare v jsonb := public.agencias_verificar();
 begin
-  assert nextval('public.zz_ordem_seq') > 3, 'g) a verificação chamou zz_ordem_muda nas 3 passadas';
+  assert nextval('public.zz_ordem_seq') > 3, 'g) a verificação chamou zz_ordem_muda em todas as passadas';
   assert v ? 'erro' and (v -> 'erro')::text like '%zz_conta_tudo() (resultado do admin B7 muda com linhas da parceira%'
      and (v -> 'erro')::text not like '%zz_ordem_muda()%',
     'g) só a ordem muda: não acusa; a contagem que muda continua acusada: ' || v::text;
@@ -793,6 +793,31 @@ end $$;
 delete from agencias_funcoes_marcador where funcao = 'public.zz_ordem_muda()'::regprocedure;
 drop function public.zz_ordem_muda();
 drop sequence public.zz_ordem_seq;
+-- um valor só (jsonb com empate sem ORDER BY, como ia_uso_resumo) que muda da 3ª chamada em diante, sem relação com as
+-- linhas da parceira (plano em cache que troca entre a 2ª e a 3ª passada): a 4ª passada, já sem as linhas, dá o mesmo
+-- que a 3ª, e não é acusado. A contagem que muda com a parceira (zz_conta_tudo) continua acusada.
+create sequence public.zz_empate_seq;
+create function public.zz_empate_muda() returns jsonb language plpgsql volatile security definer set search_path = public
+as $$declare _guarda_parceira boolean := public.exige_nao_parceira() is null; /* agencias */
+begin
+  if nextval('public.zz_empate_seq') >= 3 then return '{"por_pessoa": ["b", "a"]}';
+  else return '{"por_pessoa": ["a", "b"]}'; end if;
+end$$;
+grant execute on function public.zz_empate_muda() to authenticated;
+alter function public.zz_empate_muda() owner to agencias_dono;
+grant usage on sequence public.zz_empate_seq to agencias_dono;
+insert into agencias_funcoes_marcador (funcao, chamada) values ('public.zz_empate_muda()', 'public.zz_empate_muda()');
+do $$
+declare v jsonb := public.agencias_verificar();
+begin
+  assert nextval('public.zz_empate_seq') > 3, 'g) a verificação chamou zz_empate_muda em todas as passadas';
+  assert v ? 'erro' and (v -> 'erro')::text like '%zz_conta_tudo() (resultado do admin B7 muda com linhas da parceira%'
+     and (v -> 'erro')::text not like '%zz_empate_muda()%',
+    'g) muda da 3ª chamada em diante sem a parceira: não acusa; a contagem continua acusada: ' || v::text;
+end $$;
+delete from agencias_funcoes_marcador where funcao = 'public.zz_empate_muda()'::regprocedure;
+drop function public.zz_empate_muda();
+drop sequence public.zz_empate_seq;
 -- a mesma contagem do agencias_dono: estável
 alter function public.zz_conta_tudo() owner to agencias_dono;
 delete from agencias_funcoes_dono_postgres where funcao = 'public.zz_conta_tudo()'::regprocedure;

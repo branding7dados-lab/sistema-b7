@@ -70,7 +70,7 @@ jobs:
               print(f'  {k}: {v.get(k)}')
           dono = v.get('dono') or {}
           print('  dono:', json.dumps({k: x for k, x in dono.items() if k not in ('marcador_lentas', 'dinamicas')}))   # zzz404: contagens (e nomes de puladas)
-          print('  dono.marcador_lentas (10 mais lentas, ms somados nas 3 passadas):')   # custo do RLS dentro das definer
+          print('  dono.marcador_lentas (10 mais lentas, ms somados nas 4 passadas):')   # custo do RLS dentro das definer
           for x in dono.get('marcador_lentas') or []:
               print(f"    {x.get('ms')} ms  {x.get('funcao')}")
           print('  dono.dinamicas (do agencias_dono com execute ou cron./net./vault. — triagem):', len(dono.get('dinamicas') or []))
