@@ -54,8 +54,13 @@ jobs:
               msg = ''
           m = re.search(r'ENSAIO: (\{[^\n]*\})', msg)
           if not m:
-              # sem o ENSAIO: falhou antes do fim (ou não abortou). Só a 1ª linha da mensagem, curta.
-              print('::error::ensaio sem resumo; 1ª linha:', (msg.splitlines() or [''])[0][:200])
+              # sem o ENSAIO: falhou antes do fim (ou não abortou). Só a 1ª linha com ERROR/FATAL (terse: sem CONTEXT nem
+              # corpo), curta, sequências de mais de 6 dígitos viram #; e a última linha (mesmo corte).
+              linhas = [l for l in msg.splitlines() if l.strip()]
+              curta = lambda l: re.sub(r'[0-9]{7,}', '#', l)[:300]
+              erro = next((l for l in linhas if re.search(r'\b(ERROR|FATAL|PANIC)\b', l)), None)
+              print('::error::ensaio sem resumo; 1º erro:', curta(erro) if erro else '(nenhuma linha com ERROR)')
+              print('última linha:', curta(linhas[-1]) if linhas else '(vazio)')
               sys.exit(1)
           r = json.loads(m.group(1))
           for k in ('protegidas', 'quebradas', 'fecho', 'donos_com_grant', 'outras_linguagens'):

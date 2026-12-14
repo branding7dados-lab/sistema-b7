@@ -31,6 +31,8 @@ esperados=(1 1 1 1 1 1 0 0 0 0 0 0)
 echo "begin;"
 echo "set transaction isolation level repeatable read;"   # como o aplicador: um retrato só do banco
 echo "set local statement_timeout = '90s';"
+# o pooler de sessão ignora PGOPTIONS: sem isto, cada NOTICE das migrações vai para o stderr do psql
+echo "set local client_min_messages = warning;"
 echo "set local lock_timeout = '5s';"
 # marca de tempo: ensaio.t = instante do último marco; ensaio.tempos = {"arquivo": ms, ...} (GUCs locais à transação)
 marco() {
@@ -51,7 +53,7 @@ declare v jsonb; m text; t0 timestamptz := clock_timestamp(); e jsonb;
 begin
   begin
     v := public.agencias_verificar();
-  exception when others then
+  exception when others or query_canceled then   -- query_canceled: o statement_timeout (90 s) vira item, não derruba o ensaio
     get stacked diagnostics m = message_text;
     v := jsonb_build_object('erro', jsonb_build_array('exceção ' || sqlstate || ': ' || split_part(m, chr(10), 1)));
   end;
@@ -90,15 +92,23 @@ cat <<'SQL'
 do $$
 declare
   r text := coalesce(current_setting('zzz399.resultado', true), '{"erro":"sem resultado da zzz399"}');
-  v text := public.agencias_verificar()::text;
+  v text;   -- agencias_verificar() logo abaixo: exceção (inclusive o statement_timeout) vira {"ok": false, "erro": [...]}
   -- quantos clientes a B7 tem, contando os excluídos (só o número): tamanho do .in(idsB7) das funções
   nb7 bigint := (select count(*) from public.clientes where agencia_id = '00000000-0000-0000-0000-0000000000b7');
-  t jsonb := coalesce(nullif(current_setting('ensaio.tempos', true), ''), '{}')::jsonb
-             || jsonb_build_object('verificar', round(extract(epoch from clock_timestamp() - current_setting('ensaio.t')::timestamptz) * 1000));
+  t jsonb;
   -- diagnóstico do esquema auth para o agencias_dono (só nomes, contagens e booleanos; depois da verificação)
   iso jsonb := coalesce(nullif(current_setting('ensaio.isolamento', true), ''), '{}')::jsonb;
   dg jsonb; g text; m text; dd boolean;
 begin
+  begin
+    v := public.agencias_verificar()::text;
+  exception when others or query_canceled then
+    get stacked diagnostics m = message_text;
+    v := jsonb_build_object('ok', false, 'erro', jsonb_build_array('exceção ' || sqlstate || ': '
+           || regexp_replace(left(split_part(m, chr(10), 1), 200), '[0-9]{7,}', '#', 'g')))::text;
+  end;
+  t := coalesce(nullif(current_setting('ensaio.tempos', true), ''), '{}')::jsonb
+       || jsonb_build_object('verificar', round(extract(epoch from clock_timestamp() - current_setting('ensaio.t')::timestamptz) * 1000));
   dg := jsonb_build_object(
     'current_user', current_user, 'session_user', session_user,
     'auth_dono', (select pg_get_userbyid(n.nspowner) from pg_namespace n where n.nspname = 'auth'),
