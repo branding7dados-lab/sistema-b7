@@ -25,7 +25,10 @@ consulta() {   # $1 = arquivo com o SQL; imprime a resposta
       return 0
     fi
     echo "conexão direta: falhou" >&2
-    head -n 1 "$err" | sed -E 's#^psql:[^:]*:[0-9]+: ##' | cut -c1-200 >&2
+    # o session pooler ignora PGOPTIONS: os NOTICE das migrações vêm antes do erro — mostra a 1ª linha com ERROR/FATAL/PANIC
+    # (ou a 1ª, se não houver) e a última; números longos mascarados
+    { grep -m1 -E '(ERROR|FATAL|PANIC):' "$err" || head -n 1 "$err"; tail -n 1 "$err"; } | awk '!v[$0]++' \
+      | sed -E 's#^psql:[^:]*:[0-9]+: ##; s#[0-9]{7,}#\##g' | cut -c1-300 >&2
     return 1
   fi
   local corpo resp codigo
