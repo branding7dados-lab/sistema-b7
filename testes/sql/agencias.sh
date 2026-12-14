@@ -79,7 +79,55 @@ done
 # zzz402 em diante: pelo aplicador (embrulha e confere o isolamento na mesma transação), depois de novo embrulhada
 novas=(); for f in supabase/sql/zzz4[0-9][0-9]_*.sql; do [ -f "$f" ] || continue; n=$(basename "$f"); [ "${n:3:3}" -ge 402 ] && novas+=("$f"); done
 if [ ${#novas[@]} -gt 0 ]; then
-  B7_SQL_LOCAL="host=$DIR port=$PORTA user=postgres dbname=postgres options='$ESBOCO -c client_min_messages=warning'" bash .github/publicar/aplicar-sql.sh "${novas[@]}" >/dev/null
+  APLICAR() { B7_SQL_LOCAL="host=$DIR port=$PORTA user=postgres dbname=postgres options='$ESBOCO -c client_min_messages=warning'" bash .github/publicar/aplicar-sql.sh "$@" >/dev/null; }
+  antes=(); depois=(); for f in "${novas[@]}"; do n=$(basename "$f"); if [ "${n:3:3}" -lt 409 ]; then antes+=("$f"); else depois+=("$f"); fi; done
+  [ ${#antes[@]} -gt 0 ] && APLICAR "${antes[@]}"
+  # objetos criados direto no banco depois da zzz408 (como no banco real em 14/12/2026): tabela sem RLS e security definer
+  # sem guarda. Sem a seção 0 da zzz409 o portão (agencias_exigir_isolamento) acusa os dois; com ela, passa.
+  P <<'SQL'
+create table public.zz_obj_novo (id bigint primary key, nome text);
+grant all on table public.zz_obj_novo to authenticated;
+create table public.zz_obj_novo_rls (id bigint primary key, client_id uuid);
+alter table public.zz_obj_novo_rls enable row level security;
+create policy zz_le on public.zz_obj_novo_rls for select to authenticated using (true);
+create function public.zz_obj_novo_ler(p text) returns bigint language plpgsql security definer set search_path = public as $$
+begin return (select count(*) from public.zz_obj_novo where nome = p); end $$;
+create function public.zz_obj_novo_sql() returns bigint language sql security definer set search_path = public as $$
+  select count(*) from public.zz_obj_novo $$;
+grant execute on function public.zz_obj_novo_ler(text), public.zz_obj_novo_sql() to authenticated;
+SQL
+  z409=$(ls supabase/sql/zzz409_*.sql)
+  { echo 'begin isolation level repeatable read;'; sed '/^-- ===== 0) objetos novos/,/^-- ===== 1) papel/{/^-- ===== 1) papel/!d}' "$z409"
+    printf '\n;\nselect public.agencias_exigir_isolamento();\ncommit;\n'; } > "$DIR/sem-secao0.sql"
+  ! grep -q 'zzz409_inicio' "$DIR/sem-secao0.sql" || { echo "FALHOU: não tirei a seção 0"; exit 1; }
+  if saida=$(P -f "$DIR/sem-secao0.sql" 2>&1); then echo "FALHOU: zzz409 sem a seção 0 passou com objetos novos"; exit 1; fi
+  # (zz_obj_novo_rls tem client_id: a seção 7 da zzz409 já refaz a camada de toda tabela com cliente — não é acusada)
+  for o in 'zz_obj_novo (sem agencia_camada)' 'zz_obj_novo_ler(text) (sem guarda)' 'zz_obj_novo_sql() (sem guarda)'; do
+    printf '%s' "$saida" | grep -qF "$o" || { printf '%s\n' "$saida" | grep -m1 ERROR | cut -c1-400; echo "FALHOU: sem a seção 0 o portão não acusou $o"; exit 1; }
+  done
+  echo "zzz409 sem a seção 0: o portão acusa a tabela sem RLS e as 2 funções sem guarda"
+  APLICAR "${depois[@]}"
+  P <<'SQL'
+do $$ begin
+  assert (select relrowsecurity from pg_class where oid = 'public.zz_obj_novo'::regclass), 'zz_obj_novo: RLS ligado';
+  assert exists (select 1 from pg_policy where polrelid = 'public.zz_obj_novo'::regclass and polname = 'agencia_legado' and polpermissive),
+    'zz_obj_novo: agencia_legado (estava sem RLS)';
+  assert not exists (select 1 from pg_policy where polrelid = 'public.zz_obj_novo_rls'::regclass and polname = 'agencia_legado'),
+    'zz_obj_novo_rls: já tinha RLS, nada de agencia_legado (não abre nada)';
+  assert (select count(*) from pg_policy where polname = 'agencia_camada' and not polpermissive
+           and polrelid in ('public.zz_obj_novo'::regclass, 'public.zz_obj_novo_rls'::regclass)) = 2, 'agencia_camada nas duas';
+  assert position('exige_nao_parceira() is null; /* agencias */' in (select prosrc from pg_proc where oid = 'public.zz_obj_novo_ler(text)'::regprocedure)) > 0,
+    'zz_obj_novo_ler: guarda';
+  assert left((select prosrc from pg_proc where oid = 'public.zz_obj_novo_sql()'::regprocedure), 51) = E'select public.exige_nao_parceira(); /* agencias */\n',
+    'zz_obj_novo_sql: guarda';
+end $$;
+SQL
+  echo "zzz409 com a seção 0: portão verde, camada e guarda nos objetos novos"
+  { echo 'begin;'; sed -n '/^-- ===== 0) objetos novos/,/^-- ===== 1) papel/p' "$z409"
+    echo "select current_setting('zzz409.novos');"; echo 'rollback;'; } > "$DIR/secao0.sql"
+  [ "$(P -tA -f "$DIR/secao0.sql" | tail -n 1)" = '{"tabelas" : [], "rls_ligado" : [], "protegidas" : [], "puladas" : []}' ] \
+    || { echo "FALHOU: a seção 0 da zzz409 não é no-op sem objeto novo"; exit 1; }
+  echo "zzz409 seção 0 sem objeto novo: nada muda"
   for f in "${novas[@]}"; do
     [ "$(P -tAc "select count(*) from public.b7_migracoes where arquivo = '$(basename "$f")'")" = 1 ] || { echo "FALHOU: $f não registrada"; exit 1; }
     { echo 'begin isolation level repeatable read;'; cat "$f"; printf '\n;\nselect public.agencias_exigir_isolamento();\ncommit;\n'; } > "$DIR/embrulhada.sql"

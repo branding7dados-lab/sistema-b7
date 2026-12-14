@@ -285,7 +285,29 @@ revoke all on function public.zz_uid_literal(), public.zz_uid_format(), public.z
   from public, anon, authenticated;
 
 -- ===== a zzz409 de novo (no banco real: a próxima aplicação acha estas funções do postgres) =====
+-- As "da B7" acima são security definer sem a guarda da zzz399 (no banco real teriam a guarda): a seção 0 da zzz409
+-- poria a guarda nelas e a parceira levaria 42501 em vez de chegar à camada que estes testes provam. Depois de cada \i,
+-- pg_temp.sem_guarda_de_novo() tira a linha exata que a seção 0 pôs nas que estavam sem (o resto do teste fica igual).
+create temp table sem_guarda_antes as
+  select p.oid from pg_proc p
+   where p.pronamespace = 'public'::regnamespace and p.proname like 'zz\_%' and p.prosecdef
+     and position('/* agencias */' in p.prosrc) = 0;
+create or replace function pg_temp.sem_guarda_de_novo() returns int language plpgsql as $f$
+declare r record; n int := 0;
+begin
+  for r in select s.oid, pg_get_functiondef(s.oid) as def from sem_guarda_antes s
+            where position('/* agencias */' in (select prosrc from pg_proc where oid = s.oid)) > 0 loop
+    execute replace(replace(r.def, E'select public.exige_nao_parceira(); /* agencias */\n', ''),
+                    E'declare _guarda_parceira boolean := public.exige_nao_parceira() is null; /* agencias */\n', '');
+    n := n + 1;
+  end loop;
+  return n;
+end $f$;
 \i supabase/sql/zzz409_agencias_dono.sql
+do $$ begin
+  assert (select json_array_length((current_setting('zzz409.novos')::json) -> 'protegidas')) = pg_temp.sem_guarda_de_novo(),
+    'a seção 0 guardou só as "da B7" sem guarda, e elas voltaram a ficar sem';
+end $$;
 
 -- ===== auth.*: do postgres quem cita (ou chama invoker que cita); o resto do agencias_dono, que lê o uid por agencias_uid() =====
 do $$ begin
@@ -550,6 +572,7 @@ end $$;
 create temp table excecoes_1 as select funcao::oid, motivo from agencias_funcoes_dono_postgres;
 create temp table politicas_1 as select polrelid, polname, pg_get_expr(polqual, polrelid) as q from pg_policy;
 \i supabase/sql/zzz409_agencias_dono.sql
+select pg_temp.sem_guarda_de_novo() > 0 as tirou_guarda_de_novo;
 do $$ begin
   assert not exists ((select funcao::oid, motivo from agencias_funcoes_dono_postgres) except (select * from excecoes_1))
      and not exists ((select * from excecoes_1) except (select funcao::oid, motivo from agencias_funcoes_dono_postgres)), 'idempotente: exceções';
@@ -706,6 +729,7 @@ begin
 end $$;
 -- rodar a zzz409 de novo a devolve ao postgres (é exceção), com o execute do agencias_dono (a ida e volta leva o grant)
 \i supabase/sql/zzz409_agencias_dono.sql
+select pg_temp.sem_guarda_de_novo() >= 0 as tirou_guarda_de_novo;
 do $$ begin
   assert pg_temp.dono('public.agencia_livre()') = 'postgres', 'f) a zzz409 devolve a exceção ao postgres';
   assert has_function_privilege('agencias_dono', 'public.agencia_livre()', 'execute'), 'f) e o agencias_dono segue executando';
