@@ -1,9 +1,9 @@
--- Asserções da zzz406 (etapa 3, tarefa 4: RPCs do cadastro e da Equipe do portal liberadas com filtro).
+-- Asserções da zzz411 (etapa 3, tarefa 4: RPCs do cadastro e da Equipe do portal liberadas com filtro).
 -- Roda DEPOIS da zzz402 em diante (o agencias.sh aplica as novas pelo aplicador e só então roda agencias-etapa[2-9]*).
--- No esboço essas funções são stubs (sql, sem security definer): a zzz406 as pula. Aqui elas são recriadas como estão no
+-- No esboço essas funções são stubs (sql, sem security definer): a zzz411 as pula. Aqui elas são recriadas como estão no
 -- banco real (plpgsql, security definer, a linha de guarda da zzz399 logo antes do BEGIN de topo, do agencias_dono da
--- zzz404; corpos de supabase/sql/zzz389_cadastro_cliente.sql, zzz391_n7_clientes.sql e migration_cliente_papeis.sql,
--- encurtados onde não importa) e a zzz406 é reaplicada (\i), como aconteceria no banco real.
+-- zzz409; corpos de supabase/sql/zzz389_cadastro_cliente.sql, zzz391_n7_clientes.sql e migration_cliente_papeis.sql,
+-- encurtados onde não importa) e a zzz411 é reaplicada (\i), como aconteceria no banco real.
 -- Tudo numa transação desfeita no fim: não deixa dado para os testes seguintes.
 \set ON_ERROR_STOP 1
 begin;
@@ -28,11 +28,11 @@ create or replace function pg_temp.dono(f regprocedure) returns text language sq
 $$;
 do $$ begin perform set_config('teste.uid', '', false); end $$;
 
--- ===== o banco real antes da zzz406 (o esboço não tem) =====
+-- ===== o banco real antes da zzz411 (o esboço não tem) =====
 create temp table avisos (dest uuid, titulo text) on commit drop;
 grant all on avisos to public;
 -- _acesso_notificar (corpo só no banco real): anota o destinatário e grava a notificação, como no banco real (a sonda
--- da agencias_verificar(), zzz407, procura o aviso em notificacoes)
+-- da agencias_verificar(), zzz412, procura o aviso em notificacoes)
 create or replace function public._acesso_notificar(p_dest uuid, p_tipo text, p_titulo text, p_msg text, p_link text, p_pedido uuid, p_dados jsonb)
 returns void language sql as $$
   insert into pg_temp.avisos values (p_dest, p_titulo);
@@ -177,7 +177,7 @@ begin
   end if;
 end $function$;
 
--- grants e dono como no banco real (zzz399/zzz404)
+-- grants e dono como no banco real (zzz399/zzz409)
 revoke all on function public.cliente_cadastro(uuid), public.cliente_cadastro_pessoas(), public.cliente_cadastro_salvar(uuid, jsonb),
   public.cliente_pessoas(uuid), public.cliente_definir_papel(uuid, uuid, text), public._cliente_avisar_b7(uuid, text, text) from public, anon;
 grant execute on function public.cliente_cadastro(uuid), public.cliente_cadastro_pessoas(), public.cliente_cadastro_salvar(uuid, jsonb),
@@ -194,10 +194,10 @@ delete from public.agencias_funcoes_dono_postgres where funcao = 'public._client
 -- o esboço não tem a chave única de cliente_responsaveis/clientes_interno do banco real
 create unique index if not exists clientes_interno_client_id_zz6 on public.clientes_interno (client_id);
 
--- ===== a zzz406 (no banco real ela acha as definições acima) =====
-\i supabase/sql/zzz406_agencias_rpcs_clientes.sql
+-- ===== a zzz411 (no banco real ela acha as definições acima) =====
+\i supabase/sql/zzz411_agencias_rpcs_clientes.sql
 -- e de novo: idempotente
-\i supabase/sql/zzz406_agencias_rpcs_clientes.sql
+\i supabase/sql/zzz411_agencias_rpcs_clientes.sql
 
 -- ===== cenário =====
 -- P = parceira com {clientes} · P2 = parceira sem módulo nenhum
@@ -253,7 +253,7 @@ begin
     'cliente_cadastro_pessoas em agencias_funcoes_sem_guarda';
   assert pg_temp.dono('public._cliente_avisar_b7(uuid,text,text)') = 'postgres', '_cliente_avisar_b7 do postgres';
   assert (select count(*) from regexp_matches((select prosrc from pg_proc where oid = 'public._cliente_avisar_b7(uuid,text,text)'::regprocedure),
-                                              ', gen_random_uuid\(\) /\* zzz406: chave do aviso \*/, ', 'g')) = 1,
+                                              ', gen_random_uuid\(\) /\* zzz411: chave do aviso \*/, ', 'g')) = 1,
     '_cliente_avisar_b7 passa um uuid (não null) como pedido de _acesso_notificar';
   assert (select motivo from agencias_funcoes_dono_postgres where funcao = 'public._cliente_avisar_b7(uuid,text,text)'::regprocedure)
          like 'chamada sem sessão%', '_cliente_avisar_b7: exceção "chamada sem sessão"';
@@ -383,10 +383,10 @@ begin
     'd: sem sessão, aviso para o eh_admin da parceira: ' || coalesce((select string_agg(dest::text, ',') from pg_temp.avisos), '-');
 end $$;
 
--- ===== convergência: o ensaio reaplica a zzz399 (que só conhece a guarda velha) e depois a zzz406 =====
-\! grep -vx -e 'begin;' -e 'commit;' supabase/sql/zzz399_agencias_rpcs.sql > /tmp/zzz406-teste-zzz399.sql
-\i /tmp/zzz406-teste-zzz399.sql
-\! rm -f /tmp/zzz406-teste-zzz399.sql
+-- ===== convergência: o ensaio reaplica a zzz399 (que só conhece a guarda velha) e depois a zzz411 =====
+\! grep -vx -e 'begin;' -e 'commit;' supabase/sql/zzz399_agencias_rpcs.sql > /tmp/zzz411-teste-zzz399.sql
+\i /tmp/zzz411-teste-zzz399.sql
+\! rm -f /tmp/zzz411-teste-zzz399.sql
 do $$
 declare f text;
 begin
@@ -396,14 +396,14 @@ begin
       'convergência: a zzz399 de novo pôs a guarda velha em ' || f;
   end loop;
 end $$;
-\i supabase/sql/zzz406_agencias_rpcs_clientes.sql
+\i supabase/sql/zzz411_agencias_rpcs_clientes.sql
 do $$
 declare f text; d text; r text;
 begin
   foreach f in array array['public.cliente_cadastro(uuid)', 'public.cliente_cadastro_salvar(uuid,jsonb)', 'public.cliente_pessoas(uuid)',
                            'public.cliente_definir_papel(uuid,uuid,text)', 'public.cliente_cadastro_pessoas()'] loop
     d := (select prosrc from pg_proc where oid = f::regprocedure);
-    assert position('/* agencias */' in d) = 0, 'convergência: a zzz406 tirou a guarda velha de ' || f;
+    assert position('/* agencias */' in d) = 0, 'convergência: a zzz411 tirou a guarda velha de ' || f;
     assert (select count(*) from regexp_matches(d, '/\* agencias:cliente \*/', 'g')) = case when f like '%pessoas()' then 0 else 1 end,
       'convergência: guarda nova intacta em ' || f;
   end loop;
@@ -448,7 +448,7 @@ begin
   perform public.exige_cliente_da_minha_agencia(p); /* agencias:cliente */
   return 1;
 end $$;
--- (zzz406, rodada 1) o parâmetro precisa ser de entrada e uuid; a linha precisa estar no PRIMEIRO begin
+-- (zzz411, rodada 1) o parâmetro precisa ser de entrada e uuid; a linha precisa estar no PRIMEIRO begin
 create function public.zz_rpc_tabela(p uuid) returns table (cid uuid) language plpgsql security definer as $$
 begin
   perform public.exige_cliente_da_minha_agencia(cid); /* agencias:cliente */

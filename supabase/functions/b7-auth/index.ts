@@ -1028,7 +1028,7 @@ Deno.serve(comCors(async (req) => {
         }
         if ((cli.servico || 'ativo') !== 'ativo') return json({ erro: 'O serviço desta empresa está pausado.' }, 403);
       }
-      /* _cliente_avisar_b7 (zzz406) avisa os eh_admin da agência DO CLIENTE (a da parceira, para cliente dela); roda
+      /* _cliente_avisar_b7 (zzz411) avisa os eh_admin da agência DO CLIENTE (a da parceira, para cliente dela); roda
          como postgres porque aqui não há sessão */
       const avisarB7 = async (titulo: string, msg: string) => {
         if (autor.papel === 'admin') return;

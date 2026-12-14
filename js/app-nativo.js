@@ -33,7 +33,7 @@ B7.AppNativo = (function () {
 
   let instalada = '';
   /* o que este APK sabe fazer (vem na resposta da ponte) */
-  const recursos = { firebase: null, binario: false, camNativa: false, arquivos: false };
+  const recursos = { firebase: null, binario: false, camNativa: false, arquivos: false, pdf: false };
   let seq = 0;
   const esperando = {};
 
@@ -58,6 +58,7 @@ B7.AppNativo = (function () {
       if ('binario' in r) recursos.binario = !!r.binario;
       if ('camNativa' in r) recursos.camNativa = !!r.camNativa;
       if ('arquivos' in r) recursos.arquivos = !!r.arquivos;
+      if ('pdf' in r) recursos.pdf = !!r.pdf;
       const f = esperando[r.id];
       if (f) { delete esperando[r.id]; f(r); }
     };

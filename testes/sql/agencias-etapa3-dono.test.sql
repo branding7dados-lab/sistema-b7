@@ -1,6 +1,6 @@
--- Asserções da zzz404 (etapa 3, tarefa 2: a B7 fica cega para a parceira no código que roda como dono).
+-- Asserções da zzz409 (etapa 3, tarefa 2: a B7 fica cega para a parceira no código que roda como dono).
 -- Roda DEPOIS da zzz402 em diante (o agencias.sh aplica as novas pelo aplicador e só então roda agencias-etapa[2-9]*).
--- Monta o cenário com funções "da B7" do postgres e reaplica a zzz404 (\i) para trocá-las de dono, como aconteceria
+-- Monta o cenário com funções "da B7" do postgres e reaplica a zzz409 (\i) para trocá-las de dono, como aconteceria
 -- no banco real. Tudo numa transação desfeita no fim: não deixa dado para os testes seguintes.
 --
 -- Diferença do banco real: aqui o postgres é SUPERUSUÁRIO (ignora o RLS, como o postgres do Supabase com bypassrls,
@@ -139,7 +139,7 @@ revoke all on function public._clientes_separar_interno() from public, anon, aut
 create trigger aa_clientes_separar_interno before insert or update on public.clientes
   for each row execute function public._clientes_separar_interno();
 -- gatilho de tabela com cliente (produtos) que escreve numa tabela SEM cliente, fechada para a parceira (como um
--- _auditar_cliente_excluido que grava numa auditoria geral). Tabela nova depois da zzz404: camada + agencias_dono_tudo.
+-- _auditar_cliente_excluido que grava numa auditoria geral). Tabela nova depois da zzz409: camada + agencias_dono_tudo.
 create table public.zz_auditoria (id bigserial primary key, o_que text not null);
 alter table public.zz_auditoria enable row level security;
 create policy zz_auditoria_ler on public.zz_auditoria for select to authenticated using (true);
@@ -284,8 +284,8 @@ alter function public.zz_uid_outro_dono() owner to zz_outro_dono;
 revoke all on function public.zz_uid_literal(), public.zz_uid_format(), public.zz_uid_comentario(), public.zz_uid_outro_dono()
   from public, anon, authenticated;
 
--- ===== a zzz404 de novo (no banco real: a próxima aplicação acha estas funções do postgres) =====
-\i supabase/sql/zzz404_agencias_dono.sql
+-- ===== a zzz409 de novo (no banco real: a próxima aplicação acha estas funções do postgres) =====
+\i supabase/sql/zzz409_agencias_dono.sql
 
 -- ===== auth.*: do postgres quem cita (ou chama invoker que cita); o resto do agencias_dono, que lê o uid por agencias_uid() =====
 do $$ begin
@@ -549,7 +549,7 @@ end $$;
 -- ===== idempotente: rodar de novo não muda nada =====
 create temp table excecoes_1 as select funcao::oid, motivo from agencias_funcoes_dono_postgres;
 create temp table politicas_1 as select polrelid, polname, pg_get_expr(polqual, polrelid) as q from pg_policy;
-\i supabase/sql/zzz404_agencias_dono.sql
+\i supabase/sql/zzz409_agencias_dono.sql
 do $$ begin
   assert not exists ((select funcao::oid, motivo from agencias_funcoes_dono_postgres) except (select * from excecoes_1))
      and not exists ((select * from excecoes_1) except (select funcao::oid, motivo from agencias_funcoes_dono_postgres)), 'idempotente: exceções';
@@ -558,7 +558,7 @@ do $$ begin
     'idempotente: políticas';
   assert (select count(*) from pg_trigger where tgname = 'clientes_site_avatar') = 1, 'idempotente: um gatilho só';
 end $$;
--- tabela nova (do postgres, em public) depois da zzz404: o agencias_dono já recebe os privilégios (default privileges)
+-- tabela nova (do postgres, em public) depois da zzz409: o agencias_dono já recebe os privilégios (default privileges)
 create table public.zz_depois (id bigserial primary key, n int);
 do $$ begin
   assert has_table_privilege('agencias_dono', 'public.zz_depois', 'select, insert, update, delete')
@@ -622,7 +622,7 @@ begin
   -- _clientes_separar_interno, parceira, INSERT de cliente: FALHA FECHADA (42501). O gatilho é BEFORE INSERT: grava
   -- clientes_interno com o id novo antes de a linha de clientes existir, e para a parceira um client_id que ainda não é
   -- cliente dela não passa na camada (observacoes e whatsapp_grupo têm padrão '', então TODO insert da parceira cai aqui)
-  -- (é o estado que a zzz404 deixa; a zzz405 devolve o gatilho ao postgres com guarda: agencias-etapa3-clientes.test.sql)
+  -- (é o estado que a zzz409 deixa; a zzz410 devolve o gatilho ao postgres com guarda: agencias-etapa3-clientes.test.sql)
   r := pg_temp.chamar('00000000-0000-0000-0000-0000000404b1',
     $q$insert into public.clientes (id, nome, agencia_id) values ('00000000-0000-0000-0000-0000000404d2', 'P nova', '00000000-0000-0000-0000-0000000404aa') returning 'ok'$q$);
   assert r like 'ERRO:42501:%', 'parceira: insert de cliente cai no gatilho de clientes_interno (42501): ' || r;
@@ -640,14 +640,14 @@ begin
   assert not exists (select 1 from produtos where nome = 'p audita'), 'parceira: nada gravado';
 end $$;
 
--- o estado acima é o de antes da zzz405 (este teste recria _clientes_separar_interno sem a guarda da zzz405, e a
--- zzz404 o deu ao agencias_dono: a parceira não cria cliente). A verificação (zzz407) cobra a etapa 3 inteira (a
--- parceira cria cliente na agência dela): a zzz405 vem de novo, como no ensaio e no aplicador (em ordem)
-\i supabase/sql/zzz405_agencias_clientes.sql
+-- o estado acima é o de antes da zzz410 (este teste recria _clientes_separar_interno sem a guarda da zzz410, e a
+-- zzz409 o deu ao agencias_dono: a parceira não cria cliente). A verificação (zzz412) cobra a etapa 3 inteira (a
+-- parceira cria cliente na agência dela): a zzz410 vem de novo, como no ensaio e no aplicador (em ordem)
+\i supabase/sql/zzz410_agencias_clientes.sql
 
 -- ===== e) agencias_verificar() dá ok =====
 -- zz_lista_clientes, executável por authenticated e sem a linha de guarda, seria "sem guarda" (zzz401). Pô-la em
--- agencias_funcoes_sem_guarda a tornaria "liberada" — e liberada fica do postgres (a próxima zzz404 a devolveria, e o
+-- agencias_funcoes_sem_guarda a tornaria "liberada" — e liberada fica do postgres (a próxima zzz409 a devolveria, e o
 -- marcador acusaria o vazamento). Aqui ela só deixa de ser alvo.
 select pg_temp.sou(null);   -- a verificação roda sem sessão (como no aplicador)
 revoke execute on function public.zz_lista_clientes() from public, authenticated, anon;
@@ -657,7 +657,7 @@ begin
   assert (v ->> 'ok')::boolean and not v ? 'erro', 'e) agencias_verificar: ' || v::text;
   assert v -> 'dono' ? 'trocadas' and v -> 'dono' ? 'excecoes' and v -> 'dono' ? 'negados'
      and v -> 'dono' ? 'marcador_chamadas' and v -> 'dono' ? 'marcador_puladas', 'e) saída dono: ' || (v -> 'dono')::text;
-  assert (v -> 'dono' ->> 'trocadas')::int >= 6 and (v -> 'dono' ->> 'excecoes')::int > 0 and (v -> 'dono' ->> 'negados')::int = (select count(*) from public.agencias_dono_negados() g  -- (as da zzz405 e o esquema auth)
+  assert (v -> 'dono' ->> 'trocadas')::int >= 6 and (v -> 'dono' ->> 'excecoes')::int > 0 and (v -> 'dono' ->> 'negados')::int = (select count(*) from public.agencias_dono_negados() g  -- (as da zzz410 e o esquema auth)
                                                where g.nome in ('agencias_camada_expr', 'agencias_camada_aplicar') or g.esquema = 'auth'),
     'e) contagens: ' || (v -> 'dono')::text;
   assert (v -> 'dono' ->> 'marcador_chamadas')::int >= 1, 'e) chamou as funções do marcador: ' || (v -> 'dono')::text;
@@ -704,10 +704,10 @@ declare v jsonb := public.agencias_verificar();
 begin
   assert v ? 'erro' and (v -> 'erro')::text like '%agencia_livre()%', 'f) acusa o fecho do agencias_dono: ' || v::text;
 end $$;
--- rodar a zzz404 de novo a devolve ao postgres (é exceção), com o execute do agencias_dono (a ida e volta leva o grant)
-\i supabase/sql/zzz404_agencias_dono.sql
+-- rodar a zzz409 de novo a devolve ao postgres (é exceção), com o execute do agencias_dono (a ida e volta leva o grant)
+\i supabase/sql/zzz409_agencias_dono.sql
 do $$ begin
-  assert pg_temp.dono('public.agencia_livre()') = 'postgres', 'f) a zzz404 devolve a exceção ao postgres';
+  assert pg_temp.dono('public.agencia_livre()') = 'postgres', 'f) a zzz409 devolve a exceção ao postgres';
   assert has_function_privilege('agencias_dono', 'public.agencia_livre()', 'execute'), 'f) e o agencias_dono segue executando';
   assert pg_temp.dono('public.zz_esquecida()') = 'agencias_dono', 'f) e não mexe no que já é do agencias_dono';
 end $$;

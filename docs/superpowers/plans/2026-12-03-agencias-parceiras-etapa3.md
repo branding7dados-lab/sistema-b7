@@ -82,7 +82,7 @@
 > Revisada depois da varredura (ver o ledger, "Ruling T2-dono"). A varredura achou 219 funções `security definer` que tocam dados de cliente, todas do `postgres`, que tem `bypassrls`. Corrigir os corpos um a um não é viável: são corpos de produção que não podem ser impressos. A solução é sistêmica: essas funções passam a pertencer a um papel **sem** `bypassrls`, e a camada restritiva passa a valer dentro delas.
 
 **Files:**
-- Create: `supabase/sql/zzz404_agencias_dono.sql`
+- Create: `supabase/sql/zzz409_agencias_dono.sql`
 - Modify: `supabase/sql/AGENCIAS.md` (regra nova: toda função `security definer` nova em `public` é do `agencias_dono`, a menos que esteja na lista de exceções com o motivo)
 - Test: `testes/sql/agencias-etapa3-dono.test.sql`, ligado em `testes/sql/agencias.sh`
 
@@ -105,10 +105,10 @@
   - **Gatilhos que escrevem em tabela da B7 a partir de cliente de parceira** passam a checar `new.agencia_id = B7` (o do `clientes_site_avatar`). Com o dono novo, um gatilho que tente escrever numa tabela fechada para parceira **falha** o insert da parceira em vez de vazar. É falha fechada, e o teste mostra qual.
   - **`agencias_verificar()`**, estendida por substituição conferida como na zzz402:
     - **estrutural**: toda função `security definer` de `public` do `postgres`, fora de extensão, está em `agencias_funcoes_dono_postgres`. Senão é erro, e uma função nova esquecida falha a migração;
-    - **marcador**: o cliente `cli_p` ganha o nome `zzverif-<8 hex>`, e uma linha em cada tabela com cliente que aceite inserir só com `client_id` (as outras são puladas e contadas). Como admin B7, chama cada função de `agencias_funcoes_marcador(funcao regprocedure, chamada text)` (só do dono; a zzz404 a preenche com as funções sem argumento ou só com argumentos de data/mês do catálogo, chamada com `now()`/mês corrente) e exige que `resultado::text` não contenha o marcador nem o uuid de `cli_p`. Erro da função conta como "pulada", não como vazamento, e entra na saída com a contagem.
+    - **marcador**: o cliente `cli_p` ganha o nome `zzverif-<8 hex>`, e uma linha em cada tabela com cliente que aceite inserir só com `client_id` (as outras são puladas e contadas). Como admin B7, chama cada função de `agencias_funcoes_marcador(funcao regprocedure, chamada text)` (só do dono; a zzz409 a preenche com as funções sem argumento ou só com argumentos de data/mês do catálogo, chamada com `now()`/mês corrente) e exige que `resultado::text` não contenha o marcador nem o uuid de `cli_p`. Erro da função conta como "pulada", não como vazamento, e entra na saída com a contagem.
   - Saída nova no JSON da verificação: `dono: {trocadas, excecoes, negados, marcador_chamadas, marcador_puladas}`, só contagens e nomes.
 
-- [ ] **Step 1:** teste SQL. Monta uma parceira P com cliente `cp` (nome-marcador) e uma linha dele em `produtos`, mais um cliente B7 `cb`. Cria uma função de teste `security definer` "da B7" `zz_lista_clientes()` que devolve `array_agg(nome) from clientes`, e uma rotina `zz_cron_conta()` que devolve `count(*) from produtos`. Depois aplica a zzz404 e confere:
+- [ ] **Step 1:** teste SQL. Monta uma parceira P com cliente `cp` (nome-marcador) e uma linha dele em `produtos`, mais um cliente B7 `cb`. Cria uma função de teste `security definer` "da B7" `zz_lista_clientes()` que devolve `array_agg(nome) from clientes`, e uma rotina `zz_cron_conta()` que devolve `count(*) from produtos`. Depois aplica a zzz409 e confere:
   - a. `zz_lista_clientes()` como admin B7: tem `cb` e não tem `cp`;
   - b. a mesma função como admin de P: tem `cp` e não tem `cb`;
   - c. `zz_cron_conta()` sem sessão: conta só as linhas de `cb`;
@@ -118,7 +118,7 @@
   - g. uma função de teste que vaza o marcador (lê `clientes` via `clientes_b7` invertido, ou outra forma de forçar) faz a fase do marcador acusar erro;
   - h. update do logo de `cp` não muda `site_itens`.
 - [ ] **Step 2:** o teste falha.
-- [ ] **Step 3:** escrever a zzz404, sem begin/commit. A ordem é: papel, privilégios, permissivas, `clientes_b7`, exceções, troca de dono, camada, gatilho do site, verificação.
+- [ ] **Step 3:** escrever a zzz409, sem begin/commit. A ordem é: papel, privilégios, permissivas, `clientes_b7`, exceções, troca de dono, camada, gatilho do site, verificação.
 - [ ] **Step 4:** `bash testes/sql/agencias.sh` e `bash testes/sql/aplicar.sh` passam. O teste antigo da etapa 1, que compara a B7 antes e depois (`paridade`), continua igual.
 - [ ] **Step 5:** commit.
 
@@ -147,7 +147,7 @@
 ### Task 3: Dono do cliente, nome por agência e camada por módulo
 
 **Files:**
-- Create: `supabase/sql/zzz405_agencias_clientes.sql`
+- Create: `supabase/sql/zzz410_agencias_clientes.sql`
 - Modify: `supabase/sql/AGENCIAS.md` (regra nova: tabela com cliente entra no mapa ou fica fechada para parceira)
 - Test: `testes/sql/agencias-etapa3-clientes.test.sql`; regenerar `testes/sql/esbocos-agencias.sql` só se o gerador precisar (nunca à mão)
 
@@ -172,21 +172,21 @@
   - g. usuário B7: lê `clientes` e não vê o cliente de P;
   - h. B7 insere "Padaria Sol 2": cai na B7.
 - [ ] **Step 2:** o teste falha.
-- [ ] **Step 3:** escrever a zzz405 (sem begin/commit). A redefinição da camada roda o mesmo laço da zzz397, só nas tabelas com cliente e em `clientes`.
+- [ ] **Step 3:** escrever a zzz410 (sem begin/commit). A redefinição da camada roda o mesmo laço da zzz397, só nas tabelas com cliente e em `clientes`.
 - [ ] **Step 4:** `bash testes/sql/agencias.sh` passa.
 - [ ] **Step 5:** commit.
 
 ### Task 4: RPCs do cadastro e da Equipe do portal liberadas com filtro
 
 **Files:**
-- Create: `supabase/sql/zzz406_agencias_rpcs_clientes.sql`
+- Create: `supabase/sql/zzz411_agencias_rpcs_clientes.sql`
 - Modify: `supabase/functions/b7-auth/index.ts` (só o `avisarB7`: segue a regra nova de `_cliente_avisar_b7`, e o "Empresa não encontrada" passa a sair depois do teste de agência, com a mesma resposta 403)
 - Test: `testes/sql/agencias-etapa3-rpcs.test.sql`, `testes/b7-auth-agencia.test.mjs`
 
 **Interfaces:**
 - Consumes: `cliente_da_minha_agencia(uuid)` (zzz396).
 - Produces:
-  - **`public.exige_cliente_da_minha_agencia(p uuid)`**: void, security definer. Levanta 42501 com a mensagem padrão se `not cliente_da_minha_agencia(p)` ou se `not agencia_libera_tabela('clientes')`. Linha de guarda nova reconhecida pela verificação: `perform public.exige_cliente_da_minha_agencia(<param>); /* agencias:cliente */`. A zzz406 estende a checagem estrutural de `agencias_verificar` para aceitar esse marcador no lugar do `/* agencias */`.
+  - **`public.exige_cliente_da_minha_agencia(p uuid)`**: void, security definer. Levanta 42501 com a mensagem padrão se `not cliente_da_minha_agencia(p)` ou se `not agencia_libera_tabela('clientes')`. Linha de guarda nova reconhecida pela verificação: `perform public.exige_cliente_da_minha_agencia(<param>); /* agencias:cliente */`. A zzz411 estende a checagem estrutural de `agencias_verificar` para aceitar esse marcador no lugar do `/* agencias */`.
   - **Liberadas** (troca a guarda velha pela nova, no corpo do ar):
     - `cliente_cadastro(uuid)`;
     - `cliente_cadastro_salvar(uuid, jsonb)`. Para a parceira, ainda recusa com 42501 as chaves `pacote_id`, `n7_cliente_id` e `logo_n7`, e `responsaveis`/`equipe` com perfil de outra agência;
@@ -202,15 +202,15 @@
   - d. portal da parceira (papel `cliente`, ligado ao cliente dela): `cliente_pessoas(<dela>)` ok, `cliente_pessoas(<cb>)` 42501;
   - e. `agencias_verificar()` aceita as funções com `/* agencias:cliente */` e acusa uma função falsa sem guarda nenhuma.
 - [ ] **Step 2:** o teste falha.
-- [ ] **Step 3:** zzz406. Em `b7-auth`, o teste de fonte em `b7-auth-agencia.test.mjs` confere que o "Empresa não encontrada" vem depois do teste de agência.
+- [ ] **Step 3:** zzz411. Em `b7-auth`, o teste de fonte em `b7-auth-agencia.test.mjs` confere que o "Empresa não encontrada" vem depois do teste de agência.
 - [ ] **Step 4:** os testes passam.
 - [ ] **Step 5:** commit.
 
 ### Task 5: Verificação da etapa 3 (módulo restrito, escrita e portal)
 
 **Files:**
-- Create: `supabase/sql/zzz407_agencias_verificacao_etapa3.sql` (estende `agencias_verificar()` por substituição conferida)
-- Test: `testes/sql/agencias-verificacao-etapa3.test.sql`; `.github/publicar/ensaio-agencias.sh` passa a incluir zzz404 a zzz407
+- Create: `supabase/sql/zzz412_agencias_verificacao_etapa3.sql` (estende `agencias_verificar()` por substituição conferida)
+- Test: `testes/sql/agencias-verificacao-etapa3.test.sql`; `.github/publicar/ensaio-agencias.sh` passa a incluir zzz409 a zzz412
 
 **Interfaces:**
 - Produces, como fases novas de `agencias_verificar()` (sempre desfeitas):
@@ -226,7 +226,7 @@
 
 - [ ] **Step 1:** teste. Uma política permissiva falsa que vaza para o portal faz `agencias_verificar()` acusar erro.
 - [ ] **Step 2:** o teste falha.
-- [ ] **Step 3:** zzz407 e o ensaio atualizado.
+- [ ] **Step 3:** zzz412 e o ensaio atualizado.
 - [ ] **Step 4:** `bash testes/sql/agencias.sh` e `bash testes/sql/aplicar.sh` passam.
 - [ ] **Step 5:** commit.
 
@@ -266,7 +266,7 @@
 
 ## Depois das tarefas
 1. Revisão geral da branch.
-2. Ensaio no banco real (`ensaio-agencias.yml`, zzz396 a zzz407), com OK do Yury. Conferir:
+2. Ensaio no banco real (`ensaio-agencias.yml`, zzz396 a zzz412), com OK do Yury. Conferir:
    - a fase 3 sem marcador;
    - a `etapa3` limpa;
    - os tempos;

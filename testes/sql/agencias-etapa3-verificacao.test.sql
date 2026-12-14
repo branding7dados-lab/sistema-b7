@@ -1,4 +1,4 @@
--- Asserções da zzz407 (etapa 3, tarefa 5): agencias_verificar() prova, sempre desfeito, o módulo restrito (P_VERIF só
+-- Asserções da zzz412 (etapa 3, tarefa 5): agencias_verificar() prova, sempre desfeito, o módulo restrito (P_VERIF só
 -- com clientes), a escrita como parceira, o portal da parceira e o da B7, as RPCs liberadas chamadas com cliente da B7 e
 -- as sondas da tarefa 4 (cliente_definir_papel pelo portal da parceira, _cliente_avisar_b7 sem sessão, auditoria).
 -- Roda DEPOIS da zzz402 em diante (agencias.sh: agencias-etapa[2-9]*). Tudo numa transação desfeita no fim.
@@ -91,7 +91,7 @@ begin
   perform set_config('agencias.esboco_stubs', 'on', false);
   assert position('portal_definir_papel (não rodou: não é security definer)' in e) > 0, 'f: stub sem o interruptor: ' || e;
   assert position('avisar_sem_sessao (não rodou: não é security definer)' in e) > 0, 'f: stub sem o interruptor (aviso): ' || e;
-  assert position('rpcs (nenhuma RPC liberada com a guarda da zzz406)' in e) > 0, 'f: nenhuma RPC liberada: ' || e;
+  assert position('rpcs (nenhuma RPC liberada com a guarda da zzz411)' in e) > 0, 'f: nenhuma RPC liberada: ' || e;
 end $$;
 alter function public._cliente_avisar_b7(uuid, text, text) rename to zz_avisar_sumida;
 alter function public.cliente_definir_papel(uuid, uuid, text) rename to zz_papel_sumida;
@@ -173,7 +173,7 @@ grant execute on function public._cliente_avisar_b7(uuid, text, text) to service
 alter function public.cliente_definir_papel(uuid, uuid, text) owner to agencias_dono;
 alter function public._cliente_avisar_b7(uuid, text, text) owner to agencias_dono;
 delete from public.agencias_funcoes_dono_postgres where funcao = 'public._cliente_avisar_b7(uuid, text, text)'::regprocedure;
-\i supabase/sql/zzz406_agencias_rpcs_clientes.sql
+\i supabase/sql/zzz411_agencias_rpcs_clientes.sql
 -- um admin ativo da B7 (o aviso sem o filtro de agência chegaria nele)
 insert into public.perfis (id, nome, username, papel, eh_admin, funcao, estado, agencia_id)
 values ('00000000-0000-0000-0000-0000000407a1', 'Admin B7 verif', 'e7_ab', 'admin', true, null, 'ativa', '00000000-0000-0000-0000-0000000000b7');
@@ -191,7 +191,7 @@ begin
   assert e #> '{sondas,puladas}' = '[]'::jsonb, 'e: nenhuma sonda pulada: ' || e::text;
 end $$;
 
--- guarda no 2º argumento (uuid de entrada, a regra da zzz406): descoberta e chamada com cb nele
+-- guarda no 2º argumento (uuid de entrada, a regra da zzz411): descoberta e chamada com cb nele
 create function public.zz_rpc_segundo(p_x text, p_c uuid) returns int language plpgsql security definer as $$
 begin
   perform public.exige_cliente_da_minha_agencia(p_c); /* agencias:cliente */
@@ -267,7 +267,7 @@ begin
 end $$;
 drop function public.zz_rpc_estavel(uuid);
 
--- aviso sem o filtro de agência (a definição antes da zzz406): chega ao admin da B7
+-- aviso sem o filtro de agência (a definição antes da zzz411): chega ao admin da B7
 create or replace function public._cliente_avisar_b7(p_client uuid, p_titulo text, p_msg text)
  returns void language plpgsql security definer set search_path to 'public'
 as $function$

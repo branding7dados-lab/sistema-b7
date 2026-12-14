@@ -1,7 +1,7 @@
--- Asserções da zzz405 (etapa 3, tarefa 3: dono do cliente, nome por agência e camada por módulo).
+-- Asserções da zzz410 (etapa 3, tarefa 3: dono do cliente, nome por agência e camada por módulo).
 -- Roda DEPOIS da zzz402 em diante (o agencias.sh aplica as novas pelo aplicador e só então roda agencias-etapa[2-9]*).
 -- Monta o que o banco real tem e o esboço não (índice global de nome, gatilhos de clientes que gravam clientes_interno
--- e auditoria, com o dono que a zzz404 deu) e reaplica a zzz405 (\i), como aconteceria no banco real. Tudo numa
+-- e auditoria, com o dono que a zzz409 deu) e reaplica a zzz410 (\i), como aconteceria no banco real. Tudo numa
 -- transação desfeita no fim: não deixa dado para os testes seguintes.
 \set ON_ERROR_STOP 1
 begin;
@@ -37,12 +37,12 @@ create or replace function pg_temp.dono(f regprocedure) returns text language sq
 $$;
 do $$ begin perform set_config('teste.uid', '', false); end $$;
 
--- ===== o banco real antes da zzz405 (o esboço não tem) =====
+-- ===== o banco real antes da zzz410 (o esboço não tem) =====
 -- índice global de nome (supabase/sql/supabase_setup.sql:60-61) e o padrão B7 de agencia_id (zzz396)
 drop index if exists public.clientes_nome_unico;
 create unique index clientes_nome_unico on public.clientes (lower(btrim(nome)));
 alter table public.clientes alter column agencia_id set default '00000000-0000-0000-0000-0000000000b7';
--- _clientes_separar_interno: a definição de supabase/sql/migration_portal_notas_internas.sql, do agencias_dono (zzz404)
+-- _clientes_separar_interno: a definição de supabase/sql/migration_portal_notas_internas.sql, do agencias_dono (zzz409)
 create unique index if not exists clientes_interno_client_id_zz on public.clientes_interno (client_id);   -- o esboço não tem o PK
 create or replace function public._clientes_separar_interno()
  returns trigger language plpgsql security definer set search_path to 'public'
@@ -85,7 +85,7 @@ drop trigger if exists zz_auditar_cliente on public.clientes;
 create trigger zz_auditar_cliente after delete on public.clientes
   for each row execute function public._auditar_cliente_excluido();
 -- _clientes_trava_exclusao (corpo só no banco real): a trava do super admin via limite_admin, que tem a guarda da zzz399
--- (aqui: recusa toda parceira, como a guarda). Com o WHEN B7 da zzz405, a parceira exclui o cliente dela.
+-- (aqui: recusa toda parceira, como a guarda). Com o WHEN B7 da zzz410, a parceira exclui o cliente dela.
 create or replace function public._clientes_trava_exclusao()
  returns trigger language plpgsql security definer set search_path to 'public' as $$
 begin
@@ -100,8 +100,8 @@ create trigger zz_trava_exclusao_cliente before delete on public.clientes
 -- o portal só lê o próprio cliente (no esboço as permissivas de clientes são "true")
 -- (não precisa: o portal é livre na camada; o teste só confere que a camada não o corta)
 
--- ===== a zzz405 de novo (no banco real ela acha o índice global e os gatilhos acima) =====
-\i supabase/sql/zzz405_agencias_clientes.sql
+-- ===== a zzz410 de novo (no banco real ela acha o índice global e os gatilhos acima) =====
+\i supabase/sql/zzz410_agencias_clientes.sql
 
 -- ===== cenário =====
 -- P = parceira com modulos {clientes} · pa = admin de P · pc = coordenador de P · pp = portal de P
@@ -137,7 +137,7 @@ do $$ begin
      and (select motivo from agencias_funcoes_dono_postgres where funcao = 'public._clientes_separar_interno()'::regprocedure)
          = 'gatilho que grava só a linha do próprio cliente',
     '_clientes_separar_interno: do postgres, com o motivo';
-  assert (select count(*) from regexp_matches(pg_get_functiondef('public._clientes_separar_interno()'::regprocedure), 'zzz405', 'g')) = 1,
+  assert (select count(*) from regexp_matches(pg_get_functiondef('public._clientes_separar_interno()'::regprocedure), 'zzz410', 'g')) = 1,
     '_clientes_separar_interno: uma guarda só (idempotente)';
   assert (select array_agg(tabela order by tabela) from agencias_tabelas_modulo where modulo = 'clientes')
          = array['atividades', 'cliente_inteligencia', 'cliente_marca', 'cliente_responsaveis', 'clientes', 'clientes_interno', 'clientes_resumo',
@@ -158,7 +158,7 @@ do $$ begin
     'camada: toda tabela com cliente (e clientes) tem o termo do módulo';
   assert (select pg_get_expr(p.polqual, p.polrelid) from pg_policy p where p.polrelid = 'public.perfis'::regclass and p.polname = 'agencia_camada')
          not like '%agencia_libera_tabela%', 'camada: perfis sem o termo';
-  -- a expressão é a da zzz404 mais o termo: o construtor devolve a mesma coisa que está na política
+  -- a expressão é a da zzz409 mais o termo: o construtor devolve a mesma coisa que está na política
   assert public.agencias_camada_expr('public.produtos') like '%clientes_da_agencia_da_sessao%'
      and public.agencias_camada_expr('public.produtos') like '%agencia_libera_tabela(''produtos'')%'
      and public.agencias_camada_expr('public.trends') like '%agencia_libera_tabela(''trends'')%',
@@ -417,11 +417,11 @@ end $$;
 update agencias set modulos = '{clientes}' where id = '00000000-0000-0000-0000-0000000405aa';
 
 -- ===== idempotente e a verificação fica verde =====
-\i supabase/sql/zzz405_agencias_clientes.sql
+\i supabase/sql/zzz410_agencias_clientes.sql
 do $$
 declare v jsonb;
 begin
-  assert (select count(*) from regexp_matches(pg_get_functiondef('public._clientes_separar_interno()'::regprocedure), 'zzz405', 'g')) = 1,
+  assert (select count(*) from regexp_matches(pg_get_functiondef('public._clientes_separar_interno()'::regprocedure), 'zzz410', 'g')) = 1,
     'reaplicada: uma guarda só';
   assert (select count(*) from pg_trigger where tgrelid = 'public.clientes'::regclass and tgname = 'zz_auditar_cliente'
            and pg_get_triggerdef(oid) like '%agencia_id%') = 1, 'reaplicada: auditoria com o WHEN';

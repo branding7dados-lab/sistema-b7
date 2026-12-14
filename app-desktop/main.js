@@ -467,6 +467,13 @@ ipcMain.handle('b7:pasta', () => { shell.openPath(app.getPath('downloads')); ret
 ipcMain.handle('b7:atualizar', () => conferir(true));
 ipcMain.handle('b7:estado-atualizacao', () => estadoAtualizacao);
 ipcMain.handle('b7:instalar', () => instalarAgora());
+/* 5.24.5: PDF vetorial do roteiro. A página já montou as folhas em #area-impressao (styles/print.css
+   isola a área na impressão); aqui ela é impressa direto em PDF, A4 sem margem, com o fundo. */
+ipcMain.handle('b7:pdf', async (ev, o) => {
+  const dados = await ev.sender.printToPDF({ printBackground: true, preferCSSPageSize: true, landscape: !!(o && o.deitado),
+    pageSize: 'A4', margins: { marginType: 'none' } });
+  return new Uint8Array(dados);
+});
 
 /* ------------------------------------------- Tela do PC (zzz298)
    No "Acompanhar ao vivo", o super admin pode ver a tela inteira deste

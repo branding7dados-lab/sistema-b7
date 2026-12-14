@@ -12,14 +12,16 @@ html[data-identidade="espectro"] .folha.rte{padding:0 0 56px;background:#FFFFFF;
 html[data-identidade="espectro"] .folha.rte *{font-family:'Grimblade','Inter',system-ui,sans-serif;font-weight:400;font-style:normal;}
 html[data-identidade="espectro"] .folha.rte p{margin:0;}
 
-/* faixa do alto: Azul Matriz, luzes violeta/magenta, padrão da lâmpada e canto cortado */
-html[data-identidade="espectro"] .rte-cab{position:relative;min-height:calc(212px * var(--fs));background:#001561;overflow:hidden;color:#FFFFFF;}
-html[data-identidade="espectro"] .rte-cab-luz{position:absolute;inset:0;
+/* faixa do alto: o degradê Espectro (5.24.5, pedido do Kevin: no lugar do Azul Matriz liso), padrão da lâmpada,
+   logo todo branco e canto cortado */
+html[data-identidade="espectro"] .rte-cab{position:relative;min-height:calc(212px * var(--fs));overflow:hidden;color:#FFFFFF;
+  background:linear-gradient(120deg,#001561 0%,#520083 30%,#7328A5 55%,#E02F75 80%,#FF5A57 100%);}
+html[data-identidade="espectro"] .rte-cab-luz{display:none;position:absolute;inset:0;
   background:radial-gradient(420px 300px at 92% 10%, rgba(var(--esp-v-rgb,115,40,165),.75), transparent 70%),radial-gradient(360px 260px at 70% 120%, rgba(var(--esp-m-rgb,224,47,117),.45), transparent 70%);}
 /* o padrão some para a esquerda (no quadro, uma máscara); aqui um degradê Azul Matriz por cima, que o html2canvas desenha */
-html[data-identidade="espectro"] .rte-cab-padrao{position:absolute;right:-60px;top:-40px;width:520px;height:292px;opacity:.35;
-  background:url('../../assets/brand/espectro/padrao-lampada-violeta.svg') center/cover no-repeat;}
-html[data-identidade="espectro"] .rte-cab-veu{position:absolute;right:-60px;top:-40px;width:520px;height:292px;
+html[data-identidade="espectro"] .rte-cab-padrao{position:absolute;inset:0;width:auto;height:auto;opacity:.16;
+  background:url('../../assets/brand/espectro/padrao-lampada-violeta.svg') right top/520px auto repeat;}
+html[data-identidade="espectro"] .rte-cab-veu{display:none;position:absolute;right:-60px;top:-40px;width:520px;height:292px;
   background:linear-gradient(90deg, rgba(0,21,97,.92) 0%, rgba(0,21,97,0) 60%);}
 html[data-identidade="espectro"] .rte-cab-in{position:relative;padding:calc(30px * var(--fs)) 48px calc(40px * var(--fs));}
 html[data-identidade="espectro"] .rte-cab-topo{display:flex;justify-content:space-between;align-items:center;gap:16px;}

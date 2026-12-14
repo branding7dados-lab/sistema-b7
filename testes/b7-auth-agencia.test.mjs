@@ -113,7 +113,7 @@ ok(cn > 0 && /recusaCruzada\(autorAg, cli\.agencia_id\) \|\| recusaCruzada\(auto
 ok(cn > 0 && cn < dono.indexOf('updateUserById(perfilId') && cn < dono.indexOf("from('perfil_clientes').delete()"), 'cliente_*: recusa antes de qualquer escrita');
 const cc = blocoDe('cliente_convidar')[0]?.corpo || '';
 ok(cc.indexOf('recusaCruzada(') >= 0 && cc.indexOf('recusaCruzada(') < cc.indexOf('criarConta('), 'cliente_convidar: recusa antes de criar a conta');
-/* etapa 3 (zzz406): na Equipe da empresa, o teste de agência vem antes de tudo; empresa inexistente dá a MESMA recusa 403
+/* etapa 3 (zzz411): na Equipe da empresa, o teste de agência vem antes de tudo; empresa inexistente dá a MESMA recusa 403
    (o corpo não diz se o id existe em outra agência) e o "Empresa não encontrada" só sai depois, também 403 */
 const iAgEmp = dono.indexOf('recusaCruzada(autorAg, cli ? cli.agencia_id : null)');
 const iNaoAchou = dono.indexOf("'Empresa não encontrada.'");
@@ -127,7 +127,7 @@ ok(/const \{ data: cli, error: erroCli \} = \/\^\[0-9a-f-\]\{36\}\$\/i\.test\(cl
   'equipe da empresa: id fora do formato não consulta (fica "não achou", 403)');
 ok(/const recusaEmp = erroCli \? recusaCruzada\(AGENCIA_DESCONHECIDA, AGENCIA_DESCONHECIDA\) : recusaCruzada\(autorAg, cli \? cli\.agencia_id : null\);/.test(dono),
   'equipe da empresa: erro ao ler a empresa = 503 (agência não confirmada), não 403');
-/* _cliente_avisar_b7 avisa os eh_admin da agência do cliente (zzz406): a edge só passa o cliente */
+/* _cliente_avisar_b7 avisa os eh_admin da agência do cliente (zzz411): a edge só passa o cliente */
 const av = dono.slice(dono.indexOf('const avisarB7'), dono.indexOf('const PAPEL_NOME'));
 ok(/sb\.rpc\('_cliente_avisar_b7', \{ p_client: clientId, /.test(av) && !/eh_admin|agencia_id/.test(av),
   'avisarB7: a RPC acha a agência do cliente pelo p_client (sem lista de admins na edge)');

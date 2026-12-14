@@ -97,16 +97,16 @@ begin
   end if;
   select rolsuper, rolbypassrls, rolcanlogin, rolinherit into r from pg_roles where rolname = 'agencias_dono';
   if r.rolsuper or r.rolbypassrls or r.rolcanlogin or r.rolinherit then
-    raise exception 'zzz404: agencias_dono existe com atributos inesperados (superuser/bypassrls/login/inherit).';
+    raise exception 'zzz409: agencias_dono existe com atributos inesperados (superuser/bypassrls/login/inherit).';
   end if;
   if exists (select 1 from pg_auth_members m where m.member = 'agencias_dono'::regrole) then
-    raise exception 'zzz404: agencias_dono não pode ser membro de outro papel.';
+    raise exception 'zzz409: agencias_dono não pode ser membro de outro papel.';
   end if;
 end $$;
 grant agencias_dono to postgres;
 do $$ begin
   if not pg_has_role('postgres', 'agencias_dono', 'usage') then
-    raise exception 'zzz404: o postgres precisa herdar o agencias_dono (as rotinas do cron executam as funções dele).';
+    raise exception 'zzz409: o postgres precisa herdar o agencias_dono (as rotinas do cron executam as funções dele).';
   end if;
 end $$;
 
@@ -180,7 +180,7 @@ begin
       if has_schema_privilege(r.oid, 'USAGE WITH GRANT OPTION') then
         execute format('grant usage on schema %I to agencias_dono', r.nspname);
       else
-        raise notice 'zzz404: o postgres não pode conceder USAGE em % ao agencias_dono', r.nspname;
+        raise notice 'zzz409: o postgres não pode conceder USAGE em % ao agencias_dono', r.nspname;
       end if;
     end if;
   end loop;
@@ -189,7 +189,7 @@ begin
     if has_schema_privilege('public', 'CREATE WITH GRANT OPTION') then
       grant create on schema public to agencias_dono;
     else
-      raise exception 'zzz404: o postgres não pode conceder CREATE em public ao agencias_dono (a troca de dono falharia).';
+      raise exception 'zzz409: o postgres não pode conceder CREATE em public ao agencias_dono (a troca de dono falharia).';
     end if;
   end if;
 
@@ -228,7 +228,7 @@ begin
   end loop;
 
   if exists (select 1 from public.agencias_dono_negados()) then
-    raise notice 'zzz404: o postgres não repassa % privilégio(s) ao agencias_dono: %',
+    raise notice 'zzz409: o postgres não repassa % privilégio(s) ao agencias_dono: %',
       (select count(*) from public.agencias_dono_negados()),
       (select string_agg(format('%s.%s (%s)', n.esquema, n.nome, n.privilegio), ', ' order by n.esquema, n.nome, n.privilegio)
          from public.agencias_dono_negados() n);
@@ -358,7 +358,7 @@ begin
     raiz_nomes := '{}';
     foreach a in array raizes loop
       if to_regprocedure(a) is null then
-        raise notice 'zzz404: % não existe — fica fora da exceção (%)', a, motivo_raiz;
+        raise notice 'zzz409: % não existe — fica fora da exceção (%)', a, motivo_raiz;
       else
         raiz_nomes := raiz_nomes || (select p.proname::text from pg_proc p where p.oid = to_regprocedure(a));
       end if;
@@ -424,11 +424,11 @@ begin
     execute replace(d_old, s_old, s_new);
     if (select prosrc from pg_proc where oid = f.oid) is distinct from s_new
        or pg_get_functiondef(f.oid) <> replace(d_old, s_old, s_new) then
-      raise exception 'zzz404: a troca de auth.uid() em % não ficou como conferida.', f.oid::regprocedure;
+      raise exception 'zzz409: a troca de auth.uid() em % não ficou como conferida.', f.oid::regprocedure;
     end if;
     n_reescritas := n_reescritas + 1;
   end loop;
-  raise notice 'zzz404: auth.uid() -> public.agencias_uid() em % função(ões)%', n_reescritas,
+  raise notice 'zzz409: auth.uid() -> public.agencias_uid() em % função(ões)%', n_reescritas,
     case when cardinality(nao_reescritas) > 0 then '; não trocadas (definição inesperada): ' || array_to_string(nao_reescritas, ', ') else '' end;
 
   -- corpo que cita auth.* (auth.uid(), auth.users…): o agencias_dono não tem USAGE em auth (seção 2) e a busca do nome
@@ -505,7 +505,7 @@ begin
     execute format('alter routine %s owner to postgres', r.funcao);
     -- a troca de dono leva junto o grant que o agencias_dono tinha (vira do postgres): devolve o execute
     execute format('grant execute on routine %s to agencias_dono', r.funcao);
-    raise notice 'zzz404: % voltou para o postgres (exceção)', r.funcao;
+    raise notice 'zzz409: % voltou para o postgres (exceção)', r.funcao;
   end loop;
 
   -- marcador: security definer de public que authenticated executa, sem argumento ou só com data/mês
@@ -555,7 +555,7 @@ begin
     execute format('alter routine %s owner to agencias_dono', r.f);
     n := n + 1;
   end loop;
-  raise notice 'zzz404: % função(ões) passaram a ser do agencias_dono; % do agencias_dono no total; % exceção(ões)', n,
+  raise notice 'zzz409: % função(ões) passaram a ser do agencias_dono; % do agencias_dono no total; % exceção(ões)', n,
     (select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proowner = 'agencias_dono'::regrole),
     (select count(*) from public.agencias_funcoes_dono_postgres);
 end $$;
@@ -597,8 +597,8 @@ begin
       continue;
     end if;
 
-    -- rodada de novo depois da zzz405: o construtor único dela (mesmo texto + o termo do módulo), senão a camada
-    -- voltaria sem o termo do módulo até a zzz405 rodar de novo
+    -- rodada de novo depois da zzz410: o construtor único dela (mesmo texto + o termo do módulo), senão a camada
+    -- voltaria sem o termo do módulo até a zzz410 rodar de novo
     if to_regprocedure('public.agencias_camada_aplicar(regclass)') is not null
        and (select c.relrowsecurity from pg_class c where c.oid = r.oid) then
       perform public.agencias_camada_aplicar(r.oid);
@@ -653,7 +653,7 @@ begin
                    ' where ''/* agencias dono */''::text is not null'
                    ' and (current_user <> ''agencias_dono'' or not (select public.agencia_livre()) or %s)',
                    r.relname, opcoes, def, filtro);
-    raise notice 'zzz404: view % com a camada do agencias_dono', r.relname;
+    raise notice 'zzz409: view % com a camada do agencias_dono', r.relname;
   end loop;
 end $$;
 
@@ -664,7 +664,7 @@ begin
   select pg_get_triggerdef(t.oid) into d from pg_trigger t
    where t.tgrelid = 'public.clientes'::regclass and t.tgname = 'clientes_site_avatar' and not t.tgisinternal;
   if d is null then
-    raise notice 'zzz404: gatilho clientes_site_avatar não existe — nada a fazer';
+    raise notice 'zzz409: gatilho clientes_site_avatar não existe — nada a fazer';
     return;
   end if;
   if position('agencia_id' in d) > 0 then return; end if;   -- já tem o WHEN
@@ -674,11 +674,11 @@ begin
   else
     n := replace(d, ' FOR EACH ROW EXECUTE ', ' FOR EACH ROW WHEN (new.agencia_id = ''00000000-0000-0000-0000-0000000000b7''::uuid) EXECUTE ');
   end if;
-  if n = d or left(n, 15) <> 'CREATE TRIGGER ' then raise exception 'zzz404: definição inesperada do gatilho clientes_site_avatar.'; end if;
+  if n = d or left(n, 15) <> 'CREATE TRIGGER ' then raise exception 'zzz409: definição inesperada do gatilho clientes_site_avatar.'; end if;
   execute 'CREATE OR REPLACE TRIGGER ' || substr(n, 16);
   if position('agencia_id' in (select pg_get_triggerdef(t.oid) from pg_trigger t
                                 where t.tgrelid = 'public.clientes'::regclass and t.tgname = 'clientes_site_avatar')) = 0 then
-    raise exception 'zzz404: o gatilho clientes_site_avatar não recebeu o WHEN.';
+    raise exception 'zzz409: o gatilho clientes_site_avatar não recebeu o WHEN.';
   end if;
 end $$;
 
@@ -690,7 +690,7 @@ declare
     -- declarações
     [$v$  res jsonb; restricao text;
 $v$, $v$  res jsonb; restricao text;
-  /* zzz404: dono */ marcador constant text := 'zzverif-' || substr(md5(gen_random_uuid()::text), 1, 8);
+  /* zzz409: dono */ marcador constant text := 'zzverif-' || substr(md5(gen_random_uuid()::text), 1, 8);
   n_trocadas int := 0; n_excecoes int := 0; n_negados int := 0; n_marc_chamadas int := 0; n_marc_puladas int := 0;
   n_marc_linhas int := 0; n_marc_sem_linha int := 0; txt text; negados_sel text[];
   marc_t timestamptz; marc_ms jsonb := '{}'; nomes_dinamicas text[] := '{}';
@@ -699,11 +699,11 @@ $v$, $v$  res jsonb; restricao text;
   saidas_parceira jsonb := '{}';
 $v$],
     -- o cliente da P_VERIF leva o nome-marcador
-    [$v$values (cli_p, 'P_VERIF', ag_p);$v$, $v$values (cli_p, marcador, ag_p);  /* zzz404: nome-marcador */$v$],
+    [$v$values (cli_p, 'P_VERIF', ag_p);$v$, $v$values (cli_p, marcador, ag_p);  /* zzz409: nome-marcador */$v$],
     -- estrutura
     [$v$
   -- relações contadas como parceira;$v$, $v$
-  -- zzz404: toda security definer de public do postgres (fora de extensão) está nas exceções (ou liberada sem guarda);
+  -- zzz409: toda security definer de public do postgres (fora de extensão) está nas exceções (ou liberada sem guarda);
   -- nenhuma função do fecho é do agencias_dono; toda tabela com RLS tem a permissiva agencias_dono_tudo
   select coalesce(array_agg(p.oid::regprocedure::text || ' (security definer do postgres fora de agencias_funcoes_dono_postgres)'
                             order by p.oid::regprocedure::text), '{}')
@@ -816,7 +816,7 @@ $v$],
     [$v$
     raise sqlstate 'P0B7F';
 $v$, $v$
-    /* zzz404: marcador e agencias_dono sem sessão */
+    /* zzz409: marcador e agencias_dono sem sessão */
     if criado then
       -- cada função do marcador, como o admin da B7, em 4 passadas: 1 e 2 antes das linhas-marcador (a 2ª só diz se o
       -- resultado é estável), 3 com elas (num subbloco desfeito logo depois) e 4 de novo sem elas. Na 3ª nada do cliente
@@ -958,7 +958,7 @@ $v$],
     -- saída
     [$v$'sem_guarda_aceitas', to_jsonb(aceitas));$v$,
      $v$'sem_guarda_aceitas', to_jsonb(aceitas))
-    || jsonb_build_object('dono', jsonb_build_object('trocadas', n_trocadas, 'excecoes', n_excecoes, 'negados', n_negados,  /* zzz404 */
+    || jsonb_build_object('dono', jsonb_build_object('trocadas', n_trocadas, 'excecoes', n_excecoes, 'negados', n_negados,  /* zzz409 */
          'marcador_chamadas', n_marc_chamadas, 'marcador_puladas', n_marc_puladas,
          'marcador_linhas', n_marc_linhas, 'marcador_tabelas_puladas', n_marc_sem_linha,
          'marcador_lentas', (select coalesce(jsonb_agg(jsonb_build_object('funcao', l.key, 'ms', l.value::numeric)
@@ -970,20 +970,20 @@ $v$],
   ];
 begin
   d := pg_get_functiondef('public.agencias_verificar()'::regprocedure);
-  if position('zzz404: dono' in d) = 0 then
+  if position('zzz409: dono' in d) = 0 then
     n := d;
     for i in 1 .. array_length(trocas, 1) loop
       if (length(n) - length(replace(n, trocas[i][1], ''))) / length(trocas[i][1]) <> 1 then
-        raise exception 'zzz404: não achei o ponto % de agencias_verificar.', i;
+        raise exception 'zzz409: não achei o ponto % de agencias_verificar.', i;
       end if;
       n := replace(n, trocas[i][1], trocas[i][2]);
     end loop;
     execute n;
   end if;
   d := pg_get_functiondef('public.agencias_verificar()'::regprocedure);
-  if position('zzz404: dono' in d) = 0 or position('zzz404: marcador e agencias_dono sem sessão' in d) = 0
-     or position('zzz404: nome-marcador' in d) = 0 then
-    raise exception 'zzz404: agencias_verificar não recebeu as partes do dono.';
+  if position('zzz409: dono' in d) = 0 or position('zzz409: marcador e agencias_dono sem sessão' in d) = 0
+     or position('zzz409: nome-marcador' in d) = 0 then
+    raise exception 'zzz409: agencias_verificar não recebeu as partes do dono.';
   end if;
 end $$;
 revoke all on function public.agencias_verificar() from public, anon, authenticated, service_role;

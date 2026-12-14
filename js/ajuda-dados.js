@@ -355,7 +355,7 @@ B7.AJUDA_DADOS = [
       []
      ],
      [
-      "Quem prefere abrir sempre na mesma vista muda em Configurações → Geral → Calendário → \"Visão padrão\".",
+      "Quem prefere abrir sempre na mesma vista muda em Configurações → Sua conta → Preferências → Calendário → \"Visão padrão\".",
       []
      ]
     ],
@@ -762,7 +762,7 @@ B7.AJUDA_DADOS = [
       []
      ],
      [
-      "Para a barra já começar recolhida, ligue \"Começar com a barra recolhida\" em Configurações → Geral.",
+      "Para a barra já começar recolhida, ligue \"Começar com a barra recolhida\" em Configurações → Sua conta → Preferências.",
       []
      ]
     ],
@@ -799,7 +799,7 @@ B7.AJUDA_DADOS = [
    {
     "id": "modo-claro-escuro-e-aparencia",
     "titulo": "Modo claro/escuro e aparência",
-    "onde": "Menu da sua conta (foto no topo) → seção \"Aparência\" (Sistema, Claro, Escuro). Mais opções em Configurações → aba \"Aparência\" (administrador acessa pela barra lateral; os outros por \"Preferências e configurações\" no menu da conta).",
+    "onde": "Menu da sua conta (foto no topo) → seção \"Aparência\" (Sistema, Claro, Escuro). Mais opções em Configurações → Sua conta → \"Aparência e sons\" (administrador acessa pela barra lateral; os outros por \"Preferências e configurações\" no menu da conta).",
     "quem": "Toda a equipe. O ajuste vale só para o seu aparelho.",
     "serve": "Deixar o sistema mais confortável para os olhos e do jeito que você gosta.",
     "antes": "",
@@ -851,7 +851,7 @@ B7.AJUDA_DADOS = [
       []
      ],
      [
-      "Em \"Configurações → Geral\" você escolhe a \"Tela inicial\" e a \"Visão padrão\" do Calendário.",
+      "Em \"Configurações → Sua conta → Preferências\" você escolhe a \"Tela inicial\" e a \"Visão padrão\" do Calendário.",
       []
      ]
     ],
@@ -2204,7 +2204,7 @@ B7.AJUDA_DADOS = [
     "id": "assistente-de-ia",
     "titulo": "Assistente de IA",
     "onde": "botão rosa redondo com brilhos no canto de baixo à direita da tela (\"Assistente B7\"). No programa de Windows há também um ícone de brilho na barra da tela WhatsApp. Não está na barra lateral.",
-    "quem": "toda a equipe. Cliente do Portal não vê o botão. O administrador liga ou desliga em Configurações → Admin → Inteligência artificial (confirmar o caminho exato do menu).",
+    "quem": "toda a equipe. Cliente do Portal não vê o botão. O administrador liga ou desliga em Configurações → Equipe → Sistema da equipe → Inteligência artificial.",
     "serve": "conversar com a IA do B7 sobre o seu trabalho, pedir ideias e resumos, e pedir para ela montar demandas que você confirma.",
     "antes": "a IA precisa estar ligada. Se não houver o botão, ela está desligada para todos.",
     "passos": [
@@ -2522,7 +2522,7 @@ B7.AJUDA_DADOS = [
    {
     "id": "usuarios-e-acessos",
     "titulo": "Usuários e acessos",
-    "onde": "Configurações → Administração → \"Pessoas e acessos\". Também no menu da conta (clique na sua foto no topo → \"Usuários e acessos\"). Não fica mais na barra lateral.",
+    "onde": "Configurações → Equipe → \"Pessoas e acessos\". Também no menu da conta (clique na sua foto no topo → \"Usuários e acessos\"). Não fica mais na barra lateral.",
     "quem": "só administrador.",
     "serve": "criar contas da equipe e dos clientes, mudar função e acesso a cada tela, trocar senha, desativar ou excluir.",
     "antes": "para conta de cliente, a empresa já precisa estar cadastrada em Clientes.",
@@ -2732,13 +2732,13 @@ B7.AJUDA_DADOS = [
    {
     "id": "painel-de-tv",
     "titulo": "Painel de TV",
-    "onde": "Configurações → aba \"Geral\" → Painel de TV → \"Abrir o Painel de TV\". A configuração fica em Configurações → aba \"Admin\" → Painel de TV → \"Configurar o Painel de TV\".",
-    "quem": "quem está na equipe e tem o recurso liberado (o administrador liga em Configurações → Admin → Recursos → \"Painel de TV\"). Configurar: só administrador.",
+    "onde": "Configurações → Sua conta → \"Apps e aparelho\" → Painel de TV → \"Abrir o Painel de TV\". A configuração fica em Configurações → Equipe → \"Sistema da equipe\" → Mais opções → Painel de TV → \"Configurar o Painel de TV\".",
+    "quem": "quem está na equipe e tem o recurso liberado (o administrador liga em Configurações → Equipe → Sistema da equipe → Recursos → \"Painel de TV\"). Configurar: só administrador.",
     "serve": "deixar numa TV da agência uma tela só de leitura com o mês: clientes, etapas, gravações da semana e publicações de hoje.",
     "antes": "o aparelho da TV precisa estar com o B7 aberto e logado. O administrador deve ter liberado o recurso e (se quiser) feito a configuração.",
     "passos": [
      [
-      "Na TV, entre no B7 e vá em Configurações → \"Geral\" → \"Painel de TV\".",
+      "Na TV, entre no B7 e vá em Configurações → Sua conta → \"Apps e aparelho\" → \"Painel de TV\".",
       []
      ],
      [
@@ -2754,7 +2754,7 @@ B7.AJUDA_DADOS = [
       []
      ],
      [
-      "(Administrador) Para configurar, vá em Configurações → \"Admin\" → \"Configurar o Painel de TV\".",
+      "(Administrador) Para configurar, vá em Configurações → Equipe → \"Sistema da equipe\" → Mais opções → \"Configurar o Painel de TV\".",
       []
      ],
      [
@@ -2821,13 +2821,13 @@ B7.AJUDA_DADOS = [
    {
     "id": "aplicativo-para-windows",
     "titulo": "Aplicativo para Windows",
-    "onde": "Configurações → aba \"Geral\" → Aplicativos → \"App para Windows\". Também aparece um convite quando você usa o B7 no navegador de um computador com Windows.",
+    "onde": "Configurações → Sua conta → \"Apps e aparelho\" → Aplicativos → \"App para Windows\". Também aparece um convite quando você usa o B7 no navegador de um computador com Windows.",
     "quem": "equipe interna, em computador com Windows. Não aparece para cliente nem em celular.",
     "serve": "usar o B7 numa janela própria, sem barra de navegador, com avisos do Windows e atualização automática. Dentro do programa também funciona o WhatsApp dentro do sistema.",
     "antes": "um computador com Windows e a internet para baixar o instalador.",
     "passos": [
      [
-      "Abra Configurações → \"Geral\" → \"App para Windows\" (ou clique em \"Baixar para Windows\" no convite que aparece embaixo da tela).",
+      "Abra Configurações → Sua conta → \"Apps e aparelho\" → \"App para Windows\" (ou clique em \"Baixar para Windows\" no convite que aparece embaixo da tela).",
       []
      ],
      [
@@ -2847,7 +2847,7 @@ B7.AJUDA_DADOS = [
       []
      ],
      [
-      "Dentro do programa, a linha \"App Windows\" em Configurações → \"Geral\" mostra \"Instalado\" e a versão. Toque nela para procurar versão nova.",
+      "Dentro do programa, a linha \"App Windows\" em Configurações → Sua conta → \"Apps e aparelho\" mostra \"Instalado\" e a versão. Toque nela para procurar versão nova.",
       []
      ],
      [
@@ -2908,7 +2908,7 @@ B7.AJUDA_DADOS = [
    {
     "id": "aplicativo-no-celular-android-e-instalar-pelo-navegador",
     "titulo": "Aplicativo no celular (Android) e instalar pelo navegador",
-    "onde": "Configurações → aba \"Geral\" → Aplicativos (no Android: \"App para Android\"; no app: \"Ícone do app\"). Também o convite \"O B7 tem app para Android\" que aparece embaixo da tela. Pelo navegador: Configurações → aba \"Sistema\" → \"Instalar como aplicativo\" (esta aba só para administrador).",
+    "onde": "Configurações → Sua conta → \"Apps e aparelho\" → Aplicativos (no Android: \"App para Android\"; no app: \"Ícone do app\"). Também o convite \"O B7 tem app para Android\" que aparece embaixo da tela. Pelo navegador: Configurações → aba \"Sistema\" → \"Instalar como aplicativo\" (esta aba só para administrador).",
     "quem": "equipe interna. O app de Android é para celular Android; a instalação pelo navegador serve para quem não usa o app.",
     "serve": "abrir o B7 direto da tela inicial do celular, com avisos mesmo com o app fechado, atalhos no ícone e o widget do seu dia.",
     "antes": "celular Android (7 ou mais novo) e internet.",
@@ -2918,7 +2918,7 @@ B7.AJUDA_DADOS = [
       []
      ],
      [
-      "Quando aparecer o convite, toque em \"Baixar o app\". Ou vá em Configurações → \"Geral\" → \"App para Android\".",
+      "Quando aparecer o convite, toque em \"Baixar o app\". Ou vá em Configurações → Sua conta → \"Apps e aparelho\" → \"App para Android\".",
       []
      ],
      [
@@ -2934,7 +2934,7 @@ B7.AJUDA_DADOS = [
       []
      ],
      [
-      "Para trocar a cor do ícone, vá em Configurações → \"Geral\" → \"Ícone do app\" e escolha.",
+      "Para trocar a cor do ícone, vá em Configurações → Sua conta → \"Apps e aparelho\" → \"Ícone do app\" e escolha.",
       []
      ],
      [

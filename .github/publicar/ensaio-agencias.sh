@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Monta (na saída padrão) o ENSAIO das migrações de agências parceiras: zzz396..zzz407 numa transação só,
+# Monta (na saída padrão) o ENSAIO das migrações de agências parceiras: zzz396..zzz412 numa transação só,
 # sem os begin;/commit; delas (a zzz402 em diante já vem sem), terminando num raise exception 'ENSAIO: <json>' — a transação inteira aborta e
 # NADA fica no banco. O json traz só contagens e NOMES (nome(args)) do resumo da zzz399 (zzz399.resultado),
 # mais "verificacao": o resultado de public.agencias_verificar() (zzz401) com tudo aplicado (só nomes e contagens),
@@ -10,15 +10,15 @@
 # auth.uid (só a contagem) e uma tentativa desfeita de grant usage on schema auth (ok ou SQLSTATE + 1ª linha) com a
 # reconferência logo depois dela (dono_auth_usage_depois: sem grant option o grant só avisa e não concede).
 # E "usa_auth": as exceções 'usa auth.*' (n e nomes) separadas em so_uid (só auth.uid()), outros_auth e via_invoker.
-# E "reescritas" (as que a zzz404 trocou auth.uid() por public.agencias_uid(): n, nomes e por_dono = contagem por dono),
+# E "reescritas" (as que a zzz409 trocou auth.uid() por public.agencias_uid(): n, nomes e por_dono = contagem por dono),
 # "reescrita_pulada_dinamica" (auth.uid() em literal ou perto de execute/format: n e nomes) e "excecoes_por_motivo" (nomes).
 # E "cadeia_aviso_guardadas": funções da cadeia do aviso de papel (e gatilhos de notificacoes/eventos_dominio) que ainda
 # têm a guarda exige_nao_parceira (só nomes).
-# E "isolamento": public.agencias_verificar() logo depois de CADA uma das zzz404..zzz407 (na mesma transação, num
+# E "isolamento": public.agencias_verificar() logo depois de CADA uma das zzz409..zzz412 (na mesma transação, num
 # subbloco desfeito), por arquivo: ok, ms, marcador_puladas (funções do marcador que deram erro na chamada: só nomes)
 # e, se vermelha, n e os itens de erro (≤200 caracteres, sequências de mais de
-# 6 dígitos viram #). O tempo dessas verificações não entra em "tempos". Depois da zzz405 ela roda duas vezes seguidas
-# (a 2ª em "zzz405_repeticao", diagnóstico).
+# 6 dígitos viram #). O tempo dessas verificações não entra em "tempos". Depois da zzz410 ela roda duas vezes seguidas
+# (a 2ª em "zzz410_repeticao", diagnóstico).
 # Limites: statement_timeout 90s (cada instrução) e lock_timeout 5s, ambos só nesta transação, que é REPEATABLE READ
 # (como no aplicador).
 # Uso: bash .github/publicar/ensaio-agencias.sh > ensaio.sql   (o ensaio-agencias.yml manda isso como UMA consulta)
@@ -26,8 +26,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 # begin;/commit; esperados em cada arquivo (linha exata); qualquer outra contagem para tudo
-arquivos=(zzz396_agencias_base.sql zzz397_agencias_camada.sql zzz398_agencias_views.sql zzz399_agencias_rpcs.sql zzz400_agencias_storage.sql zzz401_agencias_verificacao.sql zzz402_agencias_etapa2.sql zzz403_encerrar_sessoes.sql zzz404_agencias_dono.sql zzz405_agencias_clientes.sql zzz406_agencias_rpcs_clientes.sql zzz407_agencias_verificacao_etapa3.sql)
-esperados=(1 1 1 1 1 1 0 0 0 0 0 0)
+# zzz404..zzz408 são da main (já no banco real: excluir cliente, ajuste do pacote, demanda ao gravar); vão junto, na
+# ordem, porque o banco real as tem antes das zzz409+ (são idempotentes: create or replace / if not exists)
+arquivos=(zzz396_agencias_base.sql zzz397_agencias_camada.sql zzz398_agencias_views.sql zzz399_agencias_rpcs.sql zzz400_agencias_storage.sql zzz401_agencias_verificacao.sql zzz402_agencias_etapa2.sql zzz403_encerrar_sessoes.sql zzz404_excluir_cliente_cascata.sql zzz405_clientes_pacote_ajuste.sql zzz406_demanda_ao_gravar.sql zzz407_demanda_ao_gravar_videomaker.sql zzz408_demanda_ao_gravar_sem_editor.sql zzz409_agencias_dono.sql zzz410_agencias_clientes.sql zzz411_agencias_rpcs_clientes.sql zzz412_agencias_verificacao_etapa3.sql)
+esperados=(1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0)
 echo "begin;"
 echo "set transaction isolation level repeatable read;"   # como o aplicador: um retrato só do banco
 echo "set local statement_timeout = '90s';"
@@ -44,7 +46,7 @@ do \$\$ begin
 end \$\$;
 SQL
 }
-# verificação de isolamento depois de um arquivo: ensaio.isolamento = {"zzz404": {"ok": ..., "ms": ...}, ...}; o subbloco
+# verificação de isolamento depois de um arquivo: ensaio.isolamento = {"zzz409": {"ok": ..., "ms": ...}, ...}; o subbloco
 # desfaz o que a verificação fizer e ensaio.t é reposto, para não somar no tempo do arquivo seguinte
 isolamento() {
   cat <<SQL
@@ -82,10 +84,10 @@ for i in "${!arquivos[@]}"; do
   echo "-- ===== ${arquivos[$i]} ====="
   grep -vx -e 'begin;' -e 'commit;' "$f"
   marco "${arquivos[$i]%%_*}"
-  case "${arquivos[$i]}" in zzz40[4-7]_*) isolamento "${arquivos[$i]%%_*}" ;; esac
-  # diagnóstico: a verificação de novo logo depois da zzz405, sem nada entre as duas ("zzz405_repeticao") — diz se a
-  # 1ª verificação depois da DDL da zzz405 difere de uma 2ª
-  case "${arquivos[$i]}" in zzz405_*) isolamento zzz405_repeticao ;; esac
+  case "${arquivos[$i]}" in zzz409_*|zzz41[0-2]_*) isolamento "${arquivos[$i]%%_*}" ;; esac
+  # diagnóstico: a verificação de novo logo depois da zzz410, sem nada entre as duas ("zzz410_repeticao") — diz se a
+  # 1ª verificação depois da DDL da zzz410 difere de uma 2ª
+  case "${arquivos[$i]}" in zzz410_*) isolamento zzz410_repeticao ;; esac
 done
 cat <<'SQL'
 -- ===== fim: aborta tudo e devolve o resumo =====
@@ -144,7 +146,7 @@ begin
                            from public.agencias_funcoes_dono_postgres e join pg_proc p on p.oid = e.funcao,
                                 lateral (select case when p.prosqlbody is null then p.prosrc else pg_get_functiondef(p.oid) end as b) c
                           where e.motivo = 'usa auth.*') x),
-    -- security definer que leem o usuário por public.agencias_uid() (as trocadas pela zzz404/zzz406 e as escritas assim):
+    -- security definer que leem o usuário por public.agencias_uid() (as trocadas pela zzz409/zzz411 e as escritas assim):
     -- n e nomes; e as exceções restantes por motivo (nomes)
     'reescritas', (select jsonb_build_object('n', count(*), 'nomes', coalesce(jsonb_agg(p.oid::regprocedure::text order by p.oid::regprocedure::text), '[]'),
                                              'por_dono', (select coalesce(jsonb_object_agg(d.dono, d.n), '{}')

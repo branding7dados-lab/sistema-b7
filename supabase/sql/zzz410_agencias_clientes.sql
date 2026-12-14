@@ -1,6 +1,6 @@
 -- AGÊNCIAS PARCEIRAS — ETAPA 3: DONO DO CLIENTE, NOME POR AGÊNCIA E CAMADA POR MÓDULO
 -- Sem begin/commit próprios: o aplicador (.github/publicar/aplicar-sql.sh) envolve o arquivo numa transação e confere
--- public.agencias_exigir_isolamento() antes do commit. Pode rodar mais de uma vez. Roda depois da zzz404.
+-- public.agencias_exigir_isolamento() antes do commit. Pode rodar mais de uma vez. Roda depois da zzz409.
 --
 --   1) public.agencias_tabelas_modulo(tabela, modulo): mapa "tabela com cliente → módulo da agência". Só do dono (RLS,
 --      sem grants). Tabela com cliente fora do mapa fica FECHADA para a parceira (aberta para a B7, como hoje).
@@ -8,11 +8,11 @@
 --      anon continuam livres na camada), ou a tabela está no mapa num módulo que a minha agência tem. Fecho das
 --      políticas: do postgres (exceção).
 --   3) public.agencias_camada_expr(tabela) e public.agencias_camada_aplicar(tabela): o construtor ÚNICO da expressão
---      da agencia_camada (o mesmo texto da seção 7 da zzz404 — clientes, perfis, tabela com cliente — mais o termo
+--      da agencia_camada (o mesmo texto da seção 7 da zzz409 — clientes, perfis, tabela com cliente — mais o termo
 --      "and (select public.agencia_libera_tabela('<tabela>'))" em clientes e nas tabelas com cliente) e quem a grava.
 --      Migração nova com tabela de cliente usa agencias_camada_aplicar (veja AGENCIAS.md, regra 1).
 --      notificacoes: a parceira vê também as dela sem cliente (client_id nulo e destinatario_id = auth.uid()).
---   4) agencia_camada refeita (o laço da zzz397/zzz404) em clientes e nas tabelas com cliente.
+--   4) agencia_camada refeita (o laço da zzz397/zzz409) em clientes e nas tabelas com cliente.
 --   5) clientes_nome_unico passa a ser (agencia_id, lower(btrim(nome))): cria o novo, derruba o velho, dá o nome velho
 --      ao novo (a tela traduz o 23505 por ele).
 --   6) dono do cliente: clientes.agencia_id sem padrão e o gatilho clientes_agencia_dono (BEFORE INSERT, security
@@ -25,15 +25,15 @@
 --      sessão (agencia_de_quem_grava()), um new.id que já é cliente de OUTRA agência é 42501 (senão "insert ... on conflict do nothing" com o
 --      id de um cliente da B7 reescreveria o clientes_interno dela antes do conflito).
 --   8) zz_auditar_cliente (_auditar_cliente_excluido, grava em auditoria, tabela da B7 sem cliente): WHEN
---      (old.agencia_id = B7), como o clientes_site_avatar da zzz404. Sem ele, a parceira não exclui o próprio cliente
+--      (old.agencia_id = B7), como o clientes_site_avatar da zzz409. Sem ele, a parceira não exclui o próprio cliente
 --      (42501 dentro do agencias_dono) e, se fosse do postgres, a auditoria da B7 mostraria o nome do cliente dela.
---   9) storage.objects: a restritiva (zzz400/zzz404, to authenticated, agencias_dono) aceita também, para a parceira
+--   9) storage.objects: a restritiva (zzz400/zzz409, to authenticated, agencias_dono) aceita também, para a parceira
 --      com o módulo clientes, objetos de client-logos cuja primeira pasta é um cliente dela. novos/ continua fechado.
 --  11b) _posso_gerir_cliente(uuid), meu_papel_cliente(uuid) e exigir_nivel(text, integer): a guarda da zzz399 sai e
---      elas entram em agencias_funcoes_sem_guarda (era a seção 2c da zzz406; aqui para a verificação desta migração
+--      elas entram em agencias_funcoes_sem_guarda (era a seção 2c da zzz411; aqui para a verificação desta migração
 --      passar sozinha: a parceira excluindo o próprio cliente passa pelo gatilho zz_trava_nivel -> exigir_nivel).
 --  11c) EXECUTE de cliente_da_minha_agencia(uuid), agencia_livre() e minha_agencia() para o agencias_dono (era da
---      seção 1 da zzz406; a verificação desta migração já depende dele).
+--      seção 1 da zzz411; a verificação desta migração já depende dele).
 
 set local lock_timeout = '5s';
 
@@ -68,7 +68,7 @@ insert into public.agencias_funcoes_dono_postgres (funcao, motivo)
 values ('public.agencia_libera_tabela(text)', 'fecho das políticas')
 on conflict (funcao) do nothing;
 -- ajudante de agência sem a guarda (a guarda daria 42501 à parceira dentro das políticas). Na lista para continuar
--- aceita mesmo quando nenhuma política a cita (ex.: a zzz404 rodada de novo à mão antes da zzz405)
+-- aceita mesmo quando nenhuma política a cita (ex.: a zzz409 rodada de novo à mão antes da zzz410)
 insert into public.agencias_funcoes_sem_guarda (assinatura, motivo)
 values ('public.agencia_libera_tabela(text)', 'ajudante de agência chamado pela agencia_camada; devolve só um booleano')
 on conflict (assinatura) do nothing;
@@ -80,7 +80,7 @@ do $$ begin
 end $$;
 
 -- ===== 3) construtor da expressão da agencia_camada =====
--- clientes, perfis e tabela com cliente: o texto da seção 7 da zzz404, byte a byte; em clientes e nas tabelas com
+-- clientes, perfis e tabela com cliente: o texto da seção 7 da zzz409, byte a byte; em clientes e nas tabelas com
 -- cliente, mais "and (select public.agencia_libera_tabela('<tabela>'))". Demais: "não sou parceira".
 create or replace function public.agencias_camada_expr(p_tabela regclass)
 returns text language plpgsql stable set search_path = public, pg_catalog as $$
@@ -218,19 +218,19 @@ declare
   f regprocedure := to_regprocedure('public._clientes_separar_interno()');
   d text; n text;
   guarda constant text := '  if public.agencia_de_quem_grava() is not null and exists (select 1 from public.clientes c where c.id = new.id'
-    || ' and c.agencia_id <> public.agencia_de_quem_grava()) then  /* zzz405: só a linha do próprio cliente */' || chr(10)
+    || ' and c.agencia_id <> public.agencia_de_quem_grava()) then  /* zzz410: só a linha do próprio cliente */' || chr(10)
     || '    raise exception ''Recurso não liberado para a sua agência.'' using errcode = ''42501'';' || chr(10)
     || '  end if;' || chr(10);
 begin
   if f is null then
-    raise notice 'zzz405: _clientes_separar_interno não existe — nada a fazer';
+    raise notice 'zzz410: _clientes_separar_interno não existe — nada a fazer';
     return;
   end if;
   d := pg_get_functiondef(f);
-  if position('zzz405' in d) = 0 then
+  if position('zzz410' in d) = 0 then
     n := regexp_replace(d, '(\n[[:space:]]*begin[[:space:]]*\n)', '\1' || guarda, 'i');
-    if n = d or position('zzz405' in n) = 0 then
-      raise exception 'zzz405: não achei o begin de _clientes_separar_interno.';
+    if n = d or position('zzz410' in n) = 0 then
+      raise exception 'zzz410: não achei o begin de _clientes_separar_interno.';
     end if;
     execute n;
   end if;
@@ -242,8 +242,8 @@ begin
     execute format('grant execute on routine %s to agencias_dono', f);
   end if;
   execute format('revoke all on function %s from public, anon, authenticated', f);
-  if (select count(*) from regexp_matches(pg_get_functiondef(f), 'zzz405', 'g')) <> 1 then
-    raise exception 'zzz405: _clientes_separar_interno sem a guarda (ou com mais de uma).';
+  if (select count(*) from regexp_matches(pg_get_functiondef(f), 'zzz410', 'g')) <> 1 then
+    raise exception 'zzz410: _clientes_separar_interno sem a guarda (ou com mais de uma).';
   end if;
 end $$;
 
@@ -260,12 +260,12 @@ begin
     select pg_get_triggerdef(t.oid) into d from pg_trigger t
      where t.tgrelid = 'public.clientes'::regclass and t.tgname = g and not t.tgisinternal;
     if d is null then
-      raise notice 'zzz405: gatilho % não existe — nada a fazer', g;
+      raise notice 'zzz410: gatilho % não existe — nada a fazer', g;
       continue;
     end if;
     continue when position('agencia_id' in d) > 0;   -- já tem o WHEN
     if position(' INSERT' in d) > 0 then
-      raise exception 'zzz405: % dispara em INSERT (sem OLD) — revisar antes.', g;
+      raise exception 'zzz410: % dispara em INSERT (sem OLD) — revisar antes.', g;
     end if;
     if position(' FOR EACH ROW WHEN (' in d) > 0 then
       n := regexp_replace(d, ' FOR EACH ROW WHEN \((.*)\) EXECUTE ',
@@ -273,11 +273,11 @@ begin
     else
       n := replace(d, ' FOR EACH ROW EXECUTE ', ' FOR EACH ROW WHEN (old.agencia_id = ''00000000-0000-0000-0000-0000000000b7''::uuid) EXECUTE ');
     end if;
-    if n = d or left(n, 15) <> 'CREATE TRIGGER ' then raise exception 'zzz405: definição inesperada do gatilho %.', g; end if;
+    if n = d or left(n, 15) <> 'CREATE TRIGGER ' then raise exception 'zzz410: definição inesperada do gatilho %.', g; end if;
     execute 'CREATE OR REPLACE TRIGGER ' || substr(n, 16);
     if position('agencia_id' in (select pg_get_triggerdef(t.oid) from pg_trigger t
                                   where t.tgrelid = 'public.clientes'::regclass and t.tgname = g)) = 0 then
-      raise exception 'zzz405: o gatilho % não recebeu o WHEN.', g;
+      raise exception 'zzz410: o gatilho % não recebeu o WHEN.', g;
     end if;
   end loop;
 end $$;
@@ -298,11 +298,11 @@ do $$ begin
 end $$;
 
 -- ===== 10) views de dono com cliente: o mesmo termo do módulo =====
--- As views de dono (sem security_invoker) embrulhadas pela zzz398/zzz404 só cortam por agência: a parceira lia por elas
+-- As views de dono (sem security_invoker) embrulhadas pela zzz398/zzz409 só cortam por agência: a parceira lia por elas
 -- tabelas que o módulo dela fecha (conteudos_portal, status_itens_portal). Por fora entra mais uma camada, marcador
 -- '/* agencias modulo */', com "(select public.agencia_libera_tabela('<view>'))": view fora do mapa = fechada para a
 -- parceira; portal e sem sessão continuam livres (agencia_livre()); B7 igual. create or replace view perde as camadas:
--- rode o bloco da zzz398, a 7b da zzz404 e este de novo.
+-- rode o bloco da zzz398, a 7b da zzz409 e este de novo.
 do $$
 declare r record; def text; col text; opcoes text;
 begin
@@ -326,12 +326,12 @@ begin
     execute format('create or replace view public.%I%s as select * from (%s) agencias_m'
                    ' where ''/* agencias modulo */''::text is not null and (select public.agencia_libera_tabela(%L))',
                    r.relname, opcoes, def, r.relname);
-    raise notice 'zzz405: view % com o termo do módulo', r.relname;
+    raise notice 'zzz410: view % com o termo do módulo', r.relname;
   end loop;
 end $$;
 
 -- ===== 11) o que é só do dono não fica com o agencias_dono =====
--- (a zzz404 dá ao agencias_dono, por default privileges, tudo o que o postgres cria em public.) O mapa fica com a
+-- (a zzz409 dá ao agencias_dono, por default privileges, tudo o que o postgres cria em public.) O mapa fica com a
 -- agencias_dono_tudo só porque a verificação a exige em toda tabela com RLS fora das de controle; sem grant, ela não
 -- abre nada. agencias_dono_negados() e a passada sem sessão da verificação tratam o mapa como tabela de controle.
 revoke all on table public.agencias_tabelas_modulo from agencias_dono;
@@ -343,7 +343,7 @@ begin
   d := pg_get_functiondef('public.agencias_dono_negados()'::regprocedure);
   if position('agencias_tabelas_modulo' in d) = 0 then
     if (length(d) - length(replace(d, velho, ''))) / length(velho) <> 1 then
-      raise exception 'zzz405: não achei as tabelas de controle em agencias_dono_negados.';
+      raise exception 'zzz410: não achei as tabelas de controle em agencias_dono_negados.';
     end if;
     execute replace(d, velho, $v$'agencias_funcoes_dono_postgres', 'agencias_funcoes_marcador', 'agencias_tabelas_modulo'))$v$);
   end if;
@@ -352,8 +352,8 @@ revoke all on function public.agencias_dono_negados() from public, anon, authent
 
 -- tira a linha de guarda da zzz399 (plpgsql) de uma função, na definição que está no ar: a linha exata 1 vez e o
 -- marcador '/* agencias */' 1 vez, senão exceção. Usada quando a zzz399 é reaplicada (o ensaio reaplica tudo) depois da
--- zzz405: ela só conhece a guarda velha e a poria de volta.
-create or replace function pg_temp.zzz405_tirar_guarda_velha(o oid, nome text) returns void language plpgsql as $$
+-- zzz410: ela só conhece a guarda velha e a poria de volta.
+create or replace function pg_temp.zzz410_tirar_guarda_velha(o oid, nome text) returns void language plpgsql as $$
 declare
   velha constant text := 'declare _guarda_parceira boolean := public.exige_nao_parceira() is null; /* agencias */' || chr(10);
   s text := (select prosrc from pg_proc where oid = o); d text := pg_get_functiondef(o);
@@ -361,19 +361,19 @@ begin
   if (length(s) - length(replace(s, velha, ''))) / length(velha) <> 1
      or (length(s) - length(replace(s, '/* agencias */', ''))) / length('/* agencias */') <> 1
      or (length(d) - length(replace(d, s, ''))) / length(s) <> 1 then
-    raise exception 'zzz405: não consegui tirar a guarda velha de %.', nome;
+    raise exception 'zzz410: não consegui tirar a guarda velha de %.', nome;
   end if;
   execute replace(d, s, replace(s, velha, ''));
   if position('/* agencias */' in (select prosrc from pg_proc where oid = o)) > 0 then
-    raise exception 'zzz405: a guarda velha de % não saiu.', nome;
+    raise exception 'zzz410: a guarda velha de % não saiu.', nome;
   end if;
-  raise notice 'zzz405: guarda velha (de novo) tirada de %', nome;
+  raise notice 'zzz410: guarda velha (de novo) tirada de %', nome;
 end $$;
 
--- ===== 11b) ajudantes sem a guarda velha (eram a seção 2c da zzz406) =====
--- Vieram da zzz406 para cá: o aplicador confere agencias_exigir_isolamento() no fim de CADA arquivo, e a sonda
+-- ===== 11b) ajudantes sem a guarda velha (eram a seção 2c da zzz411) =====
+-- Vieram da zzz411 para cá: o aplicador confere agencias_exigir_isolamento() no fim de CADA arquivo, e a sonda
 -- "parceira exclui o próprio cliente" desta migração (seção 12) passa pelo gatilho zz_trava_nivel -> exigir_nivel;
--- com a guarda da zzz399 ali, a verificação ficava vermelha na zzz405 e o arquivo voltava inteiro.
+-- com a guarda da zzz399 ali, a verificação ficava vermelha na zzz410 e o arquivo voltava inteiro.
 -- _posso_gerir_cliente(uuid) (cliente_pessoas e cliente_definir_papel: "sou admin ou dono deste cliente") e
 -- meu_papel_cliente(uuid) (o papel de QUEM CHAMA no cliente) são security definer que authenticated executa: a zzz399
 -- lhes deu a guarda exige_nao_parceira(), e o portal/admin da parceira levava 42501 ("Recurso não liberado...") dentro
@@ -388,44 +388,44 @@ declare
 begin
   foreach a in array ajud loop
     o := to_regprocedure(a);
-    if o is null then raise notice 'zzz405: % não existe — nada a fazer', a; continue; end if;
+    if o is null then raise notice 'zzz410: % não existe — nada a fazer', a; continue; end if;
     select p.prosrc, l.lanname into s, lang from pg_proc p join pg_language l on l.oid = p.prolang where p.oid = o;
     if (select prosecdef from pg_proc where oid = o) and position('/* agencias */' in s) > 0 then
       if lang = 'sql' then
         if left(s, length(linha_sql)) <> linha_sql
            or (length(s) - length(replace(s, '/* agencias */', ''))) / length('/* agencias */') <> 1 then
-          raise exception 'zzz405: não achei a guarda de % (1ª linha do corpo sql).', a;
+          raise exception 'zzz410: não achei a guarda de % (1ª linha do corpo sql).', a;
         end if;
         d := pg_get_functiondef(o);
         if (length(d) - length(replace(d, s, ''))) / length(s) <> 1 then
-          raise exception 'zzz405: definição inesperada de %.', a;
+          raise exception 'zzz410: definição inesperada de %.', a;
         end if;
         execute replace(d, s, substr(s, length(linha_sql) + 1));
       elsif lang = 'plpgsql' then
-        perform pg_temp.zzz405_tirar_guarda_velha(o, a);
+        perform pg_temp.zzz410_tirar_guarda_velha(o, a);
       else
-        raise exception 'zzz405: % em linguagem inesperada (%).', a, lang;
+        raise exception 'zzz410: % em linguagem inesperada (%).', a, lang;
       end if;
       if position('/* agencias */' in (select prosrc from pg_proc where oid = o)) > 0 then
-        raise exception 'zzz405: a guarda de % não saiu.', a;
+        raise exception 'zzz410: a guarda de % não saiu.', a;
       end if;
-      raise notice 'zzz405: % sem a guarda velha', a;
+      raise notice 'zzz410: % sem a guarda velha', a;
     end if;
     insert into public.agencias_funcoes_sem_guarda (assinatura, motivo)
     values (a, case when a = 'public.exigir_nivel(text, integer)'
-                    then 'zzz405: checa o nível de QUEM CHAMA no módulo (void; nivel_modulo por agência, zzz402); o gatilho zz_trava_nivel a chama'
-                    else 'ajudante das RPCs liberadas (zzz405/zzz406): diz só o papel de quem chama no cliente' end)
+                    then 'zzz410: checa o nível de QUEM CHAMA no módulo (void; nivel_modulo por agência, zzz402); o gatilho zz_trava_nivel a chama'
+                    else 'ajudante das RPCs liberadas (zzz410/zzz411): diz só o papel de quem chama no cliente' end)
     on conflict (assinatura) do update set motivo = excluded.motivo;
   end loop;
 end $$;
 
--- ===== 11c) execute do agencias_dono nas funções da camada (era da seção 1 da zzz406) =====
--- Veio da zzz406 para cá: sem ele a verificação desta migração acusava conferir_permissoes() (resultado do
--- admin B7 mudando com linhas da parceira) e o aplicador voltaria o arquivo. A zzz406 só o repetia.
+-- ===== 11c) execute do agencias_dono nas funções da camada (era da seção 1 da zzz411) =====
+-- Veio da zzz411 para cá: sem ele a verificação desta migração acusava conferir_permissoes() (resultado do
+-- admin B7 mudando com linhas da parceira) e o aplicador voltaria o arquivo. A zzz411 só o repetia.
 grant execute on function public.cliente_da_minha_agencia(uuid), public.agencia_livre(), public.minha_agencia() to agencias_dono;
 
 -- ===== 12) agencias_verificar(): views com o termo do módulo e a parceira exclui o próprio cliente =====
--- Substituição conferida (como a zzz402/zzz404). A exclusão roda no bloco sempre desfeito, como o admin da P_VERIF,
+-- Substituição conferida (como a zzz402/zzz409). A exclusão roda no bloco sempre desfeito, como o admin da P_VERIF,
 -- sobre um cliente novo dela: só um booleano e, se falhar, o SQLSTATE (sem texto de erro nem corpo de função).
 do $$
 declare
@@ -433,9 +433,9 @@ declare
   trocas constant text[][] := array[
     [$v$passada int; saidas jsonb := '{}'; nomes_puladas text[] := '{}'; marc_f text;
 $v$, $v$passada int; saidas jsonb := '{}'; nomes_puladas text[] := '{}'; marc_f text;
-  /* zzz405: parceira exclui */ exclui_ok boolean; exclui_estado text; exclui_det text; erro_ctx text; cli_x uuid := gen_random_uuid();
+  /* zzz410: parceira exclui */ exclui_ok boolean; exclui_estado text; exclui_det text; erro_ctx text; cli_x uuid := gen_random_uuid();
 $v$],
-    [$v$  select count(*)::int into n_trocadas from pg_proc p$v$, $v$  -- zzz405: view de dono com cliente sem o termo do módulo
+    [$v$  select count(*)::int into n_trocadas from pg_proc p$v$, $v$  -- zzz410: view de dono com cliente sem o termo do módulo
   select coalesce(array_agg(c.oid::regclass::text || ' (view de dono com cliente sem o termo do módulo)' order by c.relname), '{}')
     into novos
     from pg_class c
@@ -455,7 +455,7 @@ $v$],
     [$v$
     raise sqlstate 'P0B7F';
 $v$, $v$
-    /* zzz405: a parceira exclui um cliente novo dela */
+    /* zzz410: a parceira exclui um cliente novo dela */
     if criado then
       exclui_ok := false;
       perform set_config('request.jwt.claims', '', true);
@@ -496,27 +496,27 @@ $v$],
     [$v$'marcador_puladas_nomes', to_jsonb(nomes_puladas)));$v$,
      $v$'marcador_puladas_nomes', to_jsonb(nomes_puladas)))
     || jsonb_build_object('parceira_exclui_cliente', exclui_ok, 'parceira_exclui_cliente_sqlstate', exclui_estado,
-         'parceira_exclui_cliente_detalhe', exclui_det);  /* zzz405 */$v$]
+         'parceira_exclui_cliente_detalhe', exclui_det);  /* zzz410 */$v$]
   ];
 begin
   d := pg_get_functiondef('public.agencias_verificar()'::regprocedure);
-  if position('zzz404: dono' in d) = 0 then
-    raise exception 'zzz405: agencias_verificar sem as partes da zzz404 (rode a zzz404 antes).';
+  if position('zzz409: dono' in d) = 0 then
+    raise exception 'zzz410: agencias_verificar sem as partes da zzz409 (rode a zzz409 antes).';
   end if;
-  if position('zzz405: parceira exclui' in d) = 0 then
+  if position('zzz410: parceira exclui' in d) = 0 then
     n := d;
     for i in 1 .. array_length(trocas, 1) loop
       if (length(n) - length(replace(n, trocas[i][1], ''))) / length(trocas[i][1]) <> 1 then
-        raise exception 'zzz405: não achei o ponto % de agencias_verificar.', i;
+        raise exception 'zzz410: não achei o ponto % de agencias_verificar.', i;
       end if;
       n := replace(n, trocas[i][1], trocas[i][2]);
     end loop;
     execute n;
   end if;
   d := pg_get_functiondef('public.agencias_verificar()'::regprocedure);
-  if position('zzz405: parceira exclui' in d) = 0 or position('zzz405: a parceira exclui um cliente novo dela' in d) = 0
-     or position('zzz405: view de dono com cliente sem o termo do módulo' in d) = 0 then
-    raise exception 'zzz405: agencias_verificar não recebeu as partes da zzz405.';
+  if position('zzz410: parceira exclui' in d) = 0 or position('zzz410: a parceira exclui um cliente novo dela' in d) = 0
+     or position('zzz410: view de dono com cliente sem o termo do módulo' in d) = 0 then
+    raise exception 'zzz410: agencias_verificar não recebeu as partes da zzz410.';
   end if;
 end $$;
 revoke all on function public.agencias_verificar() from public, anon, authenticated, service_role;

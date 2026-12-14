@@ -48,6 +48,8 @@ def gravar(caminho_rel, xml):
 os.makedirs(RES + 'drawable', exist_ok=True)
 
 # Ícone temático (Android 13+): uma cor só, o sistema pinta. Área segura de 66dp em 108dp.
-gravar('drawable/ic_launcher_monocromatico.xml', vetor(108, 4800, 1.0, cor='#FFFFFFFF'))
+# 5.24.2: o ícone monocromático agora é o símbolo novo (drawable/ic_launcher_monocromatico.xml, gerado do
+# assets/brand/espectro/simbolo-mono-branco.svg); este gerador é da marca antiga e não o regrava mais.
+# gravar('drawable/ic_launcher_monocromatico.xml', vetor(108, 4800, 1.0, cor='#FFFFFFFF'))
 
 print('bolhas', len(bolhas), 'base', len(base))

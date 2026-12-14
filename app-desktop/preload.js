@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('B7Desktop', {
   estadoAtualizacao: () => ipcRenderer.invoke('b7:estado-atualizacao'),
   aoAtualizacao: cb => { ipcRenderer.on('b7:atualizacao', (ev, e) => { try { cb(e); } catch (x) {} }); },
   instalarAtualizacao: () => ipcRenderer.invoke('b7:instalar'),
+  /* 5.24.5: PDF vetorial (a impressão da página direto num arquivo: texto de verdade, nítido em qualquer zoom) */
+  pdf: opcoes => ipcRenderer.invoke('b7:pdf', opcoes || {}),
   /* zzz273: Entrar com Google pelo navegador do computador (a volta chega no programa) */
   oauth: url => ipcRenderer.invoke('b7:oauth', url),
   /* zzz298: Tela do PC no "Acompanhar ao vivo" (uma foto da tela + a pílula "Tela compartilhada") */

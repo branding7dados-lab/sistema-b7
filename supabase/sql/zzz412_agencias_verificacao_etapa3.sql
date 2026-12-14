@@ -1,18 +1,18 @@
 -- AGÊNCIAS PARCEIRAS — ETAPA 3: A VERIFICAÇÃO PROVA O MÓDULO RESTRITO, A ESCRITA, O PORTAL E AS RPCs LIBERADAS
 -- Sem begin/commit próprios: o aplicador (.github/publicar/aplicar-sql.sh) envolve o arquivo numa transação e confere
--- public.agencias_exigir_isolamento() antes do commit. Pode rodar mais de uma vez. Roda depois da zzz406.
+-- public.agencias_exigir_isolamento() antes do commit. Pode rodar mais de uma vez. Roda depois da zzz411.
 -- agencias_verificar() é corrigida NA DEFINIÇÃO QUE ESTÁ NO AR (pg_get_functiondef + substituição conferida: cada ponto
--- exatamente 1 vez, senão a migração inteira volta), como a zzz402/zzz404/zzz405/zzz406. Já trocada (marcador
--- '/* zzz407: etapa 3 */'): nada a fazer. O ensaio reaplica zzz396..zzz407: a zzz401 recria a função e as seguintes a
+-- exatamente 1 vez, senão a migração inteira volta), como a zzz402/zzz409/zzz410/zzz411. Já trocada (marcador
+-- '/* zzz412: etapa 3 */'): nada a fazer. O ensaio reaplica zzz396..zzz412: a zzz401 recria a função e as seguintes a
 -- corrigem de novo, em ordem.
 --
--- Fases novas, dentro do bloco sempre desfeito (raise sqlstate 'P0B7F'), depois da prova da exclusão (zzz405) e só se a
+-- Fases novas, dentro do bloco sempre desfeito (raise sqlstate 'P0B7F'), depois da prova da exclusão (zzz410) e só se a
 -- P_VERIF foi criada (senão: erro "etapa3 (não rodou ...)"). Qualquer exceção inesperada nelas vira o erro
 -- "etapa3 (interrompida: SQLSTATE ...)" — nunca um verde. A saída ganha "etapa3", só com contagens, nomes(args),
 -- booleanos e SQLSTATE (nenhum corpo de função, nenhum conteúdo de linha), mais "etapa3.tempos" (ms por fase).
 --   preparo: P_VERIF passa a ter só o módulo clientes; um cliente da B7 (cb); portal: dois perfis 'cliente' da P_VERIF
 --     (dono e equipe de cli_p) e um da B7 (dono de cb); uma linha de cb em cada tabela com cliente que aceite só a
---     coluna do cliente (as outras: puladas, contadas). As linhas de cli_p são as da fase do marcador (zzz404); tabela
+--     coluna do cliente (as outras: puladas, contadas). As linhas de cli_p são as da fase do marcador (zzz409); tabela
 --     do mapa ainda sem linha de cli_p (ou de cb) recebe a linha cheia (coluna obrigatória sem padrão com um valor do
 --     tipo). Tabela do mapa que continua sem linha de cli_p é erro (visibilidade não provada), salvo se estiver em
 --     e3_sem_linha_aceitas (com o motivo); os nomes saem em tabelas_mapa_sem_linha_nomes.
@@ -21,7 +21,7 @@
 --     outra agência; fora do mapa: 0.
 --   portal: como o portal da parceira, em toda relação com cliente (tabela, view, matview; em clientes, o id),
 --     count(*) filter (where cliente <> cli_p) = 0; como o portal da B7, nada de cli_p.
---   rpcs: toda security definer com a guarda da zzz406 (linha '/* agencias:cliente */' com um parâmetro de entrada
+--   rpcs: toda security definer com a guarda da zzz411 (linha '/* agencias:cliente */' com um parâmetro de entrada
 --     uuid, a regra da checagem estrutural) chamada com cb nesse parâmetro (demais nulos) como o admin e como o portal
 --     da parceira: 42501, senão erro. Nenhuma RPC assim é erro (são 4 liberadas).
 --   escrita (admin da parceira): insert em clientes sem agência cai na P_VERIF; update/delete do cb afeta 0 linhas;
@@ -40,9 +40,9 @@ declare
   d text;
   a_decl constant text := 'cli_x uuid := gen_random_uuid();' || chr(10);
   a_corpo constant text := chr(10) || '    raise sqlstate ''P0B7F'';' || chr(10);
-  a_saida constant text := 'exclui_det);  /* zzz405 */';
+  a_saida constant text := 'exclui_det);  /* zzz410 */';
   n_decl constant text := $v$cli_x uuid := gen_random_uuid();
-  /* zzz407: etapa 3 */ cb uuid := gen_random_uuid(); cli_n uuid := gen_random_uuid(); uid_pp uuid := gen_random_uuid();
+  /* zzz412: etapa 3 */ cb uuid := gen_random_uuid(); cli_n uuid := gen_random_uuid(); uid_pp uuid := gen_random_uuid();
   uid_pq uuid := gen_random_uuid(); uid_bp uuid := gen_random_uuid(); e3_t timestamptz; e3_tempos jsonb := '{}';
   e3_rels oid[]; e3_cols text[]; e3_kinds text[]; e3_mapa boolean[]; e3_cli uuid[]; e3_esp bigint[]; e3_rpcs oid[];
   e3_nomes text[] := '{}'; e3_i int; e3_k int; e3_f oid; e3_persona text; e3_estado text;
@@ -51,7 +51,7 @@ declare
   e3_ins_ok boolean; e3_ins_estado text; e3_upd bigint; e3_del bigint; e3_upd_estado text; e3_del_estado text;
   e3_prod_estado text; e3_papel_ok boolean; e3_papel_estado text; e3_aviso_ok boolean; e3_aviso_estado text;
   e3_aviso_parc boolean; e3_aviso_b7 bigint; e3_aud0 bigint; e3_aud bigint; e3_av0 bigint; e3_sonda_puladas text[] := '{}';
-  e3_dets jsonb := '{}';   -- 1ª linha da mensagem (≤160), a tabela e os NOMES das funções do contexto (erro_ctx: zzz405), nunca o texto
+  e3_dets jsonb := '{}';   -- 1ª linha da mensagem (≤160), a tabela e os NOMES das funções do contexto (erro_ctx: zzz410), nunca o texto
   e3_avb0 bigint; e3_sem_linha text[] := '{}'; e3_v jsonb; e3_vcli uuid; e3_cheia boolean; e3_param text;
   e3_esboco boolean := coalesce(current_setting('agencias.esboco_stubs', true), '') = 'on';  -- só os testes (testes/sql) ligam
   -- tabela do mapa onde nem a linha cheia de cli_p entra: só pulada se estiver aqui, com o motivo (senão é erro)
@@ -59,7 +59,7 @@ declare
 $v$;
   n_corpo constant text := $v$
 
-    /* zzz407: etapa 3 — módulo restrito, portal, RPCs liberadas, escrita e sondas (veja a zzz407) */
+    /* zzz412: etapa 3 — módulo restrito, portal, RPCs liberadas, escrita e sondas (veja a zzz412) */
     if criado then
       begin
         e3_t := clock_timestamp();
@@ -276,8 +276,8 @@ $v$;
         e3_tempos := e3_tempos || jsonb_build_object('portal', round(extract(epoch from clock_timestamp() - e3_t) * 1000));
         e3_t := clock_timestamp();
 
-        -- rpcs: as liberadas com a guarda da zzz406, chamadas com cb (demais argumentos nulos)
-        -- (a mesma regra da checagem estrutural da zzz406: a linha de guarda com um parâmetro de ENTRADA uuid)
+        -- rpcs: as liberadas com a guarda da zzz411, chamadas com cb (demais argumentos nulos)
+        -- (a mesma regra da checagem estrutural da zzz411: a linha de guarda com um parâmetro de ENTRADA uuid)
         select coalesce(array_agg(p.oid order by p.oid::regprocedure::text), '{}') into e3_rpcs
           from pg_proc p
          where p.pronamespace = 'public'::regnamespace and p.prosecdef
@@ -287,7 +287,7 @@ $v$;
                         where g.modo in ('i', 'b') and g.tipo = 'uuid'::regtype
                           and g.nome = (regexp_match(p.prosrc, E'\n  perform public\\.exige_cliente_da_minha_agencia\\(([[:alnum:]_]+)\\); /\\* agencias:cliente \\*/\n'))[1]);
         if cardinality(e3_rpcs) = 0 and not e3_esboco then
-          erros := erros || 'rpcs (nenhuma RPC liberada com a guarda da zzz406)'::text;
+          erros := erros || 'rpcs (nenhuma RPC liberada com a guarda da zzz411)'::text;
         end if;
         for e3_k in 1 .. 2 loop
           u := case e3_k when 1 then uid_p else uid_pp end;
@@ -499,8 +499,8 @@ $v$;
 
     raise sqlstate 'P0B7F';
 $v$;
-  n_saida constant text := $v$exclui_det)  /* zzz405 */
-    || jsonb_build_object('etapa3', jsonb_build_object(  /* zzz407 */
+  n_saida constant text := $v$exclui_det)  /* zzz410 */
+    || jsonb_build_object('etapa3', jsonb_build_object(  /* zzz412 */
          'tabelas_mapa', e3_n_mapa, 'tabelas_mapa_sem_linha', e3_mapa_vazias, 'tabelas_mapa_sem_linha_nomes', to_jsonb(e3_sem_linha),
          'linhas_mapa', e3_linhas,
          'tabelas_fora_mapa', e3_n_fora, 'semeadas_cb', e3_semeadas, 'puladas_cb', e3_puladas, 'portal_relacoes', e3_portal,
@@ -517,20 +517,20 @@ $v$;
          'tempos', e3_tempos));$v$;
 begin
   d := pg_get_functiondef('public.agencias_verificar()'::regprocedure);
-  if position('zzz406: agencias:cliente' in d) = 0 then
-    raise exception 'zzz407: agencias_verificar sem as partes da zzz406 (rode a zzz406 antes).';
+  if position('zzz411: agencias:cliente' in d) = 0 then
+    raise exception 'zzz412: agencias_verificar sem as partes da zzz411 (rode a zzz411 antes).';
   end if;
-  if position('/* zzz407: etapa 3 */' in d) = 0 then
+  if position('/* zzz412: etapa 3 */' in d) = 0 then
     if (length(d) - length(replace(d, a_decl, ''))) / length(a_decl) <> 1
        or (length(d) - length(replace(d, a_corpo, ''))) / length(a_corpo) <> 1
        or (length(d) - length(replace(d, a_saida, ''))) / length(a_saida) <> 1 then
-      raise exception 'zzz407: não achei o ponto (declaração, fim do bloco desfeito ou saída) em agencias_verificar.';
+      raise exception 'zzz412: não achei o ponto (declaração, fim do bloco desfeito ou saída) em agencias_verificar.';
     end if;
     execute replace(replace(replace(d, a_decl, n_decl), a_corpo, n_corpo), a_saida, n_saida);
   end if;
   d := pg_get_functiondef('public.agencias_verificar()'::regprocedure);
-  if position('/* zzz407: etapa 3 */' in d) = 0 or position('/* zzz407 */' in d) = 0 then
-    raise exception 'zzz407: agencias_verificar não recebeu a etapa 3.';
+  if position('/* zzz412: etapa 3 */' in d) = 0 or position('/* zzz412 */' in d) = 0 then
+    raise exception 'zzz412: agencias_verificar não recebeu a etapa 3.';
   end if;
 end $$;
 revoke all on function public.agencias_verificar() from public, anon, authenticated, service_role;

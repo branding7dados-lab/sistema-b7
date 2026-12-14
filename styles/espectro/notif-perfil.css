@@ -213,6 +213,9 @@ html[data-identidade="espectro"][data-theme="dark"] .pf-tema button.on{backgroun
 
 /* Atalhos: o ícone num quadradinho da marca */
 html[data-identidade="espectro"] .pf-lista{display:flex;flex-direction:column;gap:2px;margin-top:0;}
+/* a .pf-lista de styles/sistema.css (outra tela, mesmo nome) tem overflow:auto e max-height: no perfil, com os itens
+   recuados 6px dos dois lados, isso virava uma barra de rolagem de lado no pé do painel */
+html[data-identidade="espectro"] .pf-painel .pf-lista{overflow:visible;max-height:none;}
 html[data-identidade="espectro"] .pf-it{display:flex;align-items:center;gap:12px;margin:0 -6px;width:calc(100% + 12px);padding:5px 6px;border-radius:14px;font-size:13.5px;font-weight:400;color:var(--ink);}
 html[data-identidade="espectro"] button.pf-it:hover{background:var(--suave);}
 html[data-identidade="espectro"] .pf-it > svg{flex:none;width:30px;height:30px;padding:7px;box-sizing:border-box;border-radius:10px;background:rgba(var(--esp-v-rgb,115,40,165),.09);color:var(--esp-v,#7328A5);}

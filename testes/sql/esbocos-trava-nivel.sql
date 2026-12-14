@@ -1,6 +1,6 @@
 -- Só para o ensaio em testes/sql/agencias.sh (desfeito depois). Forma do banco real (corpos NÃO versionados — só a forma): o gatilho zz_trava_nivel de clientes chama
 -- exigir_nivel(módulo, nível), security definer que authenticated executa (a zzz399 lhe dá a guarda). Reproduz a
--- verificação da zzz405 ("parceira exclui o próprio cliente" passa por aqui).
+-- verificação da zzz410 ("parceira exclui o próprio cliente" passa por aqui).
 create or replace function public.exigir_nivel(p_modulo text, p_min integer)
 returns void language plpgsql stable security definer set search_path = public as $$
 begin

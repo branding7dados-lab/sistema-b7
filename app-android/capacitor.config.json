@@ -3,7 +3,7 @@
   "appName": "Sistema B7",
   "webDir": "www",
   "android": {
-    "backgroundColor": "#05030A",
+    "backgroundColor": "#02030C",
     "appendUserAgent": "SistemaB7App/Android"
   },
   "plugins": {

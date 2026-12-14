@@ -772,6 +772,7 @@ B7.BaixarLinha = (function () {
         if (i > 0) pdf.addPage();
         if (slides) pdf.addImage(img, 'JPEG', 0, 0, 338.7, 190.5, undefined, 'FAST');
         else pdf.addImage(img, 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
+        B7.Export.camadaTexto(pdf, folhas[i], slides ? 338.7 : 210);   /* texto selecionável por cima da imagem */
         canvas.width = canvas.height = 0;
       }
       const l = ctx.linha;

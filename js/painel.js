@@ -725,7 +725,8 @@ B7.Painel = (function () {
             '<p class="pnv-card-tit">' + esc(d.titulo || 'Demanda sem título') + '</p>' +
             '<span class="pnv-barra"><i style="width:' + pct + '%"></i></span>' +
             '<div class="pnv-card-pe"><span class="pnv-pill">' + esc(atr ? 'Atrasada' : rot) + '</span>' +
-              (sigla ? '<span class="pnv-av">' + esc(sigla) + '</span>' : '') + '</div></a>';
+              /* 5.24.10: demanda ainda sem editor (a coordenação define depois): diz isso, em vez da sigla de quem vê */
+              (!d.videomaker_id ? '<span class="pnv-pill pnv-sem-editor">Sem editor</span>' : sigla ? '<span class="pnv-av">' + esc(sigla) + '</span>' : '') + '</div></a>';
         }).join('') + (itens.length > 6 ? '<a class="pnv-mais" href="#/video?minha=1&amp;comp=todas&amp;status=' + k + '">+' + (itens.length - 6) + ' em ' + esc(rot.toLowerCase()) + '</a>' : '')
         : '<p class="pnv-vazia">Nada aqui</p>') + '</div>';
     }).join('');

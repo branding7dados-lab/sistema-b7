@@ -12,7 +12,7 @@ if [ "$(id -u)" = 0 ]; then chown postgres "$DIR"; SU="su postgres -s /bin/bash 
 trap '$SU "$BIN/pg_ctl -D $DIR/d -m immediate stop" >/dev/null 2>&1 || true; rm -rf "$DIR"' EXIT
 $SU "$BIN/initdb -D $DIR/d -A trust -U postgres >/dev/null"
 $SU "$BIN/pg_ctl -D $DIR/d -o '-p $PORTA -k $DIR -c listen_addresses=' -l $DIR/log -w start >/dev/null"
-# agencias.esboco_stubs=on: no esboço as RPCs liberadas e as funções das sondas da agencias_verificar() (zzz407) são stubs
+# agencias.esboco_stubs=on: no esboço as RPCs liberadas e as funções das sondas da agencias_verificar() (zzz412) são stubs
 # (sem security definer); só os testes ligam (nunca o banco real) — a verificação as conta como puladas, não como erro
 ESBOCO='-c agencias.esboco_stubs=on'
 P() { PGOPTIONS="--client-min-messages=warning $ESBOCO" psql -h "$DIR" -p $PORTA -U postgres -d postgres -v ON_ERROR_STOP=1 -q "$@"; }
@@ -24,7 +24,7 @@ P -f testes/sql/esbocos-agencias-portal.sql >/dev/null   # o portal só vê os c
 # limite de um argumento (-c, 128 KB); o workflow manda o arquivo inteiro como UMA consulta pela API:
 # tem de abortar devolvendo o resumo (nomes) e não deixar nada (nem agencias, nem guarda na função de amostra)
 # forma do banco real só para o ensaio: gatilho zz_trava_nivel em clientes -> exigir_nivel (security definer, ganha a
-# guarda da zzz399): a verificação logo depois da zzz405 passa por ele (desfeito antes dos testes por etapa)
+# guarda da zzz399): a verificação logo depois da zzz410 passa por ele (desfeito antes dos testes por etapa)
 P -f testes/sql/esbocos-trava-nivel.sql >/dev/null
 P -c 'create function public.zz_ensaio() returns int language plpgsql security definer as $$begin return 1; end$$'
 bash .github/publicar/ensaio-agencias.sh > "$DIR/ensaio.sql"; saida=$(P -f "$DIR/ensaio.sql" 2>&1 || true)
@@ -35,8 +35,8 @@ if ! printf '%s' "$saida" | grep -q 'ENSAIO: {"protegidas" : 2, ' \
    || ! printf '%s' "$saida" | grep -q '"usa_auth": {"n": [0-9]' \
    || ! printf '%s' "$saida" | grep -q '"reescrita_pulada_dinamica": {"n": [0-9]' \
    || ! printf '%s' "$saida" | grep -q '"por_dono": {' \
-   || ! printf '%s' "$saida" | grep -Eq '"isolamento" : \{"zzz404": \{"ms": [0-9]+, "ok": true, "marcador_puladas": \[[^]]*\]\}, "zzz405": \{"ms": [0-9]+, "ok": true, "marcador_puladas": \[[^]]*\]\}, "zzz406": \{"ms": [0-9]+, "ok": true, "marcador_puladas": \[[^]]*\]\}, "zzz407": \{"ms": [0-9]+, "ok": true, "marcador_puladas": \[[^]]*\]\}, "zzz405_repeticao": \{"ms": [0-9]+, "ok": true, "marcador_puladas": \[[^]]*\]\}\}, "clientes_b7"' \
-   || ! printf '%s' "$saida" | grep -Eq '"tempos" : \{"zzz396": [0-9]+, "zzz397": [0-9]+, "zzz398": [0-9]+, "zzz399": [0-9]+, "zzz400": [0-9]+, "zzz401": [0-9]+, "zzz402": [0-9]+, "zzz403": [0-9]+, "zzz404": [0-9]+, "zzz405": [0-9]+, "zzz406": [0-9]+, "zzz407": [0-9]+, "verificar": [0-9]+\}\}'; then
+   || ! printf '%s' "$saida" | grep -Eq '"isolamento" : \{"zzz409": \{"ms": [0-9]+, "ok": true, "marcador_puladas": \[[^]]*\]\}, "zzz410": \{"ms": [0-9]+, "ok": true, "marcador_puladas": \[[^]]*\]\}, "zzz411": \{"ms": [0-9]+, "ok": true, "marcador_puladas": \[[^]]*\]\}, "zzz412": \{"ms": [0-9]+, "ok": true, "marcador_puladas": \[[^]]*\]\}, "zzz410_repeticao": \{"ms": [0-9]+, "ok": true, "marcador_puladas": \[[^]]*\]\}\}, "clientes_b7"' \
+   || ! printf '%s' "$saida" | grep -Eq '"tempos" : \{"zzz396": [0-9]+, "zzz397": [0-9]+, "zzz398": [0-9]+, "zzz399": [0-9]+, "zzz400": [0-9]+, "zzz401": [0-9]+, "zzz402": [0-9]+, "zzz403": [0-9]+, "zzz404": [0-9]+, "zzz405": [0-9]+, "zzz406": [0-9]+, "zzz407": [0-9]+, "zzz408": [0-9]+, "zzz409": [0-9]+, "zzz410": [0-9]+, "zzz411": [0-9]+, "zzz412": [0-9]+, "verificar": [0-9]+\}\}'; then
   printf '%s\n' "$saida" | head -5; echo "FALHOU: ensaio sem o resumo esperado"; exit 1
 fi
 [ "$(P -tAc "select to_regclass('public.agencias') is null
@@ -87,7 +87,7 @@ if [ ${#novas[@]} -gt 0 ]; then
     echo "aplicada pelo aplicador e de novo: $f"
   done
 fi
-for t in testes/sql/agencias-etapa[2-9]*.test.sql; do   # etapa 2, depois etapa 3 (zzz404: agencias_dono)
+for t in testes/sql/agencias-etapa[2-9]*.test.sql; do   # etapa 2, depois etapa 3 (zzz409: agencias_dono)
   [ -f "$t" ] || continue
   P -f "$t"; echo "passou: $t"
 done

@@ -1211,6 +1211,12 @@ button.cfg-l:hover .cfg-ic, .cfg-alterna:hover .cfg-ic{transform:scale(1.08) rot
 /* menu das seções */
 .cfg-nav-g{margin:16px 0 7px 6px;font-size:10.5px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-4);}
 .cfg-nav-g:first-child{margin-top:4px;}
+/* redesenho: o rótulo do grupo abre e fecha a lista */
+.cfg-nav-gb{display:flex;align-items:center;gap:6px;width:100%;padding:0;border:0;background:none;font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;text-align:left;cursor:pointer;}
+.cfg-nav-gb svg{width:14px;height:14px;margin-left:auto;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s;}
+.cfg-nav-gb[aria-expanded="false"] svg{transform:rotate(-90deg);}
+.cfg-nav-gb:focus-visible{outline:2px solid var(--acento);outline-offset:2px;border-radius:6px;}
+.cfg-nav-lista[hidden],.cfg-hospede[hidden]{display:none !important;}
 .cfg-nav-lista{display:flex;flex-direction:column;padding:5px;border-radius:18px;background:var(--card);
   border:1px solid color-mix(in srgb, var(--ink) 8%, transparent);box-shadow:0 10px 28px -26px rgba(20,8,40,.31);}
 .cfg-nav-i{position:relative;display:flex;align-items:center;gap:12px;width:100%;padding:9px 10px;border:0;border-radius:13px;background:none;
