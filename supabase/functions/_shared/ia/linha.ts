@@ -35,6 +35,7 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import type { Mensagem } from './provedor.ts';
 import { IMPORTANCIAS, REVISOR, temNota } from './analise.ts';
+import { AGENCIA_B7 } from '../agencia.ts';
 
 export const OPERACOES = ['campo', 'sugerir_estrategia', 'sugerir_pilares', 'sugerir_conteudos', 'revisar_estrategia', 'revisar_linha'] as const;
 export type Operacao = typeof OPERACOES[number];
@@ -200,10 +201,11 @@ export async function carregarContexto(sb: SupabaseClient, p: Pedido): Promise<C
   if (!l || l.deleted_at) return null;
 
   const [cli, intel, pil] = await Promise.all([
-    sb.from('clientes').select('nome').eq('id', l.client_id).maybeSingle(),
+    sb.from('clientes').select('nome').eq('id', l.client_id).eq('agencia_id', AGENCIA_B7).maybeSingle(),
     sb.from('cliente_inteligencia').select('nicho, descricao, publico_principal, publico_dores, publico_desejos, publico_objecoes, voz_tom, voz_caracteristicas, voz_evitar, posicionamento, puv, percepcao').eq('client_id', l.client_id).maybeSingle(),
     sb.from('pilares').select('id, nome, funil, objetivo, percentual').eq('linha_id', l.id).order('position', { ascending: true })
   ]);
+  if (!cli.data) return null;
   const pilares: Pilar[] = (pil.data || []).map(x => ({
     id: x.id, nome: corta(x.nome, 60), funil: corta(x.funil, 10), objetivo: corta(x.objetivo, 400), percentual: Number(x.percentual) || 0
   }));
@@ -217,6 +219,7 @@ export async function carregarContexto(sb: SupabaseClient, p: Pedido): Promise<C
        conteúdo (ideia, objetivo e CTA) para enxergar repetição de assunto,
        de ângulo e de chamada — e só dos conteúdos DESTA linha */
     const revisao = p.operacao === 'revisar_linha';
+    // agencias: só os conteúdos desta linha (a linha foi lida acima; cliente da B7 conferido em clientes)
     const { data } = await sb.from('conteudos').select(revisao ? 'id, tipo, titulo, pilar_id, ideia_geral, objetivo, cta' : 'id, tipo, titulo, pilar_id, ideia_geral')
       .eq('linha_id', l.id).is('deleted_at', null).is('archived_at', null).order('position', { ascending: true }).limit(80);
     conteudos = ((data || []) as unknown as Record<string, unknown>[]).map(x => ({

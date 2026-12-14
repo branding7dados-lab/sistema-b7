@@ -3,8 +3,8 @@
 # e o destrava de emergência).
 # Esboço do banco real + definições reais dos ajudantes de papel, cada zzz396..zzz401 aplicada 2× (idempotência),
 # depois os testes da etapa 1 (agencias-*.test.sql); então a zzz402 em diante pelo aplicador de verdade
-# (.github/publicar/aplicar-sql.sh: begin + arquivo + agencias_exigir_isolamento() + commit), de novo embrulhada
-# (idempotência), e os testes da etapa 2 (agencias-etapa2*.test.sql).
+# (.github/publicar/aplicar-sql.sh: begin repeatable read + arquivo + agencias_exigir_isolamento() + commit), de novo embrulhada
+# (idempotência), e os testes da etapa 2 e 3 (agencias-etapa2*.test.sql, agencias-etapa3*.test.sql).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 BIN=/usr/lib/postgresql/16/bin; DIR=$(mktemp -d); PORTA=55441
@@ -12,18 +12,31 @@ if [ "$(id -u)" = 0 ]; then chown postgres "$DIR"; SU="su postgres -s /bin/bash 
 trap '$SU "$BIN/pg_ctl -D $DIR/d -m immediate stop" >/dev/null 2>&1 || true; rm -rf "$DIR"' EXIT
 $SU "$BIN/initdb -D $DIR/d -A trust -U postgres >/dev/null"
 $SU "$BIN/pg_ctl -D $DIR/d -o '-p $PORTA -k $DIR -c listen_addresses=' -l $DIR/log -w start >/dev/null"
-P() { PGOPTIONS=--client-min-messages=warning psql -h "$DIR" -p $PORTA -U postgres -d postgres -v ON_ERROR_STOP=1 -q "$@"; }
+# agencias.esboco_stubs=on: no esboço as RPCs liberadas e as funções das sondas da agencias_verificar() (zzz412) são stubs
+# (sem security definer); só os testes ligam (nunca o banco real) — a verificação as conta como puladas, não como erro
+ESBOCO='-c agencias.esboco_stubs=on'
+P() { PGOPTIONS="--client-min-messages=warning $ESBOCO" psql -h "$DIR" -p $PORTA -U postgres -d postgres -v ON_ERROR_STOP=1 -q "$@"; }
 P -f testes/sql/esbocos-agencias.sql >/dev/null
-P -f testes/sql/esbocos-auth.sql >/dev/null   # auth.sessions/refresh_tokens (zzz403), à parte do esboço gerado
+P -f testes/sql/esbocos-auth.sql >/dev/null   # auth.sessions/refresh_tokens (zzz403) e, como no banco real, agencias_dono sem USAGE em auth
 P -f testes/sql/esbocos-agencias-reais.sql >/dev/null
-# ensaio de produção (.github/publicar/ensaio-agencias.sh), como UMA consulta sobre o esboço ainda sem as zzz:
+P -f testes/sql/esbocos-agencias-portal.sql >/dev/null   # o portal só vê os clientes dele (permissivas do esboço são using (true))
+# ensaio de produção (.github/publicar/ensaio-agencias.sh) sobre o esboço ainda sem as zzz — por arquivo (-f): passou do
+# limite de um argumento (-c, 128 KB); o workflow manda o arquivo inteiro como UMA consulta pela API:
 # tem de abortar devolvendo o resumo (nomes) e não deixar nada (nem agencias, nem guarda na função de amostra)
+# forma do banco real só para o ensaio: gatilho zz_trava_nivel em clientes -> exigir_nivel (security definer, ganha a
+# guarda da zzz399): a verificação logo depois da zzz410 passa por ele (desfeito antes dos testes por etapa)
+P -f testes/sql/esbocos-trava-nivel.sql >/dev/null
 P -c 'create function public.zz_ensaio() returns int language plpgsql security definer as $$begin return 1; end$$'
-saida=$(P -c "$(bash .github/publicar/ensaio-agencias.sh)" 2>&1 || true)
-if ! printf '%s' "$saida" | grep -q 'ENSAIO: {"protegidas" : 1, ' \
-   || ! printf '%s' "$saida" | grep -q '"nomes_protegidas" : \["zz_ensaio()"\]' \
-   || ! printf '%s' "$saida" | grep -q '"verificacao" : {"ok": true, ' \
-   || ! printf '%s' "$saida" | grep -Eq '"tempos" : \{"zzz396": [0-9]+, "zzz397": [0-9]+, "zzz398": [0-9]+, "zzz399": [0-9]+, "zzz400": [0-9]+, "zzz401": [0-9]+, "zzz402": [0-9]+, "zzz403": [0-9]+, "verificar": [0-9]+\}\}'; then
+bash .github/publicar/ensaio-agencias.sh > "$DIR/ensaio.sql"; saida=$(P -f "$DIR/ensaio.sql" 2>&1 || true)
+if ! printf '%s' "$saida" | grep -q 'ENSAIO: {"protegidas" : 2, ' \
+   || ! printf '%s' "$saida" | grep -q '"nomes_protegidas" : \["exigir_nivel(text,integer)","zz_ensaio()"\]' \
+   || ! printf '%s' "$saida" | grep -Eq '"clientes_b7" : [0-9]+, "verificacao" : \{"ok": true, ' \
+   || ! printf '%s' "$saida" | grep -q '"dono_auth_usage_depois": false' \
+   || ! printf '%s' "$saida" | grep -q '"usa_auth": {"n": [0-9]' \
+   || ! printf '%s' "$saida" | grep -q '"reescrita_pulada_dinamica": {"n": [0-9]' \
+   || ! printf '%s' "$saida" | grep -q '"por_dono": {' \
+   || ! printf '%s' "$saida" | grep -Eq '"isolamento" : \{"zzz409": \{"ms": [0-9]+, "ok": true, "marcador_puladas": \[[^]]*\]\}, "zzz410": \{"ms": [0-9]+, "ok": true, "marcador_puladas": \[[^]]*\]\}, "zzz411": \{"ms": [0-9]+, "ok": true, "marcador_puladas": \[[^]]*\]\}, "zzz412": \{"ms": [0-9]+, "ok": true, "marcador_puladas": \[[^]]*\]\}, "zzz410_repeticao": \{"ms": [0-9]+, "ok": true, "marcador_puladas": \[[^]]*\]\}\}, "clientes_b7"' \
+   || ! printf '%s' "$saida" | grep -Eq '"tempos" : \{"zzz396": [0-9]+, "zzz397": [0-9]+, "zzz398": [0-9]+, "zzz399": [0-9]+, "zzz400": [0-9]+, "zzz401": [0-9]+, "zzz402": [0-9]+, "zzz403": [0-9]+, "zzz404": [0-9]+, "zzz405": [0-9]+, "zzz406": [0-9]+, "zzz407": [0-9]+, "zzz408": [0-9]+, "zzz409": [0-9]+, "zzz410": [0-9]+, "zzz411": [0-9]+, "zzz412": [0-9]+, "verificar": [0-9]+\}\}'; then
   printf '%s\n' "$saida" | head -5; echo "FALHOU: ensaio sem o resumo esperado"; exit 1
 fi
 [ "$(P -tAc "select to_regclass('public.agencias') is null
@@ -32,17 +45,23 @@ fi
               and to_regprocedure('public.agencias_listar()') is null
               and to_regprocedure('public._modulos_efetivos_base(uuid)') is null
               and to_regprocedure('public.auth_encerrar_sessoes(uuid[])') is null
+              and to_regrole('agencias_dono') is null
+              and to_regclass('public.agencias_tabelas_modulo') is null
+              and to_regprocedure('public.exige_cliente_da_minha_agencia(uuid)') is null
+              and pg_get_userbyid((select proowner from pg_proc where oid = 'public.zz_ensaio()'::regprocedure)) = 'postgres'
               and position('agencias' in pg_get_functiondef('public.zz_ensaio()'::regprocedure)) = 0")" = t ] \
   || { echo "FALHOU: o ensaio deixou mudanças"; exit 1; }
 P -c 'drop function public.zz_ensaio()'
 echo "ensaio: abortou com o resumo e não mudou nada"
 # e quando a verificação falha (função quebrada: a zzz399 pula, a verificação acusa "sem guarda"), o resumo traz "erro"
 P -c 'set check_function_bodies = off; create function public.zz_ensaio_quebrada() returns int language sql security definer as $$ select n from public.zz_nao_existe $$'
-saida=$(P -c "$(bash .github/publicar/ensaio-agencias.sh)" 2>&1 || true)
-printf '%s' "$saida" | grep -q '"verificacao" : {"erro": \[[^]]*zz_ensaio_quebrada() (sem guarda)' \
+bash .github/publicar/ensaio-agencias.sh > "$DIR/ensaio.sql"; saida=$(P -f "$DIR/ensaio.sql" 2>&1 || true)
+printf '%s' "$saida" | grep -q '"verificacao" : {\("dono": {.*}, \)\{0,1\}"erro": \[[^]]*zz_ensaio_quebrada() (sem guarda)' \
   || { printf '%s\n' "$saida" | head -5; echo "FALHOU: ensaio não acusou a verificação vermelha"; exit 1; }
 P -c 'drop function public.zz_ensaio_quebrada()'
 echo "ensaio: verificação vermelha aparece no resumo"
+P -c 'drop trigger zz_trava_nivel on public.clientes; drop function public.trava_nivel_modulo();
+      create or replace function public.exigir_nivel(p_modulo text, p_min integer) returns void language sql stable as $$ select $$'
 # etapa 2: definições realistas das funções que a zzz402 embrulha/destrava (antes das migrações, como no banco real)
 P -f testes/sql/esbocos-agencias-etapa2.sql >/dev/null
 for f in supabase/sql/zzz39[6-9]_*.sql supabase/sql/zzz40[01]_*.sql; do
@@ -53,21 +72,22 @@ done
 for t in testes/sql/agencias-*.test.sql; do
   [ -f "$t" ] || continue
   [ "$t" = testes/sql/agencias-emergencia.test.sql ] && continue   # roda abaixo, num banco novo
-  case "$t" in testes/sql/agencias-etapa2*) continue ;; esac     # roda depois da zzz402
-  P -f "$t"; echo "passou: $t"
+  case "$t" in testes/sql/agencias-etapa[2-9]*) continue ;; esac   # roda depois da zzz402 em diante
+  PGOPTIONS="--client-min-messages=warning $ESBOCO -c esboco.portal_livre=on" psql -h "$DIR" -p $PORTA -U postgres -d postgres -v ON_ERROR_STOP=1 -q -f "$t"
+  echo "passou: $t"   # (etapa 1: escrita sobre o esboço em que o portal vê tudo — veja esbocos-agencias-portal.sql)
 done
 # zzz402 em diante: pelo aplicador (embrulha e confere o isolamento na mesma transação), depois de novo embrulhada
 novas=(); for f in supabase/sql/zzz4[0-9][0-9]_*.sql; do [ -f "$f" ] || continue; n=$(basename "$f"); [ "${n:3:3}" -ge 402 ] && novas+=("$f"); done
 if [ ${#novas[@]} -gt 0 ]; then
-  B7_SQL_LOCAL="host=$DIR port=$PORTA user=postgres dbname=postgres" bash .github/publicar/aplicar-sql.sh "${novas[@]}" >/dev/null
+  B7_SQL_LOCAL="host=$DIR port=$PORTA user=postgres dbname=postgres options='$ESBOCO -c client_min_messages=warning'" bash .github/publicar/aplicar-sql.sh "${novas[@]}" >/dev/null
   for f in "${novas[@]}"; do
     [ "$(P -tAc "select count(*) from public.b7_migracoes where arquivo = '$(basename "$f")'")" = 1 ] || { echo "FALHOU: $f não registrada"; exit 1; }
-    { echo 'begin;'; cat "$f"; printf '\n;\nselect public.agencias_exigir_isolamento();\ncommit;\n'; } > "$DIR/embrulhada.sql"
+    { echo 'begin isolation level repeatable read;'; cat "$f"; printf '\n;\nselect public.agencias_exigir_isolamento();\ncommit;\n'; } > "$DIR/embrulhada.sql"
     P -f "$DIR/embrulhada.sql" >/dev/null   # idempotente
     echo "aplicada pelo aplicador e de novo: $f"
   done
 fi
-for t in testes/sql/agencias-etapa2*.test.sql; do
+for t in testes/sql/agencias-etapa[2-9]*.test.sql; do   # etapa 2, depois etapa 3 (zzz409: agencias_dono)
   [ -f "$t" ] || continue
   P -f "$t"; echo "passou: $t"
 done

@@ -41,6 +41,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { comCors, iguais } from '../_shared/cors.ts';
 import { agenciaDe, recusaParceira } from '../_shared/agencia.ts';
+import { idsClientesB7 } from '../_shared/clientes-b7.ts';
 
 const VERSAO = '2026-10-02-op3';
 const UA = 'Branding7-B7/1.0 (calendario editorial interno)';
@@ -343,7 +344,7 @@ const catLocal = (nome: string) => { const n = norm(nome), s = new Set<string>()
 async function adaptadorFeriadosBR(_url: string, ctx: Ctx): Promise<{ itens: Item[]; ignorados: string[] }> {
   /* municipais: só as cidades dos clientes (a base inteira tem ~8.500
      feriados municipais por ano, a maioria sem nome — não serve a ninguém) */
-  const { data: cms, error } = await ctx.admin.from('cliente_municipios').select('municipio_ibge, municipios(nome, uf)');
+  const { data: cms, error } = await ctx.admin.from('cliente_municipios').select('municipio_ibge, municipios(nome, uf)').in('client_id', await idsClientesB7(ctx.admin));
   if (error) throw new Error('Não foi possível ler as cidades dos clientes: ' + error.message);
   const cidades = new Map<string, { nome: string; uf: string }>();
   (cms || []).forEach((r: Record<string, unknown>) => {

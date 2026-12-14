@@ -18,7 +18,7 @@
 // =====================================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { comCors } from '../_shared/cors.ts';
-import { agenciaDe, recusaParceira } from '../_shared/agencia.ts';
+import { agenciaDe, recusaParceira, AGENCIA_B7 } from '../_shared/agencia.ts';
 import { sistemasDe } from '../_shared/sistemas-n7.ts';
 import { COLUNAS_N7, colunaQueFalta, limpar, casar, buscar, proposta, corpoSalvar, resumo, type ClienteN7, type CadastroB7 } from '../_shared/n7-clientes.ts';
 
@@ -122,7 +122,7 @@ Deno.serve(comCors(async (req) => {
     if (acao === 'todos') {
       if (!pode.todos) return json({ erro: 'Puxar todos de uma vez é do administrador.' }, 403);
       /* os clientes ativos do B7, lidos como a própria pessoa */
-      const { data: cli, error } = await eu.from('clientes').select('id, nome, servico, teste, deleted_at').is('deleted_at', null).order('nome');
+      const { data: cli, error } = await eu.from('clientes').select('id, nome, servico, teste, deleted_at').eq('agencia_id', AGENCIA_B7).is('deleted_at', null).order('nome');
       if (error) return json({ erro: error.message }, 500);
       const ativos = (cli || []).filter((c: any) => (c.servico || 'ativo') === 'ativo' && !c.teste);
       const lista = await lerN7();

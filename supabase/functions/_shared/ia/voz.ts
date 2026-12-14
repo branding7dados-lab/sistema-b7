@@ -16,6 +16,7 @@
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import type { Mensagem } from './provedor.ts';
+import { AGENCIA_B7 } from '../agencia.ts';
 
 /** tamanho máximo do áudio em base64 (~1 MB de áudio ≈ 3–4 min em opus) */
 export const LIMITE = { base64: 1_400_000, corpo: 1_500_000, saida: 2000 };
@@ -36,7 +37,7 @@ export function validar(corpo: Record<string, unknown>): { ok: true; pedido: Ped
 /** Nomes que a pessoa enxerga, para o modelo acertar a grafia. */
 export async function vocabulario(sb: SupabaseClient): Promise<string> {
   try {
-    const { data } = await sb.from('clientes').select('nome').is('deleted_at', null).order('nome', { ascending: true }).limit(120);
+    const { data } = await sb.from('clientes').select('nome').eq('agencia_id', AGENCIA_B7).is('deleted_at', null).order('nome', { ascending: true }).limit(120);
     return ((data || []) as { nome: string }[]).map(c => String(c.nome || '').replace(/\s+/g, ' ').trim().slice(0, 40)).filter(Boolean).join('; ');
   } catch (_e) { return ''; }
 }

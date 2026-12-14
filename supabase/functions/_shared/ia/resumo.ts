@@ -22,6 +22,7 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import type { Mensagem } from './provedor.ts';
 import { limparSaida } from './roteiro.ts';
+import { AGENCIA_B7 } from '../agencia.ts';
 
 export const OPERACOES = ['status_semana', 'resumo_mes'] as const;
 export type Operacao = typeof OPERACOES[number];
@@ -125,7 +126,7 @@ async function contextoSemana(sb: SupabaseClient, p: Pedido): Promise<Contexto |
 }
 
 async function contextoMes(sb: SupabaseClient, p: Pedido): Promise<Contexto | null> {
-  const { data: cli } = await sb.from('clientes').select('id').eq('id', p.clienteId).maybeSingle();
+  const { data: cli } = await sb.from('clientes').select('id').eq('id', p.clienteId).eq('agencia_id', AGENCIA_B7).maybeSingle();
   if (!cli) return null;
   /* as mesmas leituras da folha (js/database.js → resumoMensal) */
   const [linhasR, videosR, gravsR] = await Promise.all([
@@ -140,6 +141,7 @@ async function contextoMes(sb: SupabaseClient, p: Pedido): Promise<Contexto | nu
   let conteudos: Cont[] = [], design: { status: string }[] = [], pilares: { id: string; nome: string; objetivo: string }[] = [];
   if (ids.length) {
     const [cR, dR, pR] = await Promise.all([
+      // agencias: só as linhas do cliente (linhasR, filtrado por client_id)
       sb.from('conteudos').select('titulo, tipo, status, pilar_id, ideia_geral, objetivo, data_postagem')
         .in('linha_id', ids).is('deleted_at', null).is('archived_at', null).order('data_postagem', { ascending: true }).limit(300),
       sb.from('design_resumo').select('status').eq('client_id', p.clienteId).in('linha_id', ids).limit(300),

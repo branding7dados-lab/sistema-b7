@@ -211,6 +211,8 @@ B7.DB = (function () {
        Só eventos que interessam. Se o registro falhar, a ação principal
        não pode quebrar por causa disso. */
     async registrar(evento) {
+      /* 5.25.0: atividade sem cliente é recusada à agência parceira (camada): nem tenta */
+      if (!evento.cliente && B7.Auth && B7.Auth.ehParceira && B7.Auth.ehParceira()) return;
       try {
         await sb().from('atividades').insert([{
           action_type: evento.tipo, entity_type: evento.entidade,
@@ -586,7 +588,14 @@ B7.DB = (function () {
     },
     /* 4.88.0: cadastro do cliente (zzz389) — sai e entra por funções que conferem a equipe */
     async cadastroCliente(clienteId) { return this.rpc('cliente_cadastro', { p_cliente: clienteId }); },
-    async salvarCadastro(clienteId, dados) { return this.rpc('cliente_cadastro_salvar', { p_cliente: clienteId, p_dados: dados }); },
+    async salvarCadastro(clienteId, dados) {
+      /* 5.25.0: agência parceira — o banco recusa pacote, Núcleo 7 e a logo do N7 (mesmo nulos): nem manda */
+      if (B7.Auth && B7.Auth.ehParceira && B7.Auth.ehParceira()) {
+        const fora = ['pacote', 'pacote_id', 'logo_n7', 'n7_cliente_id'], tira = o => { const r = Object.assign({}, o); fora.forEach(k => delete r[k]); return r; };
+        dados = tira(dados || {}); if (dados.interno) dados.interno = tira(dados.interno);
+      }
+      return this.rpc('cliente_cadastro_salvar', { p_cliente: clienteId, p_dados: dados });
+    },
     async pessoasCadastro() { return this.rpc('cliente_cadastro_pessoas', {}); },
     /* 4.89.0: puxar do Núcleo 7 (função n7-clientes; ela só lê o Núcleo 7) */
     async n7Clientes(acao, extra) {

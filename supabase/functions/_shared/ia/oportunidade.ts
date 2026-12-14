@@ -17,6 +17,7 @@
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import type { Mensagem } from './provedor.ts';
+import { AGENCIA_B7 } from '../agencia.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DATA = /^\d{4}-\d{2}-\d{2}$/;
@@ -46,7 +47,7 @@ export function validar(corpo: Record<string, unknown>): { ok: true; pedido: Ped
 export async function carregarContexto(sb: SupabaseClient, p: Pedido): Promise<Contexto | null> {
   const [opR, cliR, intR, linR] = await Promise.all([
     sb.from('oportunidades').select('id, nome, descricao, natureza, abrangencia, categorias, tags, ativo').eq('id', p.oportunidadeId).maybeSingle(),
-    sb.from('clientes').select('id, nome').eq('id', p.clienteId).is('deleted_at', null).maybeSingle(),
+    sb.from('clientes').select('id, nome').eq('id', p.clienteId).eq('agencia_id', AGENCIA_B7).is('deleted_at', null).maybeSingle(),
     sb.from('cliente_inteligencia').select('nicho, descricao, publico_principal, publico_dores, publico_desejos, publico_objecoes, voz_tom, voz_caracteristicas, voz_evitar, posicionamento, puv, percepcao')
       .eq('client_id', p.clienteId).maybeSingle(),
     sb.from('linhas_editoriais').select('id, nome, mes, ano, objetivo, tom_voz, canais')

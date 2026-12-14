@@ -79,6 +79,7 @@ declare
   vistos jsonb := '{}'; depois jsonb := '{}';
   fase int; u uuid; r record; cc record; n bigint; m bigint; col text; vals jsonb; cols text; criado boolean := false;
   res jsonb; restricao text;
+  erro_passo text; erro_msg text; erro_tab text; erro_esq text;   -- diagnóstico curto (sem contexto nem corpo de função)
 begin
   -- ===== 1) estrutura =====
   select count(*)::int,
@@ -180,6 +181,7 @@ begin
       criado := false;
       u := case fase when 1 then uid_p else uid_ab end;
       begin
+        erro_passo := 'agencias';
         if fase = 1 then
           insert into public.agencias (id, nome, modulos) select ag_p, 'P_VERIF', a.modulos from public.agencias a where a.id = b7;
           if not found then raise exception 'sem B7' using errcode = 'P0B7E'; end if;
@@ -197,10 +199,12 @@ begin
             vals := vals || jsonb_build_object(cc.attname, 'v' || substr(md5(u::text || cc.attname), 1, 16));
           end loop;
           select string_agg(quote_ident(k), ', ') into cols from jsonb_object_keys(vals) k;
+          erro_passo := 'auth.users';
           execute format('insert into auth.users (%1$s) select %1$s from jsonb_populate_record(null::auth.users, $1)', cols) using vals;
           delete from public.perfis where id = u;   -- se um gatilho de auth.users já criou o perfil
         end if;
 
+        erro_passo := 'perfis';
         -- admin coerente com as CHECKs do banco real (perfis_modelo_coerente: admin ⇒ eh_admin, funcao nula)
         vals := jsonb_build_object('id', u, 'nome', 'Verificação agências', 'papel', 'admin', 'estado', 'ativa',
                                    'eh_admin', true, 'funcao', null,
@@ -218,14 +222,18 @@ begin
                           and a.attnum > 0 and not a.attisdropped);
         execute format('insert into public.perfis (%1$s) select %1$s from jsonb_populate_record(null::public.perfis, $1)', cols) using vals;
 
+        erro_passo := 'clientes';
         if fase = 1 then
           insert into public.clientes (id, nome, agencia_id) values (cli_p, 'P_VERIF', ag_p);
         end if;
         criado := true;
       exception when others then
-        get stacked diagnostics restricao = constraint_name;
-        erros := erros || format('não consegui criar usuário de verificação (SQLSTATE %s%s)', sqlstate,
-                                 case when coalesce(restricao, '') <> '' then ', restrição ' || restricao else '' end);
+        get stacked diagnostics restricao = constraint_name, erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name;
+        erros := erros || format('não consegui criar usuário de verificação (SQLSTATE %s%s) [fase %s, passo %s%s: %s]', sqlstate,
+                                 case when coalesce(restricao, '') <> '' then ', restrição ' || restricao else '' end,
+                                 fase, erro_passo,
+                                 case when coalesce(erro_tab, '') <> '' then ', tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) else '' end,
+                                 left(split_part(erro_msg, chr(10), 1), 160));
       end;
       exit when not criado;
 

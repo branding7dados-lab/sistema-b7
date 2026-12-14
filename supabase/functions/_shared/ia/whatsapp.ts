@@ -16,6 +16,7 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import type { Mensagem } from './provedor.ts';
 import { limparSaida } from './roteiro.ts';
+import { AGENCIA_B7 } from '../agencia.ts';
 
 export type Msg = { de: string; texto: string; minha: boolean; quando: string };
 export type Pedido = { operacao: 'resumo' | 'resposta' | 'corrigir'; grupo: string; clienteId: string | null; msgs: Msg[]; instrucao: string; autor: string; texto: string };
@@ -54,12 +55,13 @@ export async function carregarContexto(sb: SupabaseClient, p: Pedido): Promise<C
   if (!p.clienteId) return { cliente: '', pendencias: [] };
   const hoje = new Date().toISOString().slice(0, 10);
   const [c, v, d, g] = await Promise.all([
-    sb.from('clientes').select('nome').eq('id', p.clienteId).maybeSingle(),
+    sb.from('clientes').select('nome').eq('id', p.clienteId).eq('agencia_id', AGENCIA_B7).maybeSingle(),
     sb.from('demandas_edicao_resumo').select('titulo,codigo,editing_status,prazo').eq('client_id', p.clienteId).is('deleted_at', null)
       .in('editing_status', ['pendente', 'em_edicao', 'aguardando_aprovacao', 'correcao']).limit(10),
     sb.from('design_deliverables').select('titulo,tipo,status,prazo').eq('client_id', p.clienteId).is('deleted_at', null).neq('status', 'finalizado').limit(10),
     sb.from('gravacoes_resumo').select('nome,data_gravacao,hora_inicio,situacao').eq('client_id', p.clienteId).is('deleted_at', null).gte('data_gravacao', hoje).limit(3)
   ]);
+  if (!c.data) return { cliente: '', pendencias: [] };
   const pend: string[] = [];
   ((v.data || []) as Obj[]).forEach(x => pend.push('Vídeo "' + corta(x.titulo || x.codigo, 80) + '": ' + (ROT_VIDEO[String(x.editing_status)] || x.editing_status) + (x.prazo ? ' · prazo ' + dm(x.prazo) : '')));
   ((d.data || []) as Obj[]).forEach(x => pend.push('Arte "' + corta(x.titulo || x.tipo, 80) + '": ' + (ROT_DESIGN[String(x.status)] || x.status) + (x.prazo ? ' · prazo ' + dm(x.prazo) : '')));

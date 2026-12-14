@@ -1,0 +1,152 @@
+# Varredura das edge functions (gerada por testes/varredura-edge.mjs)
+
+Chamadas `.from('clientes')` e `.from('<tabela com client_id/cliente_id>')` em `supabase/functions/**/*.ts`.
+"agencia_id na instrução" = o texto `agencia_id` aparece na mesma instrução encadeada. Só nomes e arquivo:linha.
+
+Tabelas com cliente consideradas (43): `aprovacoes`, `atividades`, `b7_recados`, `cliente_gravacao_fixa`, `cliente_inteligencia`, `cliente_marca`, `cliente_municipios`, `cliente_pedidos`, `cliente_responsaveis`, `cliente_satisfacao`, `cliente_saude_hist`, `cliente_segmentos`, `clientes`, `clientes_import_aliases`, `clientes_interno`, `conteudos`, `demandas_edicao`, `demandas_edicao_import_linhas`, `design_deliverables`, `eventos_dominio`, `gravacoes`, `ia_conversas`, `ideias`, `kanban_demandas`, `legenda_termos`, `legendas`, `linhas_editoriais`, `notificacoes`, `onboardings`, `operacoes_marcas`, `oportunidade_cliente_ajustes`, `perfil_clientes`, `produtos`, `projetos_avulsos`, `provas`, `roteiros`, `servico_historico`, `status_semanais`, `trends`, `wa_conversas`, `wa_otto_memoria`, `whatsapp_envios`, `whatsapp_grupos`
+
+Total: 134 chamadas; **132 sem agencia_id na instrução**; 2 com.
+
+## Sem filtro de agência
+
+| arquivo:linha | tabela |
+|---|---|
+| supabase/functions/_shared/assistente.ts:557 | clientes |
+| supabase/functions/_shared/assistente.ts:811 | clientes |
+| supabase/functions/_shared/assistente.ts:934 | clientes |
+| supabase/functions/_shared/assistente.ts:1001 | clientes |
+| supabase/functions/_shared/assistente.ts:1187 | demandas_edicao |
+| supabase/functions/_shared/assistente.ts:1531 | linhas_editoriais |
+| supabase/functions/_shared/assistente.ts:1542 | gravacoes |
+| supabase/functions/_shared/assistente.ts:1604 | roteiros |
+| supabase/functions/_shared/assistente.ts:1618 | conteudos |
+| supabase/functions/_shared/assistente.ts:1627 | roteiros |
+| supabase/functions/_shared/assistente.ts:1797 | clientes |
+| supabase/functions/_shared/assistente.ts:1856 | clientes |
+| supabase/functions/_shared/assistente.ts:2226 | clientes |
+| supabase/functions/_shared/assistente.ts:2748 | clientes |
+| supabase/functions/_shared/assistente.ts:2786 | demandas_edicao |
+| supabase/functions/_shared/assistente.ts:2787 | demandas_edicao |
+| supabase/functions/_shared/assistente.ts:2790 | gravacoes |
+| supabase/functions/_shared/assistente.ts:2792 | clientes |
+| supabase/functions/_shared/drive.ts:127 | wa_conversas |
+| supabase/functions/_shared/ia/analise.ts:87 | roteiros |
+| supabase/functions/_shared/ia/analise.ts:93 | gravacoes |
+| supabase/functions/_shared/ia/analise.ts:105 | conteudos |
+| supabase/functions/_shared/ia/analise.ts:111 | linhas_editoriais |
+| supabase/functions/_shared/ia/chat.ts:100 | ia_conversas |
+| supabase/functions/_shared/ia/chat.ts:109 | clientes |
+| supabase/functions/_shared/ia/chat.ts:127 | ia_conversas |
+| supabase/functions/_shared/ia/chat.ts:129 | ia_conversas |
+| supabase/functions/_shared/ia/chat.ts:254 | gravacoes |
+| supabase/functions/_shared/ia/chat.ts:257 | clientes |
+| supabase/functions/_shared/ia/chat.ts:258 | cliente_inteligencia |
+| supabase/functions/_shared/ia/chat.ts:259 | linhas_editoriais |
+| supabase/functions/_shared/ia/chat.ts:283 | conteudos |
+| supabase/functions/_shared/ia/chat.ts:297 | roteiros |
+| supabase/functions/_shared/ia/chat.ts:326 | clientes |
+| supabase/functions/_shared/ia/chat.ts:348 | conteudos |
+| supabase/functions/_shared/ia/chat.ts:351 | roteiros |
+| supabase/functions/_shared/ia/chat.ts:464 | kanban_demandas |
+| supabase/functions/_shared/ia/chat.ts:466 | linhas_editoriais |
+| supabase/functions/_shared/ia/chat.ts:468 | roteiros |
+| supabase/functions/_shared/ia/chat.ts:507 | trends |
+| supabase/functions/_shared/ia/chat.ts:692 | clientes |
+| supabase/functions/_shared/ia/chat.ts:733 | gravacoes |
+| supabase/functions/_shared/ia/chat.ts:756 | linhas_editoriais |
+| supabase/functions/_shared/ia/extra.ts:94 | clientes |
+| supabase/functions/_shared/ia/extra.ts:102 | legenda_termos |
+| supabase/functions/_shared/ia/extra.ts:108 | clientes |
+| supabase/functions/_shared/ia/extra.ts:117 | gravacoes |
+| supabase/functions/_shared/ia/extra.ts:119 | clientes |
+| supabase/functions/_shared/ia/extra.ts:121 | roteiros |
+| supabase/functions/_shared/ia/linha.ts:197 | linhas_editoriais |
+| supabase/functions/_shared/ia/linha.ts:203 | clientes |
+| supabase/functions/_shared/ia/linha.ts:204 | cliente_inteligencia |
+| supabase/functions/_shared/ia/linha.ts:220 | conteudos |
+| supabase/functions/_shared/ia/linha.ts:230 | conteudos |
+| supabase/functions/_shared/ia/linha.ts:251 | produtos |
+| supabase/functions/_shared/ia/linha.ts:261 | linhas_editoriais |
+| supabase/functions/_shared/ia/memoria.ts:39 | linhas_editoriais |
+| supabase/functions/_shared/ia/memoria.ts:45 | status_semanais |
+| supabase/functions/_shared/ia/memoria.ts:56 | roteiros |
+| supabase/functions/_shared/ia/memoria.ts:58 | gravacoes |
+| supabase/functions/_shared/ia/memoria.ts:69 | cliente_inteligencia |
+| supabase/functions/_shared/ia/memoria.ts:94 | conteudos |
+| supabase/functions/_shared/ia/memoria.ts:98 | gravacoes |
+| supabase/functions/_shared/ia/memoria.ts:102 | roteiros |
+| supabase/functions/_shared/ia/oportunidade.ts:49 | clientes |
+| supabase/functions/_shared/ia/oportunidade.ts:50 | cliente_inteligencia |
+| supabase/functions/_shared/ia/oportunidade.ts:52 | linhas_editoriais |
+| supabase/functions/_shared/ia/resumo.ts:77 | status_semanais |
+| supabase/functions/_shared/ia/resumo.ts:93 | conteudos |
+| supabase/functions/_shared/ia/resumo.ts:99 | linhas_editoriais |
+| supabase/functions/_shared/ia/resumo.ts:128 | clientes |
+| supabase/functions/_shared/ia/resumo.ts:132 | linhas_editoriais |
+| supabase/functions/_shared/ia/resumo.ts:143 | conteudos |
+| supabase/functions/_shared/ia/roteiro.ts:84 | roteiros |
+| supabase/functions/_shared/ia/voz.ts:39 | clientes |
+| supabase/functions/_shared/ia/whatsapp.ts:57 | clientes |
+| supabase/functions/_shared/ia/whatsapp.ts:60 | design_deliverables |
+| supabase/functions/_shared/otto-demandas.ts:63 | clientes |
+| supabase/functions/_shared/otto-demandas.ts:75 | demandas_edicao |
+| supabase/functions/_shared/otto-demandas.ts:88 | gravacoes |
+| supabase/functions/_shared/otto-demandas.ts:93 | roteiros |
+| supabase/functions/_shared/otto-demandas.ts:95 | demandas_edicao |
+| supabase/functions/_shared/otto-demandas.ts:97 | demandas_edicao |
+| supabase/functions/_shared/otto-extras.ts:17 | wa_otto_memoria |
+| supabase/functions/_shared/otto-extras.ts:31 | wa_otto_memoria |
+| supabase/functions/_shared/otto-extras.ts:33 | wa_otto_memoria |
+| supabase/functions/_shared/otto-extras.ts:39 | wa_otto_memoria |
+| supabase/functions/_shared/otto-extras.ts:230 | demandas_edicao |
+| supabase/functions/_shared/otto-extras.ts:234 | clientes |
+| supabase/functions/_shared/otto-extras.ts:310 | demandas_edicao |
+| supabase/functions/_shared/otto-extras.ts:311 | demandas_edicao |
+| supabase/functions/_shared/otto-extras.ts:312 | demandas_edicao |
+| supabase/functions/_shared/otto-extras.ts:313 | demandas_edicao |
+| supabase/functions/_shared/otto-extras.ts:315 | clientes |
+| supabase/functions/_shared/wa.ts:255 | wa_conversas |
+| supabase/functions/_shared/wa.ts:271 | wa_conversas |
+| supabase/functions/_shared/wa.ts:296 | wa_conversas |
+| supabase/functions/_shared/wa.ts:318 | whatsapp_grupos |
+| supabase/functions/_shared/wa.ts:322 | wa_conversas |
+| supabase/functions/_shared/wa.ts:328 | wa_conversas |
+| supabase/functions/b7-arte/index.ts:349 | notificacoes |
+| supabase/functions/b7-arte/index.ts:355 | clientes |
+| supabase/functions/b7-arte/index.ts:362 | eventos_dominio |
+| supabase/functions/b7-auth/index.ts:794 | perfil_clientes |
+| supabase/functions/b7-auth/index.ts:1019 | perfil_clientes |
+| supabase/functions/b7-auth/index.ts:1055 | perfil_clientes |
+| supabase/functions/b7-auth/index.ts:1067 | perfil_clientes |
+| supabase/functions/b7-auth/index.ts:1082 | perfil_clientes |
+| supabase/functions/b7-auth/index.ts:1086 | perfil_clientes |
+| supabase/functions/b7-auth/index.ts:1087 | perfil_clientes |
+| supabase/functions/b7-auth/index.ts:1424 | perfil_clientes |
+| supabase/functions/b7-auth/index.ts:1614 | perfil_clientes |
+| supabase/functions/b7-auth/index.ts:1621 | perfil_clientes |
+| supabase/functions/b7-auth/index.ts:1622 | perfil_clientes |
+| supabase/functions/b7-auth/index.ts:1700 | perfil_clientes |
+| supabase/functions/b7-auth/index.ts:1789 | perfil_clientes |
+| supabase/functions/b7-push/index.ts:298 | notificacoes |
+| supabase/functions/b7-push/index.ts:438 | clientes |
+| supabase/functions/n7-clientes/index.ts:125 | clientes |
+| supabase/functions/oportunidades-sync/index.ts:346 | cliente_municipios |
+| supabase/functions/wa-entrada/index.ts:127 | wa_conversas |
+| supabase/functions/wa-evolution/index.ts:173 | wa_conversas |
+| supabase/functions/wa-evolution/index.ts:210 | wa_conversas |
+| supabase/functions/wa-evolution/index.ts:237 | wa_conversas |
+| supabase/functions/wa-evolution/index.ts:249 | wa_conversas |
+| supabase/functions/wa-evolution/index.ts:275 | wa_conversas |
+| supabase/functions/wa-evolution/index.ts:281 | wa_conversas |
+| supabase/functions/wa-evolution/index.ts:329 | wa_conversas |
+| supabase/functions/wa-evolution/index.ts:609 | wa_conversas |
+| supabase/functions/wa-evolution/index.ts:615 | wa_conversas |
+| supabase/functions/wa-evolution/index.ts:647 | wa_conversas |
+| supabase/functions/wa-evolution/index.ts:767 | wa_conversas |
+
+## Com agencia_id na instrução
+
+| arquivo:linha | tabela |
+|---|---|
+| supabase/functions/b7-auth/index.ts:1013 | clientes |
+| supabase/functions/b7-auth/index.ts:1118 | clientes |

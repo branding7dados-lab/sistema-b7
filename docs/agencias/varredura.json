@@ -1,0 +1,3870 @@
+{
+ "funcoes": [
+  {
+   "nome": "_acesso_notificar",
+   "args": "p_dest uuid, p_tipo text, p_titulo text, p_msg text, p_link text, p_pedido uuid, p_dados jsonb",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "eventos_dominio",
+    "notificacoes"
+   ]
+  },
+  {
+   "nome": "_aprov_lembrar_clientes",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "aprovacoes",
+    "clientes",
+    "eventos_dominio",
+    "notificacoes",
+    "perfil_clientes"
+   ]
+  },
+  {
+   "nome": "_carga_funcao",
+   "args": "p_area text",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "demandas_edicao",
+    "design_deliverables"
+   ]
+  },
+  {
+   "nome": "_cliente_pedido_sync",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "cliente_pedidos",
+    "eventos_dominio",
+    "notificacoes"
+   ]
+  },
+  {
+   "nome": "_clientes_contrato_avulso",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "clientes_interno"
+   ]
+  },
+  {
+   "nome": "_clientes_separar_interno",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "clientes",
+    "clientes_interno"
+   ]
+  },
+  {
+   "nome": "_conferir_permissoes_diario",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "notificacoes"
+   ]
+  },
+  {
+   "nome": "_contratado",
+   "args": "p_ini date",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "clientes",
+    "conteudos"
+   ]
+  },
+  {
+   "nome": "_design_alertas_parados",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "aprovacoes",
+    "clientes",
+    "design_deliverables",
+    "eventos_dominio"
+   ]
+  },
+  {
+   "nome": "_design_alertas_prazo",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "design_deliverables",
+    "eventos_dominio"
+   ]
+  },
+  {
+   "nome": "_grav_notificar",
+   "args": "p_gravacao uuid, p_dest uuid, p_tipo text, p_titulo text, p_msg text",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "eventos_dominio",
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "_grav_notificar_equipe",
+   "args": "p_gravacao uuid, p_tipo text, p_titulo text, p_msg text",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "_gravacao_concluir_interno",
+   "args": "p_gravacao_id uuid, p_motivo text",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "_gravacao_protege_roteiros",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "_gravacoes_canceladas_arquivar",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "_gravacoes_confirmar_avisar",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "clientes",
+    "eventos_dominio",
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "_gravacoes_fixas_gerar",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "cliente_gravacao_fixa",
+    "clientes",
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "_gravacoes_sem_data_avisar",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "clientes",
+    "eventos_dominio",
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "_item_gravado_roteiro",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "_notif_resumo_diario",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "conteudos",
+    "demandas_edicao",
+    "design_deliverables",
+    "eventos_dominio",
+    "gravacoes",
+    "notificacoes"
+   ]
+  },
+  {
+   "nome": "_oportunidades_aviso_do_dia",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "eventos_dominio"
+   ]
+  },
+  {
+   "nome": "_pacote_efetivo",
+   "args": "p_cliente uuid",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "clientes"
+   ]
+  },
+  {
+   "nome": "_pacote_itens_cliente",
+   "args": "p_cliente uuid",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "clientes"
+   ]
+  },
+  {
+   "nome": "_prazos_risco_avisar",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "eventos_dominio"
+   ]
+  },
+  {
+   "nome": "_producao_alertas_lembretes",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "clientes",
+    "conteudos",
+    "eventos_dominio",
+    "gravacoes",
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "_projeto_liberar_edicao",
+   "args": "p_id uuid",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "clientes",
+    "demandas_edicao",
+    "eventos_dominio",
+    "projetos_avulsos"
+   ]
+  },
+  {
+   "nome": "_projeto_sync_demanda",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "demandas_edicao",
+    "projetos_avulsos"
+   ]
+  },
+  {
+   "nome": "_projeto_sync_gravacao",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "projetos_avulsos"
+   ]
+  },
+  {
+   "nome": "_projetos_lembrar_material",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "clientes",
+    "eventos_dominio",
+    "projetos_avulsos"
+   ]
+  },
+  {
+   "nome": "_resumo_silencio",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "eventos_dominio",
+    "notificacoes"
+   ]
+  },
+  {
+   "nome": "_roteiro_cliente",
+   "args": "",
+   "definer": false,
+   "guardada": false,
+   "tabelas": [
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "_saude_clientes",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "aprovacoes",
+    "cliente_satisfacao",
+    "clientes",
+    "conteudos",
+    "demandas_edicao",
+    "design_deliverables"
+   ]
+  },
+  {
+   "nome": "_super_avisar",
+   "args": "p_tipo text, p_titulo text, p_msg text, p_link text, p_ref uuid",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "eventos_dominio",
+    "notificacoes"
+   ]
+  },
+  {
+   "nome": "_suporte_notificar",
+   "args": "p_dest uuid, p_tipo text, p_titulo text, p_msg text, p_chamado uuid",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "eventos_dominio",
+    "notificacoes"
+   ]
+  },
+  {
+   "nome": "_trabalho_parado_avisar",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "eventos_dominio"
+   ]
+  },
+  {
+   "nome": "_video_alertas_prazo",
+   "args": "p_videomaker uuid",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "demandas_edicao",
+    "eventos_dominio"
+   ]
+  },
+  {
+   "nome": "_video_carga_equipe_base",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "demandas_edicao"
+   ]
+  },
+  {
+   "nome": "_video_checar_roteiros_disponiveis",
+   "args": "p_ids uuid[], p_excluir_demanda uuid",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "demandas_edicao",
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "_video_gestao_resumo_base",
+   "args": "p_ano integer, p_mes integer",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "demandas_edicao"
+   ]
+  },
+  {
+   "nome": "_video_producao_por_cliente_base",
+   "args": "p_ano integer, p_mes integer",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "clientes",
+    "demandas_edicao"
+   ]
+  },
+  {
+   "nome": "_video_relatorio_por_videomaker_base",
+   "args": "p_ano integer, p_mes integer",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "demandas_edicao"
+   ]
+  },
+  {
+   "nome": "_video_sem_dono_avisar",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "clientes",
+    "demandas_edicao",
+    "eventos_dominio"
+   ]
+  },
+  {
+   "nome": "agencia_salvar",
+   "args": "p_id uuid, p_nome text, p_modulos text[], p_recursos jsonb, p_ativa boolean",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "aprovacoes",
+    "clientes",
+    "gravacoes",
+    "legendas",
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "agencia_semana_dados",
+   "args": "",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes",
+    "conteudos",
+    "demandas_edicao",
+    "design_deliverables",
+    "gravacoes",
+    "kanban_demandas"
+   ]
+  },
+  {
+   "nome": "agencias_listar",
+   "args": "",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes",
+    "conteudos"
+   ]
+  },
+  {
+   "nome": "agencias_verificar",
+   "args": "",
+   "definer": false,
+   "guardada": true,
+   "tabelas": [
+    "clientes"
+   ]
+  },
+  {
+   "nome": "agenda_verificar_lembretes",
+   "args": "",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "eventos_dominio",
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "aprov_anular",
+   "args": "p_aprovacao_id uuid, p_escopo text, p_parte_id uuid, p_motivo text, p_visivel_cliente boolean",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "aprovacoes"
+   ]
+  },
+  {
+   "nome": "aprov_decidir",
+   "args": "p_aprovacao_id uuid, p_situacao text, p_motivo text, p_versao integer",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "aprovacoes"
+   ]
+  },
+  {
+   "nome": "aprov_decidir_parte",
+   "args": "p_aprovacao_id uuid, p_parte_id uuid, p_rotulo text, p_situacao text, p_comentario text, p_parte_tipo text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "aprovacoes"
+   ]
+  },
+  {
+   "nome": "aprov_emitir",
+   "args": "p_tipo text, p_chave text, a aprovacoes, p_ator perfis, p_payload jsonb",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "eventos_dominio"
+   ]
+  },
+  {
+   "nome": "aprov_enviar",
+   "args": "p_client_id uuid, p_tipo text, p_alvo_id uuid, p_snapshot jsonb, p_observacao text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "aprovacoes"
+   ]
+  },
+  {
+   "nome": "aprov_pode_decidir",
+   "args": "p_client_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes",
+    "perfil_clientes"
+   ]
+  },
+  {
+   "nome": "aprov_processar_evento",
+   "args": "p_evento_id uuid",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "aprovacoes",
+    "clientes",
+    "design_deliverables",
+    "eventos_dominio",
+    "kanban_demandas",
+    "notificacoes",
+    "perfil_clientes"
+   ]
+  },
+  {
+   "nome": "aprov_registrar_externa",
+   "args": "p_aprovacao_id uuid, p_situacao text, p_canal text, p_observacao text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "aprovacoes"
+   ]
+  },
+  {
+   "nome": "aprov_reprocessar",
+   "args": "p_evento_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "eventos_dominio"
+   ]
+  },
+  {
+   "nome": "aprov_titulo",
+   "args": "a aprovacoes",
+   "definer": false,
+   "guardada": false,
+   "tabelas": [
+    "linhas_editoriais",
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "b7_grant_anon_se_aberto",
+   "args": "v text",
+   "definer": false,
+   "guardada": false,
+   "tabelas": [
+    "clientes"
+   ]
+  },
+  {
+   "nome": "calendario_criar_gravacao_de_evento",
+   "args": "p_event_id uuid, p_client_id uuid, p_nome text, p_data_gravacao date, p_local text, p_observacoes text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes",
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "calendario_gravacao_excluir",
+   "args": "p_ocorrencia_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "gravacoes",
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "calendario_marcar_gravacao",
+   "args": "p_client_id uuid, p_nome text, p_inicio timestamp with time zone, p_fim timestamp with time zone, p_local text, p_observacoes text, p_competencia_ano integer, p_competencia_mes integer",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes",
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "calendario_ocorrencia_concluir",
+   "args": "p_ocorrencia_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "calendario_vincular_gravacao",
+   "args": "p_event_id uuid, p_gravacao_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "chat_enviar",
+   "args": "p_conversa uuid, p_tipo text, p_texto text, p_arquivo jsonb",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "eventos_dominio",
+    "notificacoes"
+   ]
+  },
+  {
+   "nome": "chat_marcar_lida",
+   "args": "p_conversa uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "notificacoes"
+   ]
+  },
+  {
+   "nome": "cliente_cadastro",
+   "args": "p_cliente uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "cliente_inteligencia",
+    "cliente_marca",
+    "cliente_responsaveis",
+    "clientes",
+    "clientes_interno"
+   ]
+  },
+  {
+   "nome": "cliente_cadastro_salvar",
+   "args": "p_cliente uuid, p_dados jsonb",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "cliente_inteligencia",
+    "cliente_marca",
+    "cliente_responsaveis",
+    "clientes",
+    "clientes_interno"
+   ]
+  },
+  {
+   "nome": "cliente_da_minha_agencia",
+   "args": "p uuid",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "clientes"
+   ]
+  },
+  {
+   "nome": "cliente_definir_papel",
+   "args": "p_client uuid, p_perfil uuid, p_papel text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes",
+    "perfil_clientes"
+   ]
+  },
+  {
+   "nome": "cliente_gravacao_fixa_salvar",
+   "args": "p_client uuid, p_ativa boolean, p_freq text, p_dia_semana integer, p_dia_mes integer, p_inicio time without time zone, p_fim time without time zone, p_antecedencia integer",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "cliente_gravacao_fixa",
+    "clientes",
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "cliente_municipios_definir",
+   "args": "p_client_id uuid, p_ibges text[]",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "cliente_municipios",
+    "clientes"
+   ]
+  },
+  {
+   "nome": "cliente_orfao",
+   "args": "p uuid",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "clientes"
+   ]
+  },
+  {
+   "nome": "cliente_pedido_criar",
+   "args": "p_client uuid, p_tipo text, p_titulo text, p_descricao text, p_para_quando date",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "cliente_pedidos",
+    "clientes",
+    "eventos_dominio",
+    "kanban_demandas"
+   ]
+  },
+  {
+   "nome": "cliente_pedidos_listar",
+   "args": "p_client uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "cliente_pedidos"
+   ]
+  },
+  {
+   "nome": "cliente_pessoas",
+   "args": "p_client uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "perfil_clientes"
+   ]
+  },
+  {
+   "nome": "cliente_saude_registrar",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "cliente_saude_hist"
+   ]
+  },
+  {
+   "nome": "cliente_segmentos_definir",
+   "args": "p_client_id uuid, p_temas text[]",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "cliente_segmentos",
+    "clientes"
+   ]
+  },
+  {
+   "nome": "clientes_da_minha_agencia",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "clientes"
+   ]
+  },
+  {
+   "nome": "conferir_permissoes",
+   "args": "",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "atividades",
+    "cliente_inteligencia",
+    "clientes",
+    "conteudos",
+    "gravacoes",
+    "ideias",
+    "linhas_editoriais",
+    "onboardings",
+    "produtos",
+    "provas",
+    "roteiros",
+    "status_semanais"
+   ]
+  },
+  {
+   "nome": "conteudo_definir_oportunidade",
+   "args": "p_conteudo_id uuid, p_oportunidade_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "conteudos"
+   ]
+  },
+  {
+   "nome": "conteudo_video_so_edicao",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "demandas_edicao",
+    "linhas_editoriais"
+   ]
+  },
+  {
+   "nome": "conteudos_publicar_vencidos",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "conteudos"
+   ]
+  },
+  {
+   "nome": "dashboard_resumo_contagens",
+   "args": "",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes",
+    "gravacoes",
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "demandas_lixeira",
+   "args": "",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes",
+    "demandas_edicao",
+    "design_deliverables",
+    "kanban_demandas"
+   ]
+  },
+  {
+   "nome": "demandas_para_lixeira",
+   "args": "p_tipo text, p_ids uuid[]",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "atividades",
+    "demandas_edicao",
+    "design_deliverables",
+    "kanban_demandas"
+   ]
+  },
+  {
+   "nome": "demandas_restaurar",
+   "args": "p_tipo text, p_ids uuid[]",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "demandas_edicao",
+    "design_deliverables",
+    "kanban_demandas"
+   ]
+  },
+  {
+   "nome": "design_aprovar_interno",
+   "args": "p_versao_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "design_deliverables",
+    "eventos_dominio",
+    "kanban_demandas"
+   ]
+  },
+  {
+   "nome": "design_arquivo_de_aprovacao_visivel",
+   "args": "p_caminho text",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "aprovacoes"
+   ]
+  },
+  {
+   "nome": "design_arquivo_registrar",
+   "args": "p_versao_id uuid, p_papel text, p_nome text, p_caminho text, p_mime text, p_tamanho bigint, p_caminho_thumb text, p_parte_tipo text, p_parte_id uuid, p_parte_posicao integer, p_largura integer, p_altura integer",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "design_deliverables"
+   ]
+  },
+  {
+   "nome": "design_arquivo_remover_rascunho",
+   "args": "p_arquivo_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "design_deliverables"
+   ]
+  },
+  {
+   "nome": "design_assumir_demanda_linha",
+   "args": "p_linha_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "design_deliverables",
+    "eventos_dominio",
+    "kanban_demandas"
+   ]
+  },
+  {
+   "nome": "design_atribuir",
+   "args": "p_deliverable_id uuid, p_designer_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "design_deliverables",
+    "eventos_dominio",
+    "kanban_demandas"
+   ]
+  },
+  {
+   "nome": "design_criar_manual",
+   "args": "p_titulo text, p_client_id uuid, p_tipo text, p_descricao text, p_designer_id uuid, p_prazo date, p_prioridade text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "design_deliverables",
+    "eventos_dominio"
+   ]
+  },
+  {
+   "nome": "design_definir_prazo_prioridade",
+   "args": "p_deliverable_id uuid, p_prazo date, p_prioridade text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "design_deliverables"
+   ]
+  },
+  {
+   "nome": "design_enviar_cliente",
+   "args": "p_versao_id uuid, p_observacao text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "aprovacoes",
+    "design_deliverables",
+    "eventos_dominio",
+    "kanban_demandas"
+   ]
+  },
+  {
+   "nome": "design_finalizar",
+   "args": "p_deliverable_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "design_deliverables",
+    "eventos_dominio",
+    "kanban_demandas"
+   ]
+  },
+  {
+   "nome": "design_gerar_da_linha",
+   "args": "p_linha_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "conteudos"
+   ]
+  },
+  {
+   "nome": "design_gerar_do_conteudo",
+   "args": "p_conteudo_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "conteudos",
+    "design_deliverables",
+    "eventos_dominio",
+    "linhas_editoriais"
+   ]
+  },
+  {
+   "nome": "design_mover_status",
+   "args": "p_ids uuid[], p_status text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "design_deliverables",
+    "eventos_dominio"
+   ]
+  },
+  {
+   "nome": "design_parte_revisar",
+   "args": "p_arquivo_id uuid, p_decisao text, p_mensagem text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "design_deliverables"
+   ]
+  },
+  {
+   "nome": "design_partes_canonicas",
+   "args": "p_deliverable_id uuid",
+   "definer": false,
+   "guardada": false,
+   "tabelas": [
+    "design_deliverables"
+   ]
+  },
+  {
+   "nome": "design_pode_acessar",
+   "args": "p_deliverable_id uuid",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "design_deliverables"
+   ]
+  },
+  {
+   "nome": "design_processar_evento",
+   "args": "p_evento_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "aprovacoes",
+    "design_deliverables",
+    "eventos_dominio"
+   ]
+  },
+  {
+   "nome": "design_registrar_decisao_cliente",
+   "args": "p_deliverable_id uuid, p_decisao text, p_canal text, p_observacao text, p_partes jsonb",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "aprovacoes",
+    "design_deliverables",
+    "kanban_demandas"
+   ]
+  },
+  {
+   "nome": "design_revisao_fechar",
+   "args": "p_versao_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "design_deliverables",
+    "eventos_dominio",
+    "kanban_demandas"
+   ]
+  },
+  {
+   "nome": "design_solicitar_ajuste",
+   "args": "p_versao_id uuid, p_mensagem text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "design_deliverables",
+    "eventos_dominio",
+    "kanban_demandas"
+   ]
+  },
+  {
+   "nome": "design_sync_decisao_cliente",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "aprovacoes",
+    "design_deliverables",
+    "eventos_dominio"
+   ]
+  },
+  {
+   "nome": "design_versao_enviar",
+   "args": "p_versao_id uuid, p_observacao text, p_via text, p_canal text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "design_deliverables",
+    "eventos_dominio",
+    "kanban_demandas"
+   ]
+  },
+  {
+   "nome": "design_versao_rascunho",
+   "args": "p_deliverable_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "design_deliverables"
+   ]
+  },
+  {
+   "nome": "gestao_colaboradores",
+   "args": "p_de date, p_ate date",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes",
+    "demandas_edicao",
+    "design_deliverables",
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "gestao_contratado",
+   "args": "p_ano integer, p_mes integer",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes"
+   ]
+  },
+  {
+   "nome": "gestao_painel",
+   "args": "",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "aprovacoes",
+    "cliente_pedidos",
+    "cliente_satisfacao",
+    "clientes",
+    "conteudos",
+    "demandas_edicao",
+    "design_deliverables",
+    "perfil_clientes"
+   ]
+  },
+  {
+   "nome": "gestao_prazos",
+   "args": "p_meses integer",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "aprovacoes",
+    "clientes",
+    "demandas_edicao",
+    "design_deliverables"
+   ]
+  },
+  {
+   "nome": "gestao_riscos",
+   "args": "",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "cliente_satisfacao",
+    "cliente_saude_hist",
+    "clientes",
+    "demandas_edicao",
+    "design_deliverables"
+   ]
+  },
+  {
+   "nome": "gravacao_agendar",
+   "args": "p_gravacao_id uuid, p_data date, p_hora_inicio time without time zone, p_hora_fim time without time zone, p_motivo text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "gravacao_cancelar",
+   "args": "p_gravacao_id uuid, p_motivo text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "gravacao_concluir",
+   "args": "p_gravacao_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "gravacao_item_adicionar",
+   "args": "p_gravacao_id uuid, p_tipo text, p_roteiro_id uuid, p_conteudo_id uuid, p_titulo text, p_url text, p_observacao text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "conteudos",
+    "gravacoes",
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "gravacao_item_editar",
+   "args": "p_item_id uuid, p_titulo text, p_url text, p_observacao text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "gravacao_item_marcar",
+   "args": "p_item_id uuid, p_gravado boolean",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "conteudos",
+    "gravacoes",
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "gravacao_item_mover",
+   "args": "p_item_id uuid, p_delta integer",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "gravacao_item_remover",
+   "args": "p_item_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "conteudos",
+    "gravacoes",
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "gravacao_liberar_portal",
+   "args": "p_id uuid, p_visivel boolean",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "gravacao_preparacao",
+   "args": "p_gravacao_id uuid",
+   "definer": false,
+   "guardada": false,
+   "tabelas": [
+    "conteudos",
+    "gravacoes",
+    "linhas_editoriais",
+    "roteiros",
+    "trends"
+   ]
+  },
+  {
+   "nome": "gravacao_referencias_linha",
+   "args": "p_gravacao_id uuid",
+   "definer": false,
+   "guardada": false,
+   "tabelas": [
+    "conteudos",
+    "gravacoes",
+    "linhas_editoriais"
+   ]
+  },
+  {
+   "nome": "gravacoes_ocorrencias_sincronizar",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "gravacoes_preparacao_resumo",
+   "args": "",
+   "definer": false,
+   "guardada": false,
+   "tabelas": [
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "ia_acao_estado",
+   "args": "p_mensagem uuid, p_indice integer, p_estado text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "ia_conversas"
+   ]
+  },
+  {
+   "nome": "kanban_mover",
+   "args": "p_id uuid, p_coluna text, p_posicao double precision",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "kanban_demandas"
+   ]
+  },
+  {
+   "nome": "kanban_reagir_evento",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "aprovacoes",
+    "kanban_demandas"
+   ]
+  },
+  {
+   "nome": "legenda_apagar",
+   "args": "p_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "legendas"
+   ]
+  },
+  {
+   "nome": "legenda_salvar",
+   "args": "p_client uuid, p_demanda uuid, p_nome text, p_original text, p_corrigido text, p_total integer, p_alteradas integer",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "demandas_edicao",
+    "legendas"
+   ]
+  },
+  {
+   "nome": "legenda_termo_remover",
+   "args": "p_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "legenda_termos"
+   ]
+  },
+  {
+   "nome": "legenda_termo_salvar",
+   "args": "p_client uuid, p_termos text[]",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "legenda_termos",
+    "legendas"
+   ]
+  },
+  {
+   "nome": "linha_aplicar_pacote",
+   "args": "p_linha uuid, p_pacote uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes",
+    "conteudos",
+    "linhas_editoriais"
+   ]
+  },
+  {
+   "nome": "linha_concluir",
+   "args": "p_linha_id uuid, p_responsavel_design_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "design_deliverables",
+    "eventos_dominio",
+    "kanban_demandas",
+    "linhas_editoriais"
+   ]
+  },
+  {
+   "nome": "linha_montar_snapshot",
+   "args": "p_linha_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "conteudos"
+   ]
+  },
+  {
+   "nome": "linhas_notificar_status",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "eventos_dominio"
+   ]
+  },
+  {
+   "nome": "medico_achados",
+   "args": "",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "cliente_inteligencia",
+    "clientes",
+    "demandas_edicao",
+    "gravacoes",
+    "kanban_demandas",
+    "linhas_editoriais"
+   ]
+  },
+  {
+   "nome": "meu_dia",
+   "args": "",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "demandas_edicao",
+    "design_deliverables",
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "meu_papel_cliente",
+   "args": "p_client uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "perfil_clientes"
+   ]
+  },
+  {
+   "nome": "minhas_empresas",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "clientes",
+    "perfil_clientes"
+   ]
+  },
+  {
+   "nome": "modulo_desligar",
+   "args": "p_modulo text, p_desligado boolean, p_motivo text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "aprovacoes",
+    "clientes",
+    "gravacoes",
+    "legendas",
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "notif_entregar",
+   "args": "p_evento uuid, p_tipo text, p_titulo text, p_mensagem text, p_link text, p_client_id uuid, p_diretos uuid[], p_pref_direto text, p_funcoes text[], p_pref_funcao text, p_pref_admin text, p_ator uuid, p_dados jsonb, p_excluir uuid[], p_titulo_geral text",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "notificacoes"
+   ]
+  },
+  {
+   "nome": "notif_marcar_lida",
+   "args": "p_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "notificacoes"
+   ]
+  },
+  {
+   "nome": "notif_marcar_todas",
+   "args": "",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "notificacoes"
+   ]
+  },
+  {
+   "nome": "notificar_teste",
+   "args": "",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes",
+    "eventos_dominio",
+    "notificacoes"
+   ]
+  },
+  {
+   "nome": "notificar_teste_todos",
+   "args": "p_grupo text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "aprovacoes",
+    "clientes",
+    "demandas_edicao",
+    "design_deliverables",
+    "eventos_dominio",
+    "gravacoes",
+    "linhas_editoriais",
+    "notificacoes",
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "operacoes_marcar",
+   "args": "p_cliente uuid, p_ano integer, p_mes integer, p_coluna text, p_status text, p_nota text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "operacoes_marcas"
+   ]
+  },
+  {
+   "nome": "operacoes_mes",
+   "args": "p_ano integer, p_mes integer",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes",
+    "conteudos",
+    "demandas_edicao",
+    "design_deliverables",
+    "gravacoes",
+    "linhas_editoriais",
+    "operacoes_marcas"
+   ]
+  },
+  {
+   "nome": "oportunidade_ajustar_cliente",
+   "args": "p_oportunidade_id uuid, p_client_id uuid, p_decisao text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "oportunidade_cliente_ajustes"
+   ]
+  },
+  {
+   "nome": "oportunidade_tem_interesse",
+   "args": "p_id uuid",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "cliente_municipios",
+    "cliente_segmentos",
+    "clientes",
+    "oportunidade_cliente_ajustes"
+   ]
+  },
+  {
+   "nome": "oportunidade_unir",
+   "args": "p_manter uuid, p_duplicata uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "conteudos",
+    "oportunidade_cliente_ajustes"
+   ]
+  },
+  {
+   "nome": "oportunidade_vincular_linha",
+   "args": "p_oportunidade_id uuid, p_linha_id uuid, p_data date, p_observacao text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "linhas_editoriais"
+   ]
+  },
+  {
+   "nome": "otto_acao",
+   "args": "p_perfil uuid, p_acao text, p_dados jsonb",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "demandas_edicao",
+    "roteiros",
+    "trends"
+   ]
+  },
+  {
+   "nome": "pacotes_uso",
+   "args": "",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes"
+   ]
+  },
+  {
+   "nome": "painel_producao_contagens",
+   "args": "p_de date, p_ate date, p_cliente_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "gravacoes",
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "panorama_mes",
+   "args": "p_ano integer, p_mes integer",
+   "definer": false,
+   "guardada": false,
+   "tabelas": [
+    "aprovacoes",
+    "clientes",
+    "conteudos",
+    "gravacoes",
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "perfil_preferencias_gravar",
+   "args": "p jsonb",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "aprovacoes"
+   ]
+  },
+  {
+   "nome": "pode_legendas",
+   "args": "p_min integer",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "legendas"
+   ]
+  },
+  {
+   "nome": "portal_gravacoes_dados",
+   "args": "",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "aprovacoes",
+    "gravacoes",
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "posso_ver_cliente",
+   "args": "alvo uuid",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "clientes",
+    "perfil_clientes"
+   ]
+  },
+  {
+   "nome": "prazos_em_risco",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "clientes",
+    "conteudos",
+    "demandas_edicao",
+    "design_deliverables"
+   ]
+  },
+  {
+   "nome": "projeto_avulso_avancar",
+   "args": "p_id uuid, p_acao text, p_drive text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "demandas_edicao",
+    "projetos_avulsos",
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "projeto_avulso_criar",
+   "args": "p_client uuid, p_tipo text, p_nome text, p_qtd integer, p_prazo date, p_drive text, p_obs text, p_videomaker uuid, p_data_gravacao date",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes",
+    "demandas_edicao",
+    "gravacoes",
+    "projetos_avulsos",
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "projetos_avulsos_listar",
+   "args": "p_client uuid, p_abertos boolean",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes",
+    "demandas_edicao",
+    "gravacoes",
+    "projetos_avulsos",
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "recado_arquivar",
+   "args": "p_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "b7_recados"
+   ]
+  },
+  {
+   "nome": "recado_salvar",
+   "args": "p_client uuid, p_tipo text, p_titulo text, p_texto text, p_ate date",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "b7_recados"
+   ]
+  },
+  {
+   "nome": "redistribuicao_sugestoes",
+   "args": "",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes",
+    "demandas_edicao",
+    "design_deliverables"
+   ]
+  },
+  {
+   "nome": "ref_uso_decidir",
+   "args": "p_linha_id uuid, p_conteudo_id uuid, p_link text, p_uso text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "conteudos",
+    "linhas_editoriais"
+   ]
+  },
+  {
+   "nome": "relatorio_mes",
+   "args": "p_ano integer, p_mes integer",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "aprovacoes",
+    "clientes",
+    "conteudos",
+    "demandas_edicao",
+    "design_deliverables"
+   ]
+  },
+  {
+   "nome": "resumo_semanal_dados",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "aprovacoes",
+    "cliente_pedidos",
+    "clientes",
+    "gravacoes",
+    "perfil_clientes"
+   ]
+  },
+  {
+   "nome": "retrospectiva_mes",
+   "args": "p_ano integer, p_mes integer",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "aprovacoes",
+    "clientes",
+    "conteudos",
+    "demandas_edicao",
+    "design_deliverables",
+    "gravacoes",
+    "legendas",
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "roteiros_notificar_status",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "eventos_dominio",
+    "gravacoes",
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "saida_resumo",
+   "args": "p_perfil uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes",
+    "demandas_edicao",
+    "design_deliverables",
+    "gravacoes",
+    "kanban_demandas"
+   ]
+  },
+  {
+   "nome": "saida_transferir",
+   "args": "p_de uuid, p_destinos jsonb, p_excluir uuid[]",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "demandas_edicao",
+    "design_deliverables",
+    "eventos_dominio",
+    "gravacoes",
+    "kanban_demandas"
+   ]
+  },
+  {
+   "nome": "satisfacao_pendente",
+   "args": "p_client uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "cliente_satisfacao"
+   ]
+  },
+  {
+   "nome": "satisfacao_responder",
+   "args": "p_client uuid, p_nota integer, p_comentario text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "cliente_satisfacao",
+    "clientes",
+    "eventos_dominio"
+   ]
+  },
+  {
+   "nome": "sistema_config_definir",
+   "args": "p_chave text, p_valor jsonb",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "site_clientes",
+   "args": "",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes"
+   ]
+  },
+  {
+   "nome": "site_numeros",
+   "args": "",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes",
+    "conteudos",
+    "demandas_edicao",
+    "design_deliverables"
+   ]
+  },
+  {
+   "nome": "super_decidir",
+   "args": "p_id uuid, p_aprovar boolean, p_resposta text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes",
+    "eventos_dominio",
+    "notificacoes"
+   ]
+  },
+  {
+   "nome": "super_pedir",
+   "args": "p_acao text, p_alvo_tipo text, p_alvo_id uuid, p_alvo_desc text, p_resumo text, p_motivo text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "aprovacoes"
+   ]
+  },
+  {
+   "nome": "super_uso",
+   "args": "",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "notificacoes"
+   ]
+  },
+  {
+   "nome": "suporte_faq_publico",
+   "args": "p_id uuid, p_publico text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes"
+   ]
+  },
+  {
+   "nome": "suporte_parados_avisar",
+   "args": "",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "notificacoes"
+   ]
+  },
+  {
+   "nome": "suporte_votar",
+   "args": "p_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "ideias"
+   ]
+  },
+  {
+   "nome": "tocar_gravacao_da_cena",
+   "args": "",
+   "definer": false,
+   "guardada": false,
+   "tabelas": [
+    "gravacoes",
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "tocar_gravacao_do_roteiro",
+   "args": "",
+   "definer": false,
+   "guardada": false,
+   "tabelas": [
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "trabalho_parado",
+   "args": "p_dias integer",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "clientes",
+    "demandas_edicao",
+    "design_deliverables"
+   ]
+  },
+  {
+   "nome": "tv_config_definir",
+   "args": "p_valor jsonb",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes",
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "video_atribuir",
+   "args": "p_demanda_id uuid, p_videomaker_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "demandas_edicao",
+    "eventos_dominio",
+    "kanban_demandas"
+   ]
+  },
+  {
+   "nome": "video_backfill_competencia",
+   "args": "",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "demandas_edicao",
+    "demandas_edicao_import_linhas"
+   ]
+  },
+  {
+   "nome": "video_backfill_prioridade",
+   "args": "",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "demandas_edicao",
+    "demandas_edicao_import_linhas"
+   ]
+  },
+  {
+   "nome": "video_backfill_responsavel",
+   "args": "",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "demandas_edicao",
+    "demandas_edicao_import_linhas"
+   ]
+  },
+  {
+   "nome": "video_criar_comentario",
+   "args": "p_versao_id uuid, p_timecode_seg integer, p_texto text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "demandas_edicao"
+   ]
+  },
+  {
+   "nome": "video_criar_demanda",
+   "args": "p_client_id uuid, p_titulo text, p_codigo text, p_competencia_ano integer, p_competencia_mes integer, p_gravacao_id uuid, p_videomaker_id uuid, p_pacote text, p_prazo date, p_observacoes text, p_prioridade text, p_roteiro_id uuid, p_roteiro_ids uuid[]",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes",
+    "demandas_edicao",
+    "eventos_dominio",
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "video_criar_demandas_ia",
+   "args": "p_gravacao_id uuid, p_itens jsonb, p_videomaker_id uuid, p_prazo date",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "demandas_edicao",
+    "gravacoes",
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "video_criar_versao",
+   "args": "p_demanda_id uuid, p_arquivo_url text, p_arquivo_nome text, p_observacao text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "demandas_edicao"
+   ]
+  },
+  {
+   "nome": "video_definir_link",
+   "args": "p_demanda_id uuid, p_link text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "demandas_edicao"
+   ]
+  },
+  {
+   "nome": "video_definir_roteiros",
+   "args": "p_demanda_id uuid, p_roteiro_ids uuid[]",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "demandas_edicao",
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "video_definir_standby",
+   "args": "p_demanda_id uuid, p_revisar_em date",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "demandas_edicao"
+   ]
+  },
+  {
+   "nome": "video_demandas_competencia_nao_confiavel",
+   "args": "",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes",
+    "demandas_edicao",
+    "demandas_edicao_import_linhas"
+   ]
+  },
+  {
+   "nome": "video_demandas_responsavel_nao_confiavel",
+   "args": "",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes",
+    "demandas_edicao",
+    "demandas_edicao_import_linhas"
+   ]
+  },
+  {
+   "nome": "video_editar_demanda",
+   "args": "p_demanda_id uuid, p_titulo text, p_codigo text, p_pacote text, p_prazo date, p_tem_prazo boolean, p_observacoes text, p_gravacao_id uuid, p_tem_gravacao boolean, p_prioridade text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "demandas_edicao",
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "video_excluir_demanda",
+   "args": "p_demanda_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "demandas_edicao"
+   ]
+  },
+  {
+   "nome": "video_excluir_pacote",
+   "args": "p_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "demandas_edicao"
+   ]
+  },
+  {
+   "nome": "video_gerar_demanda_agrupada",
+   "args": "p_gravacao_id uuid, p_roteiro_ids uuid[], p_titulo text, p_videomaker_id uuid, p_prazo date",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "gravacoes",
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "video_gerar_demandas_de_gravacao",
+   "args": "p_gravacao_id uuid, p_roteiro_ids uuid[], p_videomaker_id uuid, p_prazo date",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "demandas_edicao",
+    "gravacoes",
+    "roteiros"
+   ]
+  },
+  {
+   "nome": "video_gerar_demandas_de_itens",
+   "args": "p_gravacao_id uuid, p_item_ids uuid[], p_videomaker_id uuid, p_prazo date",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "conteudos",
+    "demandas_edicao",
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "video_import_confirmar_linha",
+   "args": "p_linha_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "demandas_edicao",
+    "demandas_edicao_import_linhas"
+   ]
+  },
+  {
+   "nome": "video_import_confirmar_lote",
+   "args": "p_lote_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "demandas_edicao_import_linhas"
+   ]
+  },
+  {
+   "nome": "video_import_criar_lote",
+   "args": "p_nome_arquivo text, p_linhas jsonb",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes",
+    "clientes_import_aliases",
+    "demandas_edicao",
+    "demandas_edicao_import_linhas"
+   ]
+  },
+  {
+   "nome": "video_import_resolver_linha",
+   "args": "p_linha_id uuid, p_cliente_id uuid, p_lembrar_apelido boolean",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes",
+    "clientes_import_aliases",
+    "demandas_edicao_import_linhas"
+   ]
+  },
+  {
+   "nome": "video_marcar_conclusao",
+   "args": "p_demanda_id uuid, p_etapa text, p_marcado boolean",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "demandas_edicao"
+   ]
+  },
+  {
+   "nome": "video_mudar_status",
+   "args": "p_demanda_id uuid, p_status text, p_mensagem text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "demandas_edicao",
+    "eventos_dominio",
+    "kanban_demandas"
+   ]
+  },
+  {
+   "nome": "video_priorizar",
+   "args": "p_demanda_id uuid, p_prioridade text, p_ordem double precision",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "demandas_edicao",
+    "eventos_dominio",
+    "notificacoes"
+   ]
+  },
+  {
+   "nome": "video_processar_evento",
+   "args": "p_evento_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "aprovacoes",
+    "demandas_edicao",
+    "eventos_dominio"
+   ]
+  },
+  {
+   "nome": "video_registrar_decisao_cliente",
+   "args": "p_versao_id uuid, p_decisao text, p_canal text, p_observacao text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "demandas_edicao",
+    "eventos_dominio"
+   ]
+  },
+  {
+   "nome": "wa_avisar_espera",
+   "args": "p_jid text, p_esperando timestamp with time zone, p_client uuid, p_titulo text, p_mensagem text, p_link text, p_para uuid[]",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "eventos_dominio",
+    "notificacoes"
+   ]
+  },
+  {
+   "nome": "wa_conversa_marcar",
+   "args": "p_jid text, p_campo text, p_valor text, p_numero uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "wa_conversas"
+   ]
+  },
+  {
+   "nome": "wa_grupos_em_comum",
+   "args": "p_jid text, p_telefone text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "wa_conversas"
+   ]
+  },
+  {
+   "nome": "wa_nomes_aplicar",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "wa_conversas"
+   ]
+  },
+  {
+   "nome": "wa_painel_equipe",
+   "args": "p_jid text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes",
+    "demandas_edicao",
+    "gravacoes"
+   ]
+  },
+  {
+   "nome": "wa_unir_lids",
+   "args": "",
+   "definer": true,
+   "guardada": false,
+   "tabelas": [
+    "wa_conversas"
+   ]
+  },
+  {
+   "nome": "whatsapp_grupo_espera",
+   "args": "p_nome text, p_sem boolean",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "whatsapp_grupos"
+   ]
+  },
+  {
+   "nome": "whatsapp_grupo_vincular",
+   "args": "p_nome text, p_cliente_id uuid, p_tipo text, p_ignorar boolean",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "whatsapp_grupos"
+   ]
+  },
+  {
+   "nome": "whatsapp_grupos_sincronizar",
+   "args": "p_itens jsonb",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "whatsapp_grupos"
+   ]
+  },
+  {
+   "nome": "whatsapp_registrar_envio",
+   "args": "p_tipo text, p_ref_id uuid, p_cliente_id uuid, p_grupo text, p_arquivo text, p_texto text, p_demanda_id uuid",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "whatsapp_envios"
+   ]
+  },
+  {
+   "nome": "widget_hoje",
+   "args": "p_chave text",
+   "definer": true,
+   "guardada": true,
+   "tabelas": [
+    "clientes",
+    "conteudos",
+    "demandas_edicao",
+    "design_deliverables",
+    "gravacoes"
+   ]
+  }
+ ],
+ "cron": [
+  {
+   "job": "acessos-vencidos",
+   "funcoes": [
+    "acesso_expirar_vencidos"
+   ]
+  },
+  {
+   "job": "agenda-lembretes",
+   "funcoes": [
+    "agenda_verificar_lembretes"
+   ]
+  },
+  {
+   "job": "b7_publicar_vencidos",
+   "funcoes": [
+    "conteudos_publicar_vencidos"
+   ]
+  },
+  {
+   "job": "b7-saude-clientes",
+   "funcoes": [
+    "cliente_saude_registrar"
+   ]
+  },
+  {
+   "job": "cmc-verifica-pagamentos",
+   "funcoes": []
+  },
+  {
+   "job": "conferir-permissoes",
+   "funcoes": [
+    "_conferir_permissoes_diario"
+   ]
+  },
+  {
+   "job": "gravacoes-fixas-gerar",
+   "funcoes": [
+    "_gravacoes_fixas_gerar"
+   ]
+  },
+  {
+   "job": "n7-sync",
+   "funcoes": []
+  },
+  {
+   "job": "notif-agendados",
+   "funcoes": [
+    "notif_verificar_agendados"
+   ]
+  },
+  {
+   "job": "oportunidades-sync",
+   "funcoes": []
+  },
+  {
+   "job": "otto-relogio",
+   "funcoes": []
+  },
+  {
+   "job": "resumo-semanal",
+   "funcoes": []
+  },
+  {
+   "job": "resumo-silencio",
+   "funcoes": [
+    "_resumo_silencio"
+   ]
+  },
+  {
+   "job": "site-leads-parados",
+   "funcoes": [
+    "_site_leads_parados"
+   ]
+  },
+  {
+   "job": "suporte-parados",
+   "funcoes": [
+    "suporte_parados_avisar"
+   ]
+  }
+ ],
+ "gatilhos": [
+  {
+   "tabela": "aprovacoes",
+   "gatilho": "aprovacoes_protege",
+   "funcao": "aprovacoes_protege_material"
+  },
+  {
+   "tabela": "aprovacoes",
+   "gatilho": "aprovacoes_updated",
+   "funcao": "tocar_updated_at"
+  },
+  {
+   "tabela": "aprovacoes",
+   "gatilho": "design_sync_decisao_cliente",
+   "funcao": "design_sync_decisao_cliente"
+  },
+  {
+   "tabela": "cliente_inteligencia",
+   "gatilho": "cliente_inteligencia_updated_at",
+   "funcao": "tocar_updated_at"
+  },
+  {
+   "tabela": "cliente_inteligencia",
+   "gatilho": "zz_trava_nivel",
+   "funcao": "trava_nivel_modulo"
+  },
+  {
+   "tabela": "clientes",
+   "gatilho": "aa_clientes_separar_interno",
+   "funcao": "_clientes_separar_interno"
+  },
+  {
+   "tabela": "clientes",
+   "gatilho": "clientes_contrato_avulso",
+   "funcao": "_clientes_contrato_avulso"
+  },
+  {
+   "tabela": "clientes",
+   "gatilho": "clientes_pacote_ajuste",
+   "funcao": "_clientes_pacote_ajuste"
+  },
+  {
+   "tabela": "clientes",
+   "gatilho": "clientes_site_avatar",
+   "funcao": "_site_avatar_segue_logo"
+  },
+  {
+   "tabela": "clientes",
+   "gatilho": "clientes_updated_at",
+   "funcao": "tocar_updated_at"
+  },
+  {
+   "tabela": "clientes",
+   "gatilho": "zz_auditar_cliente",
+   "funcao": "_auditar_cliente_excluido"
+  },
+  {
+   "tabela": "clientes",
+   "gatilho": "zz_trava_exclusao_cliente",
+   "funcao": "_clientes_trava_exclusao"
+  },
+  {
+   "tabela": "clientes",
+   "gatilho": "zz_trava_nivel",
+   "funcao": "trava_nivel_modulo"
+  },
+  {
+   "tabela": "conteudos",
+   "gatilho": "conteudo_video_so_edicao",
+   "funcao": "conteudo_video_so_edicao"
+  },
+  {
+   "tabela": "conteudos",
+   "gatilho": "conteudos_sync_status_itens",
+   "funcao": "status_itens_sync_conteudo"
+  },
+  {
+   "tabela": "conteudos",
+   "gatilho": "conteudos_updated_at",
+   "funcao": "tocar_updated_at"
+  },
+  {
+   "tabela": "conteudos",
+   "gatilho": "zz_trava_nivel",
+   "funcao": "trava_nivel_modulo"
+  },
+  {
+   "tabela": "demandas_edicao",
+   "gatilho": "zz_projeto_sync_demanda",
+   "funcao": "_projeto_sync_demanda"
+  },
+  {
+   "tabela": "design_deliverables",
+   "gatilho": "design_briefing_so_em_producao",
+   "funcao": "design_briefing_so_em_producao"
+  },
+  {
+   "tabela": "eventos_dominio",
+   "gatilho": "kanban_evento_parte",
+   "funcao": "kanban_reagir_evento"
+  },
+  {
+   "tabela": "gravacoes",
+   "gatilho": "gravacao_protege_roteiros",
+   "funcao": "_gravacao_protege_roteiros"
+  },
+  {
+   "tabela": "gravacoes",
+   "gatilho": "gravacoes_extra_avisar",
+   "funcao": "_grav_extra_avisar"
+  },
+  {
+   "tabela": "gravacoes",
+   "gatilho": "gravacoes_historico_depois",
+   "funcao": "gravacoes_historico_depois"
+  },
+  {
+   "tabela": "gravacoes",
+   "gatilho": "gravacoes_historico_local",
+   "funcao": "_grav_hist_local"
+  },
+  {
+   "tabela": "gravacoes",
+   "gatilho": "gravacoes_regras_antes",
+   "funcao": "gravacoes_regras_antes"
+  },
+  {
+   "tabela": "gravacoes",
+   "gatilho": "gravacoes_updated_at",
+   "funcao": "tocar_updated_at"
+  },
+  {
+   "tabela": "gravacoes",
+   "gatilho": "zz_projeto_sync_gravacao",
+   "funcao": "_projeto_sync_gravacao"
+  },
+  {
+   "tabela": "gravacoes",
+   "gatilho": "zz_trava_nivel",
+   "funcao": "trava_nivel_modulo"
+  },
+  {
+   "tabela": "ideias",
+   "gatilho": "ideias_updated_at",
+   "funcao": "tocar_updated_at"
+  },
+  {
+   "tabela": "kanban_demandas",
+   "gatilho": "kanban_demandas_updated",
+   "funcao": "tocar_updated_at"
+  },
+  {
+   "tabela": "kanban_demandas",
+   "gatilho": "zz_cliente_pedido_sync",
+   "funcao": "_cliente_pedido_sync"
+  },
+  {
+   "tabela": "kanban_demandas",
+   "gatilho": "zz_trava_nivel",
+   "funcao": "trava_nivel_modulo"
+  },
+  {
+   "tabela": "linhas_editoriais",
+   "gatilho": "linhas_editoriais_updated_at",
+   "funcao": "tocar_updated_at"
+  },
+  {
+   "tabela": "linhas_editoriais",
+   "gatilho": "linhas_notificar_status",
+   "funcao": "linhas_notificar_status"
+  },
+  {
+   "tabela": "linhas_editoriais",
+   "gatilho": "zz_trava_nivel",
+   "funcao": "trava_nivel_modulo"
+  },
+  {
+   "tabela": "notificacoes",
+   "gatilho": "b7-push",
+   "funcao": "http_request"
+  },
+  {
+   "tabela": "notificacoes",
+   "gatilho": "notif_silencio",
+   "funcao": "_notif_silencio"
+  },
+  {
+   "tabela": "onboardings",
+   "gatilho": "onboardings_updated_at",
+   "funcao": "tocar_updated_at"
+  },
+  {
+   "tabela": "produtos",
+   "gatilho": "produtos_updated_at",
+   "funcao": "tocar_updated_at"
+  },
+  {
+   "tabela": "produtos",
+   "gatilho": "zz_trava_nivel",
+   "funcao": "trava_nivel_modulo"
+  },
+  {
+   "tabela": "provas",
+   "gatilho": "provas_updated_at",
+   "funcao": "tocar_updated_at"
+  },
+  {
+   "tabela": "provas",
+   "gatilho": "zz_trava_nivel",
+   "funcao": "trava_nivel_modulo"
+  },
+  {
+   "tabela": "roteiros",
+   "gatilho": "roteiro_cliente",
+   "funcao": "_roteiro_cliente"
+  },
+  {
+   "tabela": "roteiros",
+   "gatilho": "roteiros_itens_gravacao",
+   "funcao": "roteiros_itens_gravacao"
+  },
+  {
+   "tabela": "roteiros",
+   "gatilho": "roteiros_notificar_status",
+   "funcao": "roteiros_notificar_status"
+  },
+  {
+   "tabela": "roteiros",
+   "gatilho": "roteiros_tocam_gravacao",
+   "funcao": "tocar_gravacao_do_roteiro"
+  },
+  {
+   "tabela": "roteiros",
+   "gatilho": "roteiros_updated_at",
+   "funcao": "tocar_updated_at"
+  },
+  {
+   "tabela": "roteiros",
+   "gatilho": "zz_trava_nivel",
+   "funcao": "trava_nivel_modulo"
+  },
+  {
+   "tabela": "status_semanais",
+   "gatilho": "status_semanais_updated",
+   "funcao": "tocar_updated_at"
+  },
+  {
+   "tabela": "status_semanais",
+   "gatilho": "zz_trava_nivel",
+   "funcao": "trava_nivel_modulo"
+  }
+ ],
+ "donos": [
+  {
+   "funcao": "_acesso_notificar(p_dest uuid, p_tipo text, p_titulo text, p_msg text, p_link text, p_pedido uuid, p_dados jsonb)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_aprov_lembrar_clientes()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_carga_funcao(p_area text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_cliente_pedido_sync()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_clientes_contrato_avulso()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_clientes_separar_interno()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_conferir_permissoes_diario()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_contratado(p_ini date)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_design_alertas_parados()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_design_alertas_prazo()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_grav_notificar(p_gravacao uuid, p_dest uuid, p_tipo text, p_titulo text, p_msg text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_grav_notificar_equipe(p_gravacao uuid, p_tipo text, p_titulo text, p_msg text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_gravacao_concluir_interno(p_gravacao_id uuid, p_motivo text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_gravacao_protege_roteiros()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_gravacoes_canceladas_arquivar()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_gravacoes_confirmar_avisar()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_gravacoes_fixas_gerar()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_gravacoes_sem_data_avisar()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_item_gravado_roteiro()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_notif_resumo_diario()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_oportunidades_aviso_do_dia()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_pacote_efetivo(p_cliente uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_pacote_itens_cliente(p_cliente uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_prazos_risco_avisar()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_producao_alertas_lembretes()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_projeto_liberar_edicao(p_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_projeto_sync_demanda()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_projeto_sync_gravacao()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_projetos_lembrar_material()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_resumo_silencio()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_roteiro_cliente()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_saude_clientes()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_super_avisar(p_tipo text, p_titulo text, p_msg text, p_link text, p_ref uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_suporte_notificar(p_dest uuid, p_tipo text, p_titulo text, p_msg text, p_chamado uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_trabalho_parado_avisar()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_video_alertas_prazo(p_videomaker uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_video_carga_equipe_base()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_video_checar_roteiros_disponiveis(p_ids uuid[], p_excluir_demanda uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_video_gestao_resumo_base(p_ano integer, p_mes integer)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_video_producao_por_cliente_base(p_ano integer, p_mes integer)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_video_relatorio_por_videomaker_base(p_ano integer, p_mes integer)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "_video_sem_dono_avisar()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "agencia_salvar(p_id uuid, p_nome text, p_modulos text[], p_recursos jsonb, p_ativa boolean)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "agencia_semana_dados()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "agencias_listar()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "agencias_verificar()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "agenda_verificar_lembretes()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "aprov_anular(p_aprovacao_id uuid, p_escopo text, p_parte_id uuid, p_motivo text, p_visivel_cliente boolean)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "aprov_decidir(p_aprovacao_id uuid, p_situacao text, p_motivo text, p_versao integer)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "aprov_decidir_parte(p_aprovacao_id uuid, p_parte_id uuid, p_rotulo text, p_situacao text, p_comentario text, p_parte_tipo text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "aprov_emitir(p_tipo text, p_chave text, a aprovacoes, p_ator perfis, p_payload jsonb)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "aprov_enviar(p_client_id uuid, p_tipo text, p_alvo_id uuid, p_snapshot jsonb, p_observacao text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "aprov_pode_decidir(p_client_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "aprov_processar_evento(p_evento_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "aprov_registrar_externa(p_aprovacao_id uuid, p_situacao text, p_canal text, p_observacao text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "aprov_reprocessar(p_evento_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "aprov_titulo(a aprovacoes)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "b7_grant_anon_se_aberto(v text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "calendario_criar_gravacao_de_evento(p_event_id uuid, p_client_id uuid, p_nome text, p_data_gravacao date, p_local text, p_observacoes text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "calendario_gravacao_excluir(p_ocorrencia_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "calendario_marcar_gravacao(p_client_id uuid, p_nome text, p_inicio timestamp with time zone, p_fim timestamp with time zone, p_local text, p_observacoes text, p_competencia_ano integer, p_competencia_mes integer)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "calendario_ocorrencia_concluir(p_ocorrencia_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "calendario_vincular_gravacao(p_event_id uuid, p_gravacao_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "chat_enviar(p_conversa uuid, p_tipo text, p_texto text, p_arquivo jsonb)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "chat_marcar_lida(p_conversa uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "cliente_cadastro(p_cliente uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "cliente_cadastro_salvar(p_cliente uuid, p_dados jsonb)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "cliente_da_minha_agencia(p uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "cliente_definir_papel(p_client uuid, p_perfil uuid, p_papel text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "cliente_gravacao_fixa_salvar(p_client uuid, p_ativa boolean, p_freq text, p_dia_semana integer, p_dia_mes integer, p_inicio time without time zone, p_fim time without time zone, p_antecedencia integer)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "cliente_municipios_definir(p_client_id uuid, p_ibges text[])",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "cliente_orfao(p uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "cliente_pedido_criar(p_client uuid, p_tipo text, p_titulo text, p_descricao text, p_para_quando date)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "cliente_pedidos_listar(p_client uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "cliente_pessoas(p_client uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "cliente_saude_registrar()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "cliente_segmentos_definir(p_client_id uuid, p_temas text[])",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "clientes_da_minha_agencia()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "conferir_permissoes()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "conteudo_definir_oportunidade(p_conteudo_id uuid, p_oportunidade_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "conteudo_video_so_edicao()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "conteudos_publicar_vencidos()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "dashboard_resumo_contagens()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "demandas_lixeira()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "demandas_para_lixeira(p_tipo text, p_ids uuid[])",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "demandas_restaurar(p_tipo text, p_ids uuid[])",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "design_aprovar_interno(p_versao_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "design_arquivo_de_aprovacao_visivel(p_caminho text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "design_arquivo_registrar(p_versao_id uuid, p_papel text, p_nome text, p_caminho text, p_mime text, p_tamanho bigint, p_caminho_thumb text, p_parte_tipo text, p_parte_id uuid, p_parte_posicao integer, p_largura integer, p_altura integer)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "design_arquivo_remover_rascunho(p_arquivo_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "design_assumir_demanda_linha(p_linha_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "design_atribuir(p_deliverable_id uuid, p_designer_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "design_criar_manual(p_titulo text, p_client_id uuid, p_tipo text, p_descricao text, p_designer_id uuid, p_prazo date, p_prioridade text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "design_definir_prazo_prioridade(p_deliverable_id uuid, p_prazo date, p_prioridade text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "design_enviar_cliente(p_versao_id uuid, p_observacao text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "design_finalizar(p_deliverable_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "design_gerar_da_linha(p_linha_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "design_gerar_do_conteudo(p_conteudo_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "design_mover_status(p_ids uuid[], p_status text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "design_parte_revisar(p_arquivo_id uuid, p_decisao text, p_mensagem text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "design_partes_canonicas(p_deliverable_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "design_pode_acessar(p_deliverable_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "design_processar_evento(p_evento_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "design_registrar_decisao_cliente(p_deliverable_id uuid, p_decisao text, p_canal text, p_observacao text, p_partes jsonb)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "design_revisao_fechar(p_versao_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "design_solicitar_ajuste(p_versao_id uuid, p_mensagem text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "design_sync_decisao_cliente()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "design_versao_enviar(p_versao_id uuid, p_observacao text, p_via text, p_canal text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "design_versao_rascunho(p_deliverable_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "gestao_colaboradores(p_de date, p_ate date)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "gestao_contratado(p_ano integer, p_mes integer)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "gestao_painel()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "gestao_prazos(p_meses integer)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "gestao_riscos()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "gravacao_agendar(p_gravacao_id uuid, p_data date, p_hora_inicio time without time zone, p_hora_fim time without time zone, p_motivo text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "gravacao_cancelar(p_gravacao_id uuid, p_motivo text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "gravacao_concluir(p_gravacao_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "gravacao_item_adicionar(p_gravacao_id uuid, p_tipo text, p_roteiro_id uuid, p_conteudo_id uuid, p_titulo text, p_url text, p_observacao text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "gravacao_item_editar(p_item_id uuid, p_titulo text, p_url text, p_observacao text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "gravacao_item_marcar(p_item_id uuid, p_gravado boolean)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "gravacao_item_mover(p_item_id uuid, p_delta integer)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "gravacao_item_remover(p_item_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "gravacao_liberar_portal(p_id uuid, p_visivel boolean)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "gravacao_preparacao(p_gravacao_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "gravacao_referencias_linha(p_gravacao_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "gravacoes_ocorrencias_sincronizar()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "gravacoes_preparacao_resumo()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "ia_acao_estado(p_mensagem uuid, p_indice integer, p_estado text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "kanban_mover(p_id uuid, p_coluna text, p_posicao double precision)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "kanban_reagir_evento()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "legenda_apagar(p_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "legenda_salvar(p_client uuid, p_demanda uuid, p_nome text, p_original text, p_corrigido text, p_total integer, p_alteradas integer)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "legenda_termo_remover(p_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "legenda_termo_salvar(p_client uuid, p_termos text[])",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "linha_aplicar_pacote(p_linha uuid, p_pacote uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "linha_concluir(p_linha_id uuid, p_responsavel_design_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "linha_montar_snapshot(p_linha_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "linhas_notificar_status()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "medico_achados()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "meu_dia()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "meu_papel_cliente(p_client uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "minhas_empresas()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "modulo_desligar(p_modulo text, p_desligado boolean, p_motivo text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "notif_entregar(p_evento uuid, p_tipo text, p_titulo text, p_mensagem text, p_link text, p_client_id uuid, p_diretos uuid[], p_pref_direto text, p_funcoes text[], p_pref_funcao text, p_pref_admin text, p_ator uuid, p_dados jsonb, p_excluir uuid[], p_titulo_geral text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "notif_marcar_lida(p_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "notif_marcar_todas()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "notificar_teste()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "notificar_teste_todos(p_grupo text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "operacoes_marcar(p_cliente uuid, p_ano integer, p_mes integer, p_coluna text, p_status text, p_nota text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "operacoes_mes(p_ano integer, p_mes integer)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "oportunidade_ajustar_cliente(p_oportunidade_id uuid, p_client_id uuid, p_decisao text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "oportunidade_tem_interesse(p_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "oportunidade_unir(p_manter uuid, p_duplicata uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "oportunidade_vincular_linha(p_oportunidade_id uuid, p_linha_id uuid, p_data date, p_observacao text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "otto_acao(p_perfil uuid, p_acao text, p_dados jsonb)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "pacotes_uso()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "painel_producao_contagens(p_de date, p_ate date, p_cliente_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "panorama_mes(p_ano integer, p_mes integer)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "perfil_preferencias_gravar(p jsonb)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "pode_legendas(p_min integer)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "portal_gravacoes_dados()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "posso_ver_cliente(alvo uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "prazos_em_risco()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "projeto_avulso_avancar(p_id uuid, p_acao text, p_drive text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "projeto_avulso_criar(p_client uuid, p_tipo text, p_nome text, p_qtd integer, p_prazo date, p_drive text, p_obs text, p_videomaker uuid, p_data_gravacao date)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "projetos_avulsos_listar(p_client uuid, p_abertos boolean)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "recado_arquivar(p_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "recado_salvar(p_client uuid, p_tipo text, p_titulo text, p_texto text, p_ate date)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "redistribuicao_sugestoes()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "ref_uso_decidir(p_linha_id uuid, p_conteudo_id uuid, p_link text, p_uso text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "relatorio_mes(p_ano integer, p_mes integer)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "resumo_semanal_dados()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "retrospectiva_mes(p_ano integer, p_mes integer)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "roteiros_notificar_status()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "saida_resumo(p_perfil uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "saida_transferir(p_de uuid, p_destinos jsonb, p_excluir uuid[])",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "satisfacao_pendente(p_client uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "satisfacao_responder(p_client uuid, p_nota integer, p_comentario text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "sistema_config_definir(p_chave text, p_valor jsonb)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "site_clientes()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "site_numeros()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "super_decidir(p_id uuid, p_aprovar boolean, p_resposta text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "super_pedir(p_acao text, p_alvo_tipo text, p_alvo_id uuid, p_alvo_desc text, p_resumo text, p_motivo text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "super_uso()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "suporte_faq_publico(p_id uuid, p_publico text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "suporte_parados_avisar()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "suporte_votar(p_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "tocar_gravacao_da_cena()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "tocar_gravacao_do_roteiro()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "trabalho_parado(p_dias integer)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "tv_config_definir(p_valor jsonb)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_atribuir(p_demanda_id uuid, p_videomaker_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_backfill_competencia()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_backfill_prioridade()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_backfill_responsavel()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_criar_comentario(p_versao_id uuid, p_timecode_seg integer, p_texto text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_criar_demanda(p_client_id uuid, p_titulo text, p_codigo text, p_competencia_ano integer, p_competencia_mes integer, p_gravacao_id uuid, p_videomaker_id uuid, p_pacote text, p_prazo date, p_observacoes text, p_prioridade text, p_roteiro_id uuid, p_roteiro_ids uuid[])",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_criar_demandas_ia(p_gravacao_id uuid, p_itens jsonb, p_videomaker_id uuid, p_prazo date)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_criar_versao(p_demanda_id uuid, p_arquivo_url text, p_arquivo_nome text, p_observacao text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_definir_link(p_demanda_id uuid, p_link text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_definir_roteiros(p_demanda_id uuid, p_roteiro_ids uuid[])",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_definir_standby(p_demanda_id uuid, p_revisar_em date)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_demandas_competencia_nao_confiavel()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_demandas_responsavel_nao_confiavel()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_editar_demanda(p_demanda_id uuid, p_titulo text, p_codigo text, p_pacote text, p_prazo date, p_tem_prazo boolean, p_observacoes text, p_gravacao_id uuid, p_tem_gravacao boolean, p_prioridade text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_excluir_demanda(p_demanda_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_excluir_pacote(p_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_gerar_demanda_agrupada(p_gravacao_id uuid, p_roteiro_ids uuid[], p_titulo text, p_videomaker_id uuid, p_prazo date)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_gerar_demandas_de_gravacao(p_gravacao_id uuid, p_roteiro_ids uuid[], p_videomaker_id uuid, p_prazo date)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_gerar_demandas_de_itens(p_gravacao_id uuid, p_item_ids uuid[], p_videomaker_id uuid, p_prazo date)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_import_confirmar_linha(p_linha_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_import_confirmar_lote(p_lote_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_import_criar_lote(p_nome_arquivo text, p_linhas jsonb)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_import_resolver_linha(p_linha_id uuid, p_cliente_id uuid, p_lembrar_apelido boolean)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_marcar_conclusao(p_demanda_id uuid, p_etapa text, p_marcado boolean)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_mudar_status(p_demanda_id uuid, p_status text, p_mensagem text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_priorizar(p_demanda_id uuid, p_prioridade text, p_ordem double precision)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_processar_evento(p_evento_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "video_registrar_decisao_cliente(p_versao_id uuid, p_decisao text, p_canal text, p_observacao text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "wa_avisar_espera(p_jid text, p_esperando timestamp with time zone, p_client uuid, p_titulo text, p_mensagem text, p_link text, p_para uuid[])",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "wa_conversa_marcar(p_jid text, p_campo text, p_valor text, p_numero uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "wa_grupos_em_comum(p_jid text, p_telefone text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "wa_nomes_aplicar()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "wa_painel_equipe(p_jid text)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "wa_unir_lids()",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "whatsapp_grupo_espera(p_nome text, p_sem boolean)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "whatsapp_grupo_vincular(p_nome text, p_cliente_id uuid, p_tipo text, p_ignorar boolean)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "whatsapp_grupos_sincronizar(p_itens jsonb)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "whatsapp_registrar_envio(p_tipo text, p_ref_id uuid, p_cliente_id uuid, p_grupo text, p_arquivo text, p_texto text, p_demanda_id uuid)",
+   "dono": "postgres",
+   "bypassrls": true
+  },
+  {
+   "funcao": "widget_hoje(p_chave text)",
+   "dono": "postgres",
+   "bypassrls": true
+  }
+ ]
+}

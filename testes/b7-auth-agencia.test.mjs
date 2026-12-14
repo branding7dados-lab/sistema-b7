@@ -113,6 +113,24 @@ ok(cn > 0 && /recusaCruzada\(autorAg, cli\.agencia_id\) \|\| recusaCruzada\(auto
 ok(cn > 0 && cn < dono.indexOf('updateUserById(perfilId') && cn < dono.indexOf("from('perfil_clientes').delete()"), 'cliente_*: recusa antes de qualquer escrita');
 const cc = blocoDe('cliente_convidar')[0]?.corpo || '';
 ok(cc.indexOf('recusaCruzada(') >= 0 && cc.indexOf('recusaCruzada(') < cc.indexOf('criarConta('), 'cliente_convidar: recusa antes de criar a conta');
+/* etapa 3 (zzz411): na Equipe da empresa, o teste de agência vem antes de tudo; empresa inexistente dá a MESMA recusa 403
+   (o corpo não diz se o id existe em outra agência) e o "Empresa não encontrada" só sai depois, também 403 */
+const iAgEmp = dono.indexOf('recusaCruzada(autorAg, cli ? cli.agencia_id : null)');
+const iNaoAchou = dono.indexOf("'Empresa não encontrada.'");
+ok(iAgEmp > 0 && iNaoAchou > iAgEmp, 'equipe da empresa: "Empresa não encontrada" depois do teste de agência');
+ok(/if \(!cli\) return json\(\{ erro: 'Empresa não encontrada\.' \}, 403\);/.test(dono) && !/Empresa não encontrada\.' \}, 404/.test(src),
+  'equipe da empresa: "Empresa não encontrada" com a mesma resposta 403');
+ok(iAgEmp > 0 && iAgEmp < dono.indexOf("from('perfil_clientes')") && iAgEmp < dono.indexOf('const avisarB7'),
+  'equipe da empresa: teste de agência antes de ler vínculos e de avisar');
+/* falha ao ler a empresa não vira "não existe": 503 como as outras leituras de agência; id fora do formato = não achou */
+ok(/const \{ data: cli, error: erroCli \} = \/\^\[0-9a-f-\]\{36\}\$\/i\.test\(clientId\)/.test(dono),
+  'equipe da empresa: id fora do formato não consulta (fica "não achou", 403)');
+ok(/const recusaEmp = erroCli \? recusaCruzada\(AGENCIA_DESCONHECIDA, AGENCIA_DESCONHECIDA\) : recusaCruzada\(autorAg, cli \? cli\.agencia_id : null\);/.test(dono),
+  'equipe da empresa: erro ao ler a empresa = 503 (agência não confirmada), não 403');
+/* _cliente_avisar_b7 avisa os eh_admin da agência do cliente (zzz411): a edge só passa o cliente */
+const av = dono.slice(dono.indexOf('const avisarB7'), dono.indexOf('const PAPEL_NOME'));
+ok(/sb\.rpc\('_cliente_avisar_b7', \{ p_client: clientId, /.test(av) && !/eh_admin|agencia_id/.test(av),
+  'avisarB7: a RPC acha a agência do cliente pelo p_client (sem lista de admins na edge)');
 const sa = B.find((b) => b.cab.includes('DF.ACOES_SEG_ADMIN.includes(acao)'))?.corpo || '';
 const iSR = sa.indexOf("if (acao === 'seg_resetar') {");
 ok(iSR > 0 && iSR < sa.indexOf('nivelSuper(') && iSR < sa.indexOf('DF.acaoAdmin('), 'seg_resetar: recusa antes da checagem de super e do reset');
@@ -154,6 +172,14 @@ ok(dr.indexOf('updateUserById(') < dr.indexOf('encerrarSessoes(ids)'), 'derrubar
 ok(/validarAgenciaAlvo\(agencia, acao !== 'agencia_derrubar'\)/.test(src), 'religar e primeiro admin exigem agência ativa; derrubar não');
 ok(!/user_banned/.test(lg) && /if \(error \|\| !sessao\.session\) \{[\s\S]{0,300}registrarFalha\(chave\);\s*return json\(\{ erro: ACESSO_NEGADO \}, 401\)/.test(lg), 'login de conta banida: resposta genérica e conta a falha');
 ok(/const suspensa = await agenciaSuspensa\(admin\(\), perfil\.perfil_id\)/.test(lg), 'login: suspensão lida com o service role (o sb fala como a pessoa depois do signIn)');
+
+// ---- revisão final (M1): ações da Equipe do portal feitas por gente de parceira não vão para a auditoria da B7
+for (const acao of ['cliente_convidar', 'cliente_nova_senha', 'cliente_remover']) {
+  const re = new RegExp("await auditar\\(sb, autor, '" + acao + "'", 'g');
+  const todas = [...dono.matchAll(re)];
+  const guardadas = [...dono.matchAll(new RegExp("if \\(autorAg === AGENCIA_B7\\) await auditar\\(sb, autor, '" + acao + "'", 'g'))];
+  ok(todas.length === 1 && guardadas.length === 1, acao + ': auditoria só quando o autor é da B7');
+}
 
 if (falhas) { console.log('\n' + falhas + ' falha(s)'); process.exit(1); }
 console.log('\nOK');

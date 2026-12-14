@@ -438,7 +438,8 @@ B7.Topo = (function () {
         (sup ? item('data-conta="super"', IC.coroa, 'roxo', sup === 'supremo' ? 'Super admin · programador' : 'Super admin', 'administradores, aprovações, segurança e o sistema todo') : '') +
         (B7.Perm && B7.Perm.podeConfig('usuarios') && !cliente ? item('data-conta="usuarios"', IC.usuarios, 'verde', 'Usuários e acessos', 'contas da equipe e dos clientes') : '') +
         (!cliente ? item('data-conta="ajuda"', IC.ajuda, 'ciano', 'Ajuda e tutoriais', 'um passo a passo para cada parte do sistema') : '') +
-        item('data-conta="suporte"', IC.suporte, 'rosa', cliente ? 'Suporte' : 'Suporte e feedback', cliente ? 'tirar uma dúvida ou relatar um problema' : 'relatar um problema, mandar uma ideia ou tirar uma dúvida') +
+        /* 5.25.0: o portal de cliente da agência parceira não tem Suporte (é da B7) */
+        (cliente && B7.Auth.ehParceira && B7.Auth.ehParceira() ? '' : item('data-conta="suporte"', IC.suporte, 'rosa', cliente ? 'Suporte' : 'Suporte e feedback', cliente ? 'tirar uma dúvida ou relatar um problema' : 'relatar um problema, mandar uma ideia ou tirar uma dúvida')) +
         (!cliente ? item('data-conta="atalhos"', IC.teclado, 'cinza', 'Atalhos de teclado', 'a lista completa', ' tp-so-desktop') : '') +
         (B7.Auth.ehAdminReal && B7.Auth.ehAdminReal() && B7.PreviaUsuario && B7.PreviaUsuario.abrirSeletor && !naContaDeOutro
           ? item('data-conta="vercomo"', IC.olho, 'laranja', 'Visualizar como…', 'ver o sistema com o acesso de outra pessoa') : '') +

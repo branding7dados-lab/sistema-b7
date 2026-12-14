@@ -196,6 +196,7 @@ B7.Push = (function () {
   const CHAVE_CONVITE = 'b7-push-convite';
   const CHAVE_DESLIGADO = 'b7-push-desligado-aqui';
   async function manter() {
+    if (B7.Auth && B7.Auth.ehParceira && B7.Auth.ehParceira()) return;   /* 5.25.0: push fechado para agência parceira nesta etapa */
     try {
       if (App()) await App().verificar();
       if (!disponivel() || !B7.Auth || !B7.Auth.usuario()) return;

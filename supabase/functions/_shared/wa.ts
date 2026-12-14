@@ -6,6 +6,8 @@
 // =====================================================================
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { criarResolvedor, waPadraoCom, semTabela, type Numero } from './wa-numeros.ts';
+import { AGENCIA_B7 } from './agencia.ts';
+import { idsClientesB7 } from './clientes-b7.ts';
 import { ehDaEquipe, nomesPreparados, fim8 as fimOito } from './equipe-autor.ts';
 export type { Numero } from './wa-numeros.ts';
 
@@ -181,7 +183,7 @@ export async function equipeConhecida(sb: SupabaseClient): Promise<{ nums: Set<s
   if (equipeCache && Date.now() - equipeCache.em < 60_000) return equipeCache;
   const [{ data }, { data: ps }, { data: wn }] = await Promise.all([
     sb.from('wa_assistente').select('equipe').eq('id', 1).maybeSingle(),
-    sb.from('perfis').select('nome').eq('estado', 'ativa').neq('papel', 'cliente'),
+    sb.from('perfis').select('nome').eq('agencia_id', AGENCIA_B7).eq('estado', 'ativa').neq('papel', 'cliente'),
     sb.from('wa_numeros').select('numero')
   ]);
   const eq = (data?.equipe || []) as any[];
@@ -315,10 +317,11 @@ export async function garantirConversa(sb: SupabaseClient, jid: string, nomeCont
   if (c?.nome_fixo) nome = c.nome;   /* 4.80.3: renomeado pela equipe — o WhatsApp não troca */
   let cliente = c?.cliente_id || null;
   if (!cliente && grupo && nome) {
-    const { data: g } = await sb.from('whatsapp_grupos').select('cliente_id').eq('nome', nome).eq('ignorar', false).not('cliente_id', 'is', null).maybeSingle();
+    const { data: g } = await sb.from('whatsapp_grupos').select('cliente_id').eq('nome', nome).eq('ignorar', false).not('cliente_id', 'is', null).in('cliente_id', await idsClientesB7(sb)).maybeSingle();
     cliente = g?.cliente_id || null;
   }
   if (!c) {
+    // agencias: conversa nova do número que recebeu a mensagem (o cliente vem do grupo acima)
     await sb.from('wa_conversas').insert({ ...(nid ? { numero_id: nid } : {}), jid, tipo: grupo ? 'grupo' : 'contato', nome: nome || numeroDe(jid), cliente_id: cliente, foto_url: foto || null });
   } else {
     const p: Linha = {};

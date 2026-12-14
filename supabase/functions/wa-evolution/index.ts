@@ -234,6 +234,7 @@ async function atualizarContatos(n: Numero | null) {
   await sb.rpc('wa_unir_lids');
   /* 4.58.6: fotos sem link ou com o link do WhatsApp vencido (o "oe=" do link é a validade,
      em hexadecimal; vence em poucos dias). Pergunta de novo, até 60 por vez, das mais recentes. */
+  // agencias: as conversas do número escolhido (n), não de cliente
   const { data: convs } = await doNum(sb.from('wa_conversas').select('jid, tipo, foto_url'), n).order('ultima_em', { ascending: false, nullsFirst: false }).limit(400);
   const limite = Date.now() / 1000 + 24 * 3600;
   const vencida = (u: string | null) => { if (!u) return true; const m = /[?&]oe=([0-9a-f]+)/i.exec(u); return !!m && parseInt(m[1], 16) < limite; };

@@ -21,11 +21,17 @@
      recurso: 'ia_voz'      só se o recurso estiver liberado para a pessoa
      ia: 'chat'             só se essa parte da IA estiver ligada
      so_b7: true            nunca para agência parceira (5.24.0)
+     so_parceira: true      só para agência parceira (5.25.0)
    O Portal do cliente não recebe novidades.
    ===================================================================== */
 window.B7 = window.B7 || {};
 
 B7.NOVIDADES_VERSOES = [
+  /* 5.27.0: só a agência parceira com Clientes vê; para a equipe da B7 nada mudou */
+  { id: 'v-5.27.0', versao: '5.27.0', em: '2026-12-14T18:00:00-03:00', rota: 'clientes', so_parceira: true,
+    titulo: 'Clientes liberado para a sua agência',
+    itens: ['Clientes: cadastre os clientes da sua agência e complete o cadastro de cada um (empresa, responsável, marca, equipe e observações).',
+      'Portal do cliente: o seu cliente acompanha tudo pelo portal, e o dono da empresa convida a equipe dele na aba Equipe.'] },
   { id: 'v-5.26.0', versao: '5.26.0', em: '2026-12-08T12:00:00-03:00',
     titulo: 'Configurações mais enxutas e fáceis de achar',
     itens: ['As Configurações têm menos seções e quatro grupos que abrem e fecham: Sua conta, Equipe, Sistema e Super admin. O que você deixa aberto ou fechado fica guardado neste aparelho.',

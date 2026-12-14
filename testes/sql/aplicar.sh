@@ -34,6 +34,9 @@ if (cd "$T" && bash "$A" "supabase/sql/zzz9_x';drop table t1;--.sql") >/dev/null
 if (cd "$T" && bash "$A" --verificar) >/dev/null 2>&1; then falha "verificar sem a função falha"; fi
 P "create function public.agencias_verificar() returns jsonb language sql as \$\$ select '{\"ok\": true, \"tabelas\": 1}'::jsonb \$\$"
 (cd "$T" && bash "$A" --verificar) >/dev/null || falha "verificar com ok passa"
+# a verificação roda em REPEATABLE READ (o antes/depois dela vê um retrato só do banco)
+P "create or replace function public.agencias_verificar() returns jsonb language sql as \$\$ select case when current_setting('transaction_isolation') = 'repeatable read' then '{\"ok\": true, \"tabelas\": 1}' else '{\"erro\": [\"isolamento\"], \"tabelas\": 1}' end::jsonb \$\$"
+(cd "$T" && bash "$A" --verificar) >/dev/null || falha "verificar roda em repeatable read"
 P "create or replace function public.agencias_verificar() returns jsonb language sql as \$\$ select '{\"erro\": [\"vazou\"], \"tabelas\": 1}'::jsonb \$\$"
 if (cd "$T" && bash "$A" --verificar) >/dev/null 2>&1; then falha "verificar com erro falha"; fi
 P "create or replace function public.agencias_verificar() returns jsonb language sql as \$\$ select '{\"ok\": false, \"tabelas\": 1}'::jsonb \$\$"
@@ -55,6 +58,16 @@ if s=$(api 400 '{"message": "ERROR: linha um\nlinha dois com corpo"}'); then fal
 printf '%s' "$s" | grep -q 'HTTP 400' || falha "API: mostra o código HTTP"
 printf '%s' "$s" | grep -q 'ERROR: linha um' || falha "API: mostra a 1ª linha da mensagem"
 if printf '%s' "$s" | grep -q 'linha dois'; then falha "API: não mostra além da 1ª linha"; fi
+# conexão direta (SUPABASE_DB_URL, sem B7_SQL_LOCAL): aplica, e no erro mostra só a 1ª linha, sem CONTEXT nem corpo
+direto() { (cd "$T" && env -u B7_SQL_LOCAL SUPABASE_DB_URL="$B7_SQL_LOCAL" PATH="$T/bin:$PATH" PROJETO=x SUPABASE_ACCESS_TOKEN=x FALSO_CODIGO=500 FALSO_CORPO='{}' bash "$A" "$@" 2>&1); }
+echo "create table direta_930 (n int);" > "$T/supabase/sql/zzz930_teste_direta.sql"
+direto supabase/sql/zzz930_teste_direta.sql >/dev/null || falha "direta: aplica sem passar pela API"
+[ "$(P "select count(*) from b7_migracoes where arquivo = 'zzz930_teste_direta.sql'")" = "1" ] || falha "direta: registra"
+P "create function public.f_corpo_931() returns void language plpgsql as \$\$ begin perform 1/0; /* SEGREDO_DO_CORPO */ end; \$\$"
+echo "select public.f_corpo_931();" > "$T/supabase/sql/zzz931_teste_direta_erro.sql"
+if s=$(direto supabase/sql/zzz931_teste_direta_erro.sql); then falha "direta: erro falha"; fi
+printf '%s' "$s" | grep -q 'division by zero' || falha "direta: mostra a 1ª linha do erro"
+if printf '%s' "$s" | grep -q 'SEGREDO_DO_CORPO\|CONTEXT\|HTTP 500'; then falha "direta: não mostra corpo/CONTEXT nem cai na API"; fi
 # --- zzz402 em diante: o aplicador envolve em begin/commit e confere agencias_exigir_isolamento() na MESMA transação ---
 # Stand-in mínimo da função de exigência: a real chega na Tarefa 2 (etapa 2); aqui ela só levanta erro se existir a tabela "vazou".
 P "create function public.agencias_exigir_isolamento() returns void language plpgsql as \$\$ begin if to_regclass('public.vazou') is not null then raise exception 'vazou: tabela sem camada'; end if; end; \$\$"
@@ -84,6 +97,10 @@ if (cd "$T" && bash "$A" supabase/sql/zzz927_teste_cria_exigencia.sql) >/dev/nul
 echo "create table limpa_928 (n int);" > "$T/supabase/sql/zzz928_teste_sem_exigencia.sql"
 (cd "$T" && bash "$A" supabase/sql/zzz928_teste_sem_exigencia.sql) >/dev/null || falha "sem a função de exigência, a limpa aplica"
 [ "$(P "select to_regclass('public.limpa_928') is not null")" = "t" ] || falha "sem a função, a limpa criou a tabela"
+# zzz402 em diante: a transação do arquivo (e a exigência do isolamento) é REPEATABLE READ
+echo "create table iso_929 as select current_setting('transaction_isolation') as nivel;" > "$T/supabase/sql/zzz929_teste_isolamento.sql"
+(cd "$T" && bash "$A" supabase/sql/zzz929_teste_isolamento.sql) >/dev/null || falha "migração do nível de isolamento aplica"
+[ "$(P "select nivel from iso_929")" = "repeatable read" ] || falha "zzz402 em diante roda em repeatable read"
 # zzz401 e anteriores: nada muda (begin/commit próprios continuam valendo)
 printf 'begin;\ncreate table antiga_350 (n int);\ncommit;\n' > "$T/supabase/sql/zzz350_teste_antiga.sql"
 (cd "$T" && bash "$A" supabase/sql/zzz350_teste_antiga.sql) >/dev/null || falha "zzz350 com begin/commit próprios ainda aplica"
