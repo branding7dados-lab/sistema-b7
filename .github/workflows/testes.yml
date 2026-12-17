@@ -24,3 +24,14 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
       - run: npm test
+  # 17/12/2026: migração já na base é imutável (veja .github/publicar/zzz-imutaveis.sh e supabase/sql/AGENCIAS.md)
+  zzz-imutaveis:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: bash .github/publicar/zzz-imutaveis.sh "origin/${{ github.base_ref }}"

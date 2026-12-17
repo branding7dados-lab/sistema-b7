@@ -31,6 +31,8 @@ jobs:
           if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then echo "::error::SUPABASE_ACCESS_TOKEN não configurado"; exit 1; fi
           sqlf=$(mktemp); corpo=$(mktemp); resp=$(mktemp)
           bash .github/publicar/ensaio-agencias.sh > "$sqlf"
+          # 17/12/2026: o ensaio pula as já registradas em b7_migracoes com \gset/\if do psql — só pela conexão direta
+          if [ -z "$SUPABASE_DB_URL" ]; then echo "::error::SUPABASE_DB_URL não configurado (o ensaio precisa do psql)"; exit 1; fi
           if [ -n "$SUPABASE_DB_URL" ]; then
             # 10/12/2026: conexão direta (session pooler), sem o corte de ~2 min do gateway da API (HTTP 524).
             # O ensaio sempre termina em erro (raise 'ENSAIO: ...'); terse = só a mensagem, sem CONTEXT nem corpo de função.
@@ -85,6 +87,7 @@ jobs:
               print('última linha:', curta(linhas[-1]) if linhas else '(vazio)')
               sys.exit(1)
           r = json.loads(m.group(1))
+          print('puladas (já registradas no banco; o ensaio não as reaplica):', ', '.join(r.get('puladas') or []) or '-')
           for k in ('protegidas', 'quebradas', 'fecho', 'donos_com_grant', 'outras_linguagens'):
               print(f'{k}: {r.get(k)}')
           for k in ('nomes_quebradas', 'nomes_donos_com_grant', 'nomes_outras_linguagens', 'nomes_fecho', 'nomes_protegidas'):

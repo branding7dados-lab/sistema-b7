@@ -2,6 +2,8 @@
 -- Sem begin/commit próprios: o aplicador (.github/publicar/aplicar-sql.sh) envolve o arquivo numa transação e confere
 -- public.agencias_exigir_isolamento() antes do commit. Pode rodar mais de uma vez. Roda depois da zzz409.
 --
+--   0) agencias_verificar(): as declarações e o diagnóstico que o #302 pôs na zzz401 (já registrada no banco real) entram
+--      na definição que está no ar, se faltarem (veja a seção 0).
 --   1) public.agencias_tabelas_modulo(tabela, modulo): mapa "tabela com cliente → módulo da agência". Só do dono (RLS,
 --      sem grants). Tabela com cliente fora do mapa fica FECHADA para a parceira (aberta para a B7, como hoje).
 --   2) public.agencia_libera_tabela(p_tabela): não sou parceira, ou sou portal/sem sessão (agencia_livre: o portal e
@@ -36,6 +38,75 @@
 --      seção 1 da zzz411; a verificação desta migração já depende dele).
 
 set local lock_timeout = '5s';
+
+-- ===== 0) agencias_verificar() no banco real: as declarações e o diagnóstico que o #302 pôs na zzz401 =====
+-- A zzz401 já estava aplicada e registrada no banco real quando o #302 a mudou (declarações erro_passo/erro_msg/erro_tab/
+-- erro_esq, os erro_passo := ... e a mensagem do usuário de verificação com fase/passo/tabela). O aplicador nunca roda
+-- de novo arquivo registrado: lá agencias_verificar() é a da zzz401 VELHA mais as trocas da zzz402 e da zzz409, e a
+-- seção 12 abaixo e a zzz412 usam erro_msg/erro_tab/erro_esq/erro_passo ("erro_msg" is not a known variable). Aqui as
+-- mesmas seis mudanças da zzz401 nova entram NA DEFINIÇÃO QUE ESTÁ NO AR (substituição conferida: cada ponto exatamente
+-- 1 vez, senão a migração inteira volta). Já com erro_passo declarado (a zzz401 nova, ou esta seção já rodou): nada a
+-- fazer. O resultado é a mesma função da cadeia com a zzz401 nova (testes/sql/agencias.sh compara).
+do $$
+declare
+  d text; n text; i int;
+  trocas constant text[][] := array[
+    [$v$
+begin
+  -- ===== 1) estrutura =====
+$v$,
+     $v$
+  erro_passo text; erro_msg text; erro_tab text; erro_esq text;   -- diagnóstico curto (sem contexto nem corpo de função)
+begin
+  -- ===== 1) estrutura =====
+$v$],
+    [$v$        if fase = 1 then
+          insert into public.agencias (id, nome, modulos)$v$,
+     $v$        erro_passo := 'agencias';
+        if fase = 1 then
+          insert into public.agencias (id, nome, modulos)$v$],
+    [$v$          execute format('insert into auth.users (%1$s)$v$,
+     $v$          erro_passo := 'auth.users';
+          execute format('insert into auth.users (%1$s)$v$],
+    [$v$        -- admin coerente com as CHECKs do banco real$v$,
+     $v$        erro_passo := 'perfis';
+        -- admin coerente com as CHECKs do banco real$v$],
+    [$v$        if fase = 1 then
+          insert into public.clientes (id, nome, agencia_id) values (cli_p,$v$,
+     $v$        erro_passo := 'clientes';
+        if fase = 1 then
+          insert into public.clientes (id, nome, agencia_id) values (cli_p,$v$],
+    [$v$        get stacked diagnostics restricao = constraint_name;
+        erros := erros || format('não consegui criar usuário de verificação (SQLSTATE %s%s)', sqlstate,
+                                 case when coalesce(restricao, '') <> '' then ', restrição ' || restricao else '' end);
+$v$,
+     $v$        get stacked diagnostics restricao = constraint_name, erro_msg = message_text, erro_tab = table_name, erro_esq = schema_name;
+        erros := erros || format('não consegui criar usuário de verificação (SQLSTATE %s%s) [fase %s, passo %s%s: %s]', sqlstate,
+                                 case when coalesce(restricao, '') <> '' then ', restrição ' || restricao else '' end,
+                                 fase, erro_passo,
+                                 case when coalesce(erro_tab, '') <> '' then ', tabela ' || concat_ws('.', nullif(erro_esq, ''), erro_tab) else '' end,
+                                 left(split_part(erro_msg, chr(10), 1), 160));
+$v$]
+  ];
+begin
+  d := pg_get_functiondef('public.agencias_verificar()'::regprocedure);
+  if position('erro_passo text;' in d) = 0 then
+    n := d;
+    for i in 1 .. array_length(trocas, 1) loop
+      if (length(n) - length(replace(n, trocas[i][1], ''))) / length(trocas[i][1]) <> 1 then
+        raise exception 'zzz410: não achei o ponto % da zzz401 nova em agencias_verificar.', i;
+      end if;
+      n := replace(n, trocas[i][1], trocas[i][2]);
+    end loop;
+    execute n;
+  end if;
+  d := pg_get_functiondef('public.agencias_verificar()'::regprocedure);
+  if position('erro_passo text; erro_msg text; erro_tab text; erro_esq text;' in d) = 0
+     or position('erro_passo := ''clientes'';' in d) = 0 or position('passo %s%s: %s]' in d) = 0 then
+    raise exception 'zzz410: agencias_verificar sem as declarações da zzz401 nova.';
+  end if;
+end $$;
+revoke all on function public.agencias_verificar() from public, anon, authenticated, service_role;
 
 -- ===== 1) mapa tabela → módulo =====
 create table if not exists public.agencias_tabelas_modulo (

@@ -78,6 +78,18 @@ SQL
 # o statement_timeout, o workflow mostra o último marcador e a seção (cabeçalho "-- =====") da linha do erro.
 passo() { echo "do \$\$ begin raise warning 'ENSAIO-PASSO: $1 %', to_char(clock_timestamp(), 'HH24:MI:SS'); end \$\$;"; }
 echo "do \$\$ begin perform set_config('ensaio.t', clock_timestamp()::text, true); end \$\$;"
+# como o aplicador: arquivo já registrado em public.b7_migracoes (lido DENTRO desta transação) NÃO roda — o banco real
+# tem o texto de quando ele foi aplicado, não o de hoje do repositório (17/12/2026: a zzz401 mudada no #302 fez o ensaio
+# ficar verde e a aplicação real da zzz410 falhar). Precisa do psql (\gset/\if): só pela conexão direta, nunca pela API.
+cat <<'SQL'
+create or replace function pg_temp.ensaio_registrada(a text) returns int language plpgsql as $$
+declare r boolean;
+begin
+  if to_regclass('public.b7_migracoes') is null then return 0; end if;
+  execute 'select exists (select 1 from public.b7_migracoes where arquivo = $1)' into r using a;
+  return r::int;
+end $$;
+SQL
 for i in "${!arquivos[@]}"; do
   f="supabase/sql/${arquivos[$i]}"
   [ -f "$f" ] || { echo "ensaio: falta $f" >&2; exit 1; }
@@ -86,6 +98,11 @@ for i in "${!arquivos[@]}"; do
     echo "ensaio: $f tem $b begin; e $c commit; (esperava ${esperados[$i]})" >&2; exit 1
   fi
   if grep -qix -e 'rollback;' -e 'abort;' -e 'commit work;' -e 'end transaction;' "$f"; then echo "ensaio: $f tem fim de transação inesperado" >&2; exit 1; fi
+  echo "select pg_temp.ensaio_registrada('${arquivos[$i]}') as ensaio_registrada \\gset"
+  echo "\\if :ensaio_registrada"
+  passo "${arquivos[$i]} (registrada: pulada)"
+  echo "do \$\$ begin perform set_config('ensaio.puladas', (coalesce(nullif(current_setting('ensaio.puladas', true), ''), '[]')::jsonb || to_jsonb('${arquivos[$i]%%_*}'::text))::text, true); end \$\$;"
+  echo "\\else"
   passo "${arquivos[$i]}"
   echo "-- ===== ${arquivos[$i]} ====="
   grep -vx -e 'begin;' -e 'commit;' "$f"
@@ -94,6 +111,7 @@ for i in "${!arquivos[@]}"; do
   # diagnóstico: a verificação de novo logo depois da zzz410, sem nada entre as duas ("zzz410_repeticao") — diz se a
   # 1ª verificação depois da DDL da zzz410 difere de uma 2ª
   case "${arquivos[$i]}" in zzz410_*) isolamento zzz410_repeticao ;; esac
+  echo "\\endif"
 done
 cat <<'SQL'
 -- ===== fim: aborta tudo e devolve o resumo =====
@@ -221,7 +239,9 @@ passo "resumo"
 cat <<'SQL'
 do $$
 declare
-  r text := coalesce(current_setting('zzz399.resultado', true), '{"erro":"sem resultado da zzz399"}');
+  -- zzz399 registrada (pulada): sem o resumo dela
+  r text := coalesce(nullif(current_setting('zzz399.resultado', true), ''), '{"zzz399": "pulada"}');
+  pul text := coalesce(nullif(current_setting('ensaio.puladas', true), ''), '[]');
   v text := coalesce(nullif(current_setting('ensaio.verificacao', true), ''), '{"ok": false, "erro": ["sem verificação"]}');
   dg text := coalesce(nullif(current_setting('ensaio.diag', true), ''), '{}');
   -- quantos clientes a B7 tem, contando os excluídos (só o número): tamanho do .in(idsB7) das funções
@@ -229,6 +249,6 @@ declare
   iso jsonb := coalesce(nullif(current_setting('ensaio.isolamento', true), ''), '{}')::jsonb;
   t jsonb := coalesce(nullif(current_setting('ensaio.tempos', true), ''), '{}')::jsonb;
 begin
-  raise exception 'ENSAIO: %', left(r, length(r) - 1) || ', "diag_auth" : ' || dg || ', "isolamento" : ' || iso::text || ', "clientes_b7" : ' || nb7 || ', "verificacao" : ' || v || ', "tempos" : ' || t::text || '}';
+  raise exception 'ENSAIO: %', left(r, length(r) - 1) || ', "puladas" : ' || pul || ', "diag_auth" : ' || dg || ', "isolamento" : ' || iso::text || ', "clientes_b7" : ' || nb7 || ', "verificacao" : ' || v || ', "tempos" : ' || t::text || '}';
 end $$;
 SQL

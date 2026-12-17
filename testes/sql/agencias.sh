@@ -141,6 +141,41 @@ for t in testes/sql/agencias-etapa[2-9]*.test.sql; do   # etapa 2, depois etapa 
   [ -f "$t" ] || continue
   P -f "$t"; echo "passou: $t"
 done
+# ===== banco como o real: arquivo já registrado roda com o texto que estava no repositório quando foi aplicado =====
+# O #302 mudou a zzz401 (já aplicada e registrada no banco real em 12/2026): o banco real tem agencias_verificar() da
+# zzz401 VELHA (testes/sql/zzz401-producao.sql, o texto de antes do #302) mais as trocas da zzz402 e da zzz409. Aqui:
+# zzz396..zzz400 + a zzz401 velha, registradas; zzz402..zzz409 pelo aplicador (como lá); o ensaio (só as não
+# registradas, como o aplicador); zzz410..zzz412 pelo aplicador. No fim, agencias_verificar() tem de ser IGUAL à da
+# cadeia de cima (zzz401 nova).
+P -c 'create database producao' >/dev/null
+Q() { PGOPTIONS="--client-min-messages=warning $ESBOCO" psql -h "$DIR" -p $PORTA -U postgres -d producao -v ON_ERROR_STOP=1 -q "$@"; }
+APLICARP() { B7_SQL_LOCAL="host=$DIR port=$PORTA user=postgres dbname=producao options='$ESBOCO -c client_min_messages=warning'" bash .github/publicar/aplicar-sql.sh "$@" >/dev/null; }
+for f in esbocos-agencias esbocos-auth esbocos-agencias-reais esbocos-agencias-portal esbocos-agencias-etapa2; do Q -f "testes/sql/$f.sql" >/dev/null; done
+for f in supabase/sql/zzz39[6-9]_*.sql supabase/sql/zzz400_*.sql testes/sql/zzz401-producao.sql; do Q -f "$f" >/dev/null; done
+for f in supabase/sql/zzz39[6-9]_*.sql supabase/sql/zzz40[01]_*.sql; do
+  Q -c "insert into public.b7_migracoes (arquivo, versao) values ('$(basename "$f")', 'producao')" >/dev/null
+done
+ate409=(); depois409=()
+for f in supabase/sql/zzz4[0-9][0-9]_*.sql; do n=$(basename "$f"); [ "${n:3:3}" -ge 402 ] || continue
+  if [ "${n:3:3}" -le 409 ]; then ate409+=("$f"); else depois409+=("$f"); fi; done
+APLICARP "${ate409[@]}"
+echo "produção: zzz401 velha + zzz402..zzz409 pelo aplicador"
+# o ensaio aqui pula as registradas (zzz396..zzz409) e roda só zzz410..zzz412 sobre a zzz401 velha, como o banco real
+bash .github/publicar/ensaio-agencias.sh > "$DIR/ensaio-p.sql"; saida=$(Q -f "$DIR/ensaio-p.sql" 2>&1 || true)
+pul='"puladas" : \["zzz396", "zzz397", "zzz398", "zzz399", "zzz400", "zzz401", "zzz402", "zzz403", "zzz404", "zzz405", "zzz406", "zzz407", "zzz408", "zzz409"\]'
+if ! printf '%s' "$saida" | grep -q "$pul" \
+   || ! printf '%s' "$saida" | grep -Eq '"clientes_b7" : [0-9]+, "verificacao" : \{"ok": true, ' \
+   || ! printf '%s' "$saida" | grep -Eq '"isolamento" : \{"zzz410": \{"ms": [0-9]+, "ok": true, [^}]*\}, "zzz411": \{"ms": [0-9]+, "ok": true, [^}]*\}, "zzz412": \{"ms": [0-9]+, "ok": true, [^}]*\}, "zzz410_repeticao": \{"ms": [0-9]+, "ok": true' \
+   || ! printf '%s' "$saida" | grep -q 'ENSAIO-PASSO: zzz409_agencias_dono.sql (registrada: pulada)'; then
+  printf '%s\n' "$saida" | grep -E 'ERROR|ENSAIO:' | cut -c1-600 | head -5; echo "FALHOU: ensaio no banco como o real"; exit 1
+fi
+[ "$(Q -tAc "select count(*) from public.b7_migracoes where arquivo like 'zzz41%'")" = 0 ] || { echo "FALHOU: o ensaio registrou"; exit 1; }
+echo "produção: o ensaio pulou as registradas e rodou zzz410..zzz412 verde"
+APLICARP "${depois409[@]}" || { echo "FALHOU: zzz410..zzz412 não aplicam sobre o banco real (zzz401 velha)"; exit 1; }
+[ "$(Q -tAc "select md5(prosrc) from pg_proc where oid = 'public.agencias_verificar()'::regprocedure")" \
+  = "$(P -tAc "select md5(prosrc) from pg_proc where oid = 'public.agencias_verificar()'::regprocedure")" ] \
+  || { echo "FALHOU: agencias_verificar() do banco real (zzz401 velha) difere da cadeia com a zzz401 nova"; exit 1; }
+echo "produção: zzz410..zzz412 aplicadas pelo aplicador; agencias_verificar() igual à da cadeia nova"
 # destrava de emergência (supabase/sql/agencias-emergencia.sql): num banco NOVO só com o esboço (precisa do "antes")
 P -c 'create database emergencia' >/dev/null
 E() { PGOPTIONS=--client-min-messages=warning psql -h "$DIR" -p $PORTA -U postgres -d emergencia -v ON_ERROR_STOP=1 -q "$@"; }
