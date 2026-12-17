@@ -37,6 +37,28 @@ jobs:
             # stderr vai para arquivo e vira {"message": ...} para o mesmo leitor de baixo — nunca é impresso cru.
             err=$(mktemp)
             PGCONNECT_TIMEOUT=15 PGOPTIONS=--client-min-messages=warning psql "$SUPABASE_DB_URL" -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=terse -f "$sqlf" > /dev/null 2> "$err" || true
+            # onde parou (só nomes de arquivo, cabeçalhos "-- =====" do SQL montado e marcadores ENSAIO-PASSO; nunca corpo):
+            # o último marcador e a seção da linha do 1º ERROR/FATAL (o psql diz a linha da instrução no arquivo montado)
+            python3 - "$err" "$sqlf" <<'PY' || true
+          import re, sys
+          err = open(sys.argv[1], encoding='utf-8', errors='replace').read().splitlines()
+          sql = open(sys.argv[2], encoding='utf-8').read().splitlines()
+          passos = [re.sub(r'^.*ENSAIO-PASSO: ', '', l)[:120] for l in err if 'ENSAIO-PASSO: ' in l]
+          # todos os marcadores com a hora: o intervalo entre dois é o tempo do passo (o "tempos" do resumo não sai se o ensaio cai)
+          for x in passos:
+              print('passo:', x)
+          print('último passo:', passos[-1] if passos else '(nenhum)')
+          m = next((re.match(r'^psql:[^:]*:([0-9]+): (ERROR|FATAL|PANIC):', l) for l in err if re.match(r'^psql:[^:]*:[0-9]+: (ERROR|FATAL|PANIC):', l)), None)
+          if m:
+              n = int(m.group(1)); arq = sec = None
+              for l in sql[:n]:
+                  if l.startswith('-- ===== '):
+                      if re.match(r'^-- ===== zzz[0-9]+_[a-z0-9_]+\.sql =====$', l) or l.startswith('-- ===== fim'):
+                          arq, sec = l[9:].rstrip(' ='), None
+                      else:
+                          sec = l[9:].rstrip(' =')
+              print(f'erro na linha {n} do SQL montado: arquivo {arq or "-"}; seção {(sec or "-")[:120]}')
+          PY
             python3 -c "import json,sys,re; m=open(sys.argv[1],encoding='utf-8').read(); print(json.dumps({'message': re.sub(r'^psql:[^:]*:[0-9]+: (ERROR: +)?', '', m)}))" "$err" > "$resp"
             echo "via conexão direta"
           else

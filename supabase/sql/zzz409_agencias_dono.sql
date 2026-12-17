@@ -10,6 +10,8 @@
 -- enxergando o que enxergavam (menos o que a camada corta), o agencias_dono recebe os privilégios do postgres e uma
 -- permissiva "agencias_dono_tudo" em toda tabela com RLS.
 --
+--   0) objetos criados direto no banco depois da etapa 1 (fora do repositório): a camada da zzz397 e a guarda da zzz399
+--      só no que ainda não as tem (veja a seção 0 abaixo). Nada novo: nada muda.
 --   1) papel agencias_dono: nologin, nobypassrls, noinherit, membro de ninguém; grant agencias_dono to postgres (o
 --      postgres troca o dono e, herdando, continua executando as funções que perdem o grant dele — rotinas do cron).
 --   2) privilégios, por laço, em public/storage/extensions/net/cron/vault (auth NUNCA: no banco real o postgres não tem
@@ -87,6 +89,267 @@
 -- insert/update DELA falhar (42501) em vez de vazar. Veja testes/sql/agencias-etapa3-dono.test.sql.
 
 set local lock_timeout = '5s';
+
+-- ===== 0) objetos novos: camada e guarda da etapa 1 no que ainda não tem =====
+-- Tabela ou função criada direto no banco depois da etapa 1 (fora do repositório) faz a verificação acusar vazamento
+-- e a migração voltar. Aqui roda de novo, SÓ no que ainda não está coberto, a regra da etapa 1 (sem copiar corpo de
+-- ninguém):
+--   tabelas (laço da zzz397): as que a verificação (zzz401) acusaria — sem RLS ou sem a restritiva agencia_camada.
+--     Sem RLS: liga o RLS e cria a permissiva agencia_legado (true), para quem já lia/escrevia continuar igual.
+--     Com RLS: as políticas dela ficam como estão (não abre nada). Nas duas: restritiva agencia_camada com a expressão
+--     da zzz397 (sem coluna de cliente: "não sou parceira"; com client_id/cliente_id: a linha é de cliente da minha
+--     agência, nula/órfã só fora de parceira — a seção 7 abaixo e a zzz410 refazem essa com o termo do dono/módulo).
+--   funções (troca da zzz399): as alvo da zzz399 que a verificação acusaria — security definer de public, executável
+--     por authenticated, fora de gatilho, ajudantes, sou_*, fecho das políticas, extensão e agencias_funcoes_sem_guarda,
+--     sem a linha exata da guarda — ganham a linha exige_nao_parceira() /* agencias */ pelo mesmo procedimento
+--     (cabeçalho de pg_get_functiondef intacto, conferida depois). Quebrada ou de outra linguagem: pulada (a
+--     verificação continua acusando).
+--   Nada novo: não faz nada. Tabela/função de um dono que o postgres não pode assumir: exceção (só nomes).
+--   Os nomes do que foi coberto saem num notice e em current_setting('zzz409.novos').
+create or replace function pg_temp.zzz409_chamada(n text) returns text language sql immutable as $$
+  select '(^|[^[:alnum:]_$])"?' || regexp_replace(n, '([^[:alnum:]_])', '\\\1', 'g') || '"?[[:space:]]*\('
+$$;
+-- o mesmo varredor da zzz399 (pg_temp.zzz399_inicio): posição do BEGIN do bloco de topo de um corpo plpgsql
+create or replace function pg_temp.zzz409_inicio(src text) returns int
+language plpgsql immutable as $$
+declare
+  c text[] := regexp_split_to_array(src, '');
+  n int := coalesce(array_length(c, 1), 0);
+  i int := 1; j int; k int; aninh int; tag text; esc boolean;
+begin
+  while i <= n loop
+    if c[i] = '-' and i < n and c[i + 1] = '-' then
+      while i <= n and c[i] <> E'\n' loop i := i + 1; end loop;
+    elsif c[i] = '/' and i < n and c[i + 1] = '*' then
+      aninh := 1; i := i + 2;
+      while i <= n and aninh > 0 loop
+        if c[i] = '/' and i < n and c[i + 1] = '*' then aninh := aninh + 1; i := i + 2;
+        elsif c[i] = '*' and i < n and c[i + 1] = '/' then aninh := aninh - 1; i := i + 2;
+        else i := i + 1; end if;
+      end loop;
+    elsif c[i] = '''' then
+      esc := i > 1 and c[i - 1] in ('E', 'e') and (i = 2 or c[i - 2] !~ '[[:alnum:]_$]');
+      i := i + 1;
+      while i <= n loop
+        if esc and c[i] = '\' then i := i + 2;
+        elsif c[i] = '''' and i < n and c[i + 1] = '''' then i := i + 2;
+        elsif c[i] = '''' then i := i + 1; exit;
+        else i := i + 1; end if;
+      end loop;
+    elsif c[i] = '"' then
+      i := i + 1;
+      while i <= n loop
+        if c[i] = '"' and i < n and c[i + 1] = '"' then i := i + 2;
+        elsif c[i] = '"' then i := i + 1; exit;
+        else i := i + 1; end if;
+      end loop;
+    elsif c[i] = '$' and (i = 1 or c[i - 1] !~ '[[:alnum:]_$]') and i < n and c[i + 1] ~ '[[:alpha:]_$]' then
+      j := i + 1;
+      while j <= n and c[j] ~ '[[:alnum:]_]' loop j := j + 1; end loop;
+      if j <= n and c[j] = '$' then
+        tag := array_to_string(c[i:j], '');
+        k := position(tag in substr(src, j + 1));
+        i := case when k = 0 then n + 1 else j + k + length(tag) end;
+      else
+        i := i + 1;
+      end if;
+    elsif c[i] ~ '[[:alpha:]_]' then
+      j := i;
+      while j <= n and c[j] ~ '[[:alnum:]_$]' loop j := j + 1; end loop;
+      if lower(array_to_string(c[i:j - 1], '')) = 'begin' then return i; end if;
+      i := j;
+    else
+      i := i + 1;
+    end if;
+  end loop;
+  return null;
+end $$;
+create or replace function pg_temp.zzz409_protegida(f oid) returns boolean language sql stable as $$
+  select case when p.prosqlbody is not null
+              then pg_get_functiondef(p.oid) ~ E'\n SELECT (public\\.)?exige_nao_parceira\\(\\) AS "/\\* agencias \\*/";\n'
+              when l.lanname = 'plpgsql'
+              then position(E'declare _guarda_parceira boolean := public.exige_nao_parceira() is null; /* agencias */\n' in p.prosrc) > 0
+              when l.lanname = 'sql'
+              then left(p.prosrc, 51) = E'select public.exige_nao_parceira(); /* agencias */\n'
+              else false end
+    from pg_proc p join pg_language l on l.oid = p.prolang where p.oid = f
+$$;
+
+do $$
+declare
+  controle constant text[] := array['agencias', 'b7_migracoes', 'agencias_funcoes_sem_guarda', 'agencias_funcoes_dono_postgres',
+    'agencias_funcoes_marcador'];
+  ajudantes constant text[] := array['minha_agencia', 'sou_parceira', 'agencia_tem_modulo', 'cliente_da_minha_agencia',
+    'exige_nao_parceira', 'meu_papel', 'posso_ver_cliente', 'agencia_livre', 'clientes_da_minha_agencia', 'cliente_orfao'];
+  linha_plpgsql constant text := E'declare _guarda_parceira boolean := public.exige_nao_parceira() is null; /* agencias */\n';
+  linha_sql constant text := E'select public.exige_nao_parceira(); /* agencias */\n';
+  linha_atom constant text := E' SELECT public.exige_nao_parceira() AS "/* agencias */";\n';
+  tabelas text[] := '{}'; com_legado text[] := '{}'; protegidas text[] := '{}'; puladas text[] := '{}'; alheias text[];
+  fecho text[]; novos text[];
+  r record; col text; expr text; def text; cab text; corpo text; dq text; tag text; novo text; ini int;
+begin
+  -- 1) tabelas sem a camada (o mesmo critério da verificação)
+  select array_agg(format('%s (dono %s)', c.oid::regclass, pg_get_userbyid(c.relowner)) order by c.relname) into alheias
+    from pg_class c
+   where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relispartition
+     and not (c.relname = any (controle))
+     and not (c.relrowsecurity and exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'agencia_camada'
+                                                                        and not p.polpermissive))
+     and not pg_has_role(current_user, c.relowner, 'USAGE');
+  if alheias is not null then
+    raise exception 'zzz409: tabela nova sem camada e sem permissão de dono: %', array_to_string(alheias, ', ');
+  end if;
+  for r in
+    select c.oid, c.relname, c.relrowsecurity from pg_class c
+     where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relispartition
+       and not (c.relname = any (controle))
+       and not (c.relrowsecurity and exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'agencia_camada'
+                                                                          and not p.polpermissive))
+     order by c.relname
+  loop
+    -- expressão da zzz397
+    select a.attname into col from pg_attribute a
+     where a.attrelid = r.oid and a.attnum > 0 and not a.attisdropped
+       and a.attname in ('client_id', 'cliente_id') and a.atttypid = 'uuid'::regtype
+     order by a.attname = 'client_id' desc limit 1;
+    if r.relname = 'clientes' then
+      expr := '(select public.agencia_livre()) or agencia_id = (select public.minha_agencia())';
+    elsif r.relname = 'perfis' then
+      expr := 'agencia_id = (select public.minha_agencia()) or (select public.minha_agencia()) is null';
+    elsif col is not null then
+      expr := format('(select public.agencia_livre()) or %1$I in (select public.clientes_da_minha_agencia())'
+                     ' or ((select not public.sou_parceira()) and (%1$I is null or public.cliente_orfao(%1$I)))', col);
+    else
+      expr := '(select not public.sou_parceira())';
+    end if;
+    if not r.relrowsecurity then
+      execute format('alter table public.%I enable row level security', r.relname);
+      execute format('drop policy if exists agencia_legado on public.%I', r.relname);
+      execute format('create policy agencia_legado on public.%I as permissive for all to public using (true) with check (true)', r.relname);
+      com_legado := com_legado || r.relname::text;
+    end if;
+    execute format('drop policy if exists agencia_camada on public.%I', r.relname);
+    execute format('create policy agencia_camada on public.%I as restrictive for all to public using (%s) with check (%s)',
+                   r.relname, expr, expr);
+    tabelas := tabelas || r.relname::text;
+    col := null;
+  end loop;
+
+  -- 2) funções sem a guarda: os alvos da zzz399/zzz401 menos o fecho das políticas e de minha_sessao. Primeiro os
+  --    candidatos (filtros baratos); o fecho só é calculado se sobrar candidato, e por FRONTEIRA (cada corpo é lido uma
+  --    vez) com os nomes chamados extraídos numa passada só (um regex fixo, sem montar um regex por função): o mesmo
+  --    conjunto da regra "nome(" da zzz399 (nome que não é identificador simples: a regra original, um a um).
+  create temp table zzz409_alvos on commit drop as
+  select p.oid, p.proname, p.oid::regprocedure::text as sig, l.lanname, p.prokind, p.prosqlbody is not null as atom,
+         pg_has_role(current_user, p.proowner, 'USAGE') as posso
+    from pg_proc p join pg_language l on l.oid = p.prolang
+   where p.pronamespace = 'public'::regnamespace and p.prosecdef and p.prokind in ('f', 'p')
+     and p.prorettype not in ('trigger'::regtype, 'event_trigger'::regtype)
+     and has_function_privilege('authenticated', p.oid, 'execute')
+     and not (p.proname = any (ajudantes)) and p.proname not like 'sou\_%'
+     and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+     and not exists (select 1 from public.agencias_funcoes_sem_guarda a where to_regprocedure(a.assinatura) = p.oid)
+     and not pg_temp.zzz409_protegida(p.oid);
+  if exists (select 1 from zzz409_alvos) then
+    create temp table zzz409_textos (t text) on commit drop;
+    insert into zzz409_textos select coalesce(qual, '') || ' ' || coalesce(with_check, '') from pg_policies
+                              union all select pg_get_viewdef(to_regclass('public.minha_sessao'));
+    fecho := '{}';
+    loop
+      select array_agg(distinct p.proname::text) into novos
+        from pg_proc p
+       where p.pronamespace = 'public'::regnamespace and not (p.proname = any (fecho))
+         and (lower(p.proname) in (select distinct lower(m[1]) from zzz409_textos x,
+                                          regexp_matches(x.t, '(?<![[:alnum:]_$])"?([[:alpha:]_][[:alnum:]_$]*)"?[[:space:]]*\(', 'g') m)
+              or (p.proname !~ '^[[:alpha:]_][[:alnum:]_$]*$'
+                  and exists (select 1 from zzz409_textos x where x.t ~* pg_temp.zzz409_chamada(p.proname))));
+      exit when novos is null;
+      fecho := fecho || novos;
+      -- fronteira: só os corpos das que acabaram de entrar
+      truncate zzz409_textos;
+      insert into zzz409_textos
+      select case when q.prosqlbody is null then q.prosrc else pg_get_functiondef(q.oid) end
+        from pg_proc q where q.pronamespace = 'public'::regnamespace and q.proname = any (novos);
+    end loop;
+    drop table zzz409_textos;
+    delete from zzz409_alvos where proname = any (fecho);
+  end if;
+
+  select array_agg(sig order by sig) into alheias from zzz409_alvos where not posso and lanname in ('plpgsql', 'sql');
+  if alheias is not null then
+    raise exception 'zzz409: função nova sem guarda e sem permissão de dono: %', array_to_string(alheias, ', ');
+  end if;
+  for r in select distinct pg_get_userbyid(p.proowner) as dono from zzz409_alvos a join pg_proc p on p.oid = a.oid
+            where a.lanname in ('plpgsql', 'sql')
+              and not has_function_privilege(p.proowner, 'public.exige_nao_parceira()'::regprocedure, 'execute') loop
+    execute format('grant execute on function public.exige_nao_parceira() to %I', r.dono);
+  end loop;
+
+  -- 3) troca (a da zzz399)
+  for r in select * from zzz409_alvos order by sig loop
+    if r.lanname not in ('plpgsql', 'sql') then
+      puladas := puladas || format('%s (linguagem %s)', r.sig, r.lanname);
+      continue;
+    end if;
+    def := pg_get_functiondef(r.oid);
+    select p.prosrc into corpo from pg_proc p where p.oid = r.oid;
+    begin
+      execute def;
+    exception when others then
+      if sqlstate not in ('42P01', '42703', '42704', '42883', '42P13', '0A000', '42601') then
+        raise exception 'zzz409: % falhou ao ser reexecutada (SQLSTATE %)', r.sig, sqlstate;
+      end if;
+      puladas := puladas || format('%s (quebrada, SQLSTATE %s)', r.sig, sqlstate);
+      continue;
+    end;
+    if r.atom then
+      if position(E'\nBEGIN ATOMIC\n' in def) > 0 then
+        novo := overlay(def placing E'\nBEGIN ATOMIC\n' || linha_atom from position(E'\nBEGIN ATOMIC\n' in def) for 14);
+      elsif position(E'\nRETURN ' in def) > 0 then
+        novo := overlay(def placing E'\nBEGIN ATOMIC\n' || linha_atom || ' ' from position(E'\nRETURN ' in def) for 1);
+        novo := regexp_replace(novo, E'\n$', E';\nEND\n');
+      else
+        raise exception 'zzz409: não consegui proteger % (corpo padrão inesperado)', r.sig;
+      end if;
+    else
+      dq := '$' || case when r.prokind = 'p' then 'procedure' else 'function' end;
+      while position(dq in corpo) > 0 loop dq := dq || 'x'; end loop;
+      dq := dq || '$';
+      if right(def, length(dq || corpo || dq) + 4) <> 'AS ' || dq || corpo || dq || E'\n' then
+        raise exception 'zzz409: não consegui proteger % (definição inesperada)', r.sig;
+      end if;
+      cab := left(def, length(def) - length(dq || corpo || dq) - 4);
+      if r.lanname = 'plpgsql' then
+        ini := pg_temp.zzz409_inicio(corpo);
+        if ini is null then raise exception 'zzz409: não consegui proteger % (sem BEGIN)', r.sig; end if;
+        corpo := left(corpo, ini - 1) || linha_plpgsql || substr(corpo, ini);
+      else
+        corpo := linha_sql || corpo;
+      end if;
+      tag := '$zzz409$';
+      while position(tag in corpo) > 0 loop tag := '$zzz409' || md5(tag) || '$'; end loop;
+      novo := cab || 'AS ' || tag || corpo || tag;
+    end if;
+    begin
+      execute novo;
+    exception when others then
+      raise exception 'zzz409: não consegui proteger % (SQLSTATE %)', r.sig, sqlstate;
+    end;
+    if not coalesce(pg_temp.zzz409_protegida(r.oid), false) then
+      raise exception 'zzz409: não consegui proteger %', r.sig;
+    end if;
+    protegidas := protegidas || r.sig;
+  end loop;
+  drop table zzz409_alvos;
+
+  if cardinality(tabelas) + cardinality(protegidas) + cardinality(puladas) > 0 then
+    raise notice 'zzz409: objetos novos — camada em %; RLS ligado (com agencia_legado) em %; guarda em %; puladas: %',
+      tabelas, com_legado, protegidas, puladas;
+  end if;
+  perform set_config('zzz409.novos', json_build_object('tabelas', tabelas, 'rls_ligado', com_legado,
+    'protegidas', protegidas, 'puladas', puladas)::text, true);
+end $$;
+drop function pg_temp.zzz409_chamada(text), pg_temp.zzz409_inicio(text), pg_temp.zzz409_protegida(oid);
 
 -- ===== 1) papel =====
 do $$
