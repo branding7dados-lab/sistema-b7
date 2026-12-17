@@ -49,6 +49,7 @@ SQL
 # verificação de isolamento depois de um arquivo: ensaio.isolamento = {"zzz409": {"ok": ..., "ms": ...}, ...}; o subbloco
 # desfaz o que a verificação fizer e ensaio.t é reposto, para não somar no tempo do arquivo seguinte
 isolamento() {
+  passo "isolamento $1"
   cat <<SQL
 do \$\$
 declare v jsonb; m text; t0 timestamptz := clock_timestamp(); e jsonb;
@@ -72,6 +73,10 @@ begin
 end \$\$;
 SQL
 }
+# marcador de passo: um WARNING (chega ao stderr mesmo pelo session pooler, que ignora PGOPTIONS; o client_min_messages
+# local acima é warning) antes de cada arquivo, de cada verificação e de cada parte do fim. Se uma instrução estourar
+# o statement_timeout, o workflow mostra o último marcador e a seção (cabeçalho "-- =====") da linha do erro.
+passo() { echo "do \$\$ begin raise warning 'ENSAIO-PASSO: $1 %', to_char(clock_timestamp(), 'HH24:MI:SS'); end \$\$;"; }
 echo "do \$\$ begin perform set_config('ensaio.t', clock_timestamp()::text, true); end \$\$;"
 for i in "${!arquivos[@]}"; do
   f="supabase/sql/${arquivos[$i]}"
@@ -81,6 +86,7 @@ for i in "${!arquivos[@]}"; do
     echo "ensaio: $f tem $b begin; e $c commit; (esperava ${esperados[$i]})" >&2; exit 1
   fi
   if grep -qix -e 'rollback;' -e 'abort;' -e 'commit work;' -e 'end transaction;' "$f"; then echo "ensaio: $f tem fim de transação inesperado" >&2; exit 1; fi
+  passo "${arquivos[$i]}"
   echo "-- ===== ${arquivos[$i]} ====="
   grep -vx -e 'begin;' -e 'commit;' "$f"
   marco "${arquivos[$i]%%_*}"
@@ -91,16 +97,13 @@ for i in "${!arquivos[@]}"; do
 done
 cat <<'SQL'
 -- ===== fim: aborta tudo e devolve o resumo =====
+-- (em três instruções: a verificação, o diagnóstico e o resumo — cada uma com os 90 s dela; antes o diagnóstico vinha
+-- na mesma instrução da verificação e um estouro dele derrubava o ensaio sem resumo)
+SQL
+passo "verificar"
+cat <<'SQL'
 do $$
-declare
-  r text := coalesce(current_setting('zzz399.resultado', true), '{"erro":"sem resultado da zzz399"}');
-  v text;   -- agencias_verificar() logo abaixo: exceção (inclusive o statement_timeout) vira {"ok": false, "erro": [...]}
-  -- quantos clientes a B7 tem, contando os excluídos (só o número): tamanho do .in(idsB7) das funções
-  nb7 bigint := (select count(*) from public.clientes where agencia_id = '00000000-0000-0000-0000-0000000000b7');
-  t jsonb;
-  -- diagnóstico do esquema auth para o agencias_dono (só nomes, contagens e booleanos; depois da verificação)
-  iso jsonb := coalesce(nullif(current_setting('ensaio.isolamento', true), ''), '{}')::jsonb;
-  dg jsonb; g text; m text; dd boolean;
+declare v text; m text;   -- agencias_verificar(): exceção (inclusive o statement_timeout) vira {"ok": false, "erro": [...]}
 begin
   begin
     v := public.agencias_verificar()::text;
@@ -109,8 +112,19 @@ begin
     v := jsonb_build_object('ok', false, 'erro', jsonb_build_array('exceção ' || sqlstate || ': '
            || regexp_replace(left(split_part(m, chr(10), 1), 200), '[0-9]{7,}', '#', 'g')))::text;
   end;
-  t := coalesce(nullif(current_setting('ensaio.tempos', true), ''), '{}')::jsonb
-       || jsonb_build_object('verificar', round(extract(epoch from clock_timestamp() - current_setting('ensaio.t')::timestamptz) * 1000));
+  perform set_config('ensaio.verificacao', v, true);
+  perform set_config('ensaio.tempos', (coalesce(nullif(current_setting('ensaio.tempos', true), ''), '{}')::jsonb
+       || jsonb_build_object('verificar', round(extract(epoch from clock_timestamp() - current_setting('ensaio.t')::timestamptz) * 1000)))::text, true);
+end $$;
+SQL
+passo "diag_auth"
+cat <<'SQL'
+do $$
+declare
+  -- diagnóstico do esquema auth para o agencias_dono (só nomes, contagens e booleanos; depois da verificação)
+  dg jsonb; g text; m text; dd boolean;
+begin
+ begin
   dg := jsonb_build_object(
     'current_user', current_user, 'session_user', session_user,
     'auth_dono', (select pg_get_userbyid(n.nspowner) from pg_namespace n where n.nspname = 'auth'),
@@ -196,6 +210,25 @@ begin
                  then has_schema_privilege('agencias_dono', 'auth', 'USAGE') end;
   end;
   dg := dg || jsonb_build_object('grant_auth_usage', g, 'dono_auth_usage_depois', dd);
-  raise exception 'ENSAIO: %', left(r, length(r) - 1) || ', "diag_auth" : ' || dg::text || ', "isolamento" : ' || iso::text || ', "clientes_b7" : ' || nb7 || ', "verificacao" : ' || v || ', "tempos" : ' || t::text || '}';
+ exception when others or query_canceled then
+   get stacked diagnostics m = message_text;
+   dg := jsonb_build_object('erro', 'exceção ' || sqlstate || ': ' || regexp_replace(left(split_part(m, chr(10), 1), 200), '[0-9]{7,}', '#', 'g'));
+ end;
+  perform set_config('ensaio.diag', dg::text, true);
+end $$;
+SQL
+passo "resumo"
+cat <<'SQL'
+do $$
+declare
+  r text := coalesce(current_setting('zzz399.resultado', true), '{"erro":"sem resultado da zzz399"}');
+  v text := coalesce(nullif(current_setting('ensaio.verificacao', true), ''), '{"ok": false, "erro": ["sem verificação"]}');
+  dg text := coalesce(nullif(current_setting('ensaio.diag', true), ''), '{}');
+  -- quantos clientes a B7 tem, contando os excluídos (só o número): tamanho do .in(idsB7) das funções
+  nb7 bigint := (select count(*) from public.clientes where agencia_id = '00000000-0000-0000-0000-0000000000b7');
+  iso jsonb := coalesce(nullif(current_setting('ensaio.isolamento', true), ''), '{}')::jsonb;
+  t jsonb := coalesce(nullif(current_setting('ensaio.tempos', true), ''), '{}')::jsonb;
+begin
+  raise exception 'ENSAIO: %', left(r, length(r) - 1) || ', "diag_auth" : ' || dg || ', "isolamento" : ' || iso::text || ', "clientes_b7" : ' || nb7 || ', "verificacao" : ' || v || ', "tempos" : ' || t::text || '}';
 end $$;
 SQL

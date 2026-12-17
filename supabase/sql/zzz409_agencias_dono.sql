@@ -235,37 +235,45 @@ begin
     col := null;
   end loop;
 
-  -- 2) funções sem a guarda: fecho das políticas e de minha_sessao (igual à zzz399/zzz401) e alvos
-  select coalesce(array_agg(distinct p.proname::text), '{}') into fecho
-    from pg_proc p,
-         (select coalesce(qual, '') || ' ' || coalesce(with_check, '') as t from pg_policies
-          union all
-          select pg_get_viewdef(to_regclass('public.minha_sessao'))) s
-   where p.pronamespace = 'public'::regnamespace and s.t ~* pg_temp.zzz409_chamada(p.proname);
-  loop
-    select array_agg(distinct p.proname::text) into novos
-      from pg_proc p
-     where p.pronamespace = 'public'::regnamespace and not (p.proname = any (fecho))
-       and exists (select 1 from pg_proc q
-                    where q.pronamespace = 'public'::regnamespace and q.proname = any (fecho)
-                      and (case when q.prosqlbody is null then q.prosrc else pg_get_functiondef(q.oid) end)
-                          ~* pg_temp.zzz409_chamada(p.proname));
-    exit when novos is null;
-    fecho := fecho || novos;
-  end loop;
-
+  -- 2) funções sem a guarda: os alvos da zzz399/zzz401 menos o fecho das políticas e de minha_sessao. Primeiro os
+  --    candidatos (filtros baratos); o fecho só é calculado se sobrar candidato, e por FRONTEIRA (cada corpo é lido uma
+  --    vez) com os nomes chamados extraídos numa passada só (um regex fixo, sem montar um regex por função): o mesmo
+  --    conjunto da regra "nome(" da zzz399 (nome que não é identificador simples: a regra original, um a um).
   create temp table zzz409_alvos on commit drop as
-  select p.oid, p.oid::regprocedure::text as sig, l.lanname, p.prokind, p.prosqlbody is not null as atom,
+  select p.oid, p.proname, p.oid::regprocedure::text as sig, l.lanname, p.prokind, p.prosqlbody is not null as atom,
          pg_has_role(current_user, p.proowner, 'USAGE') as posso
     from pg_proc p join pg_language l on l.oid = p.prolang
    where p.pronamespace = 'public'::regnamespace and p.prosecdef and p.prokind in ('f', 'p')
      and p.prorettype not in ('trigger'::regtype, 'event_trigger'::regtype)
      and has_function_privilege('authenticated', p.oid, 'execute')
      and not (p.proname = any (ajudantes)) and p.proname not like 'sou\_%'
-     and not (p.proname = any (fecho))
      and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
      and not exists (select 1 from public.agencias_funcoes_sem_guarda a where to_regprocedure(a.assinatura) = p.oid)
      and not pg_temp.zzz409_protegida(p.oid);
+  if exists (select 1 from zzz409_alvos) then
+    create temp table zzz409_textos (t text) on commit drop;
+    insert into zzz409_textos select coalesce(qual, '') || ' ' || coalesce(with_check, '') from pg_policies
+                              union all select pg_get_viewdef(to_regclass('public.minha_sessao'));
+    fecho := '{}';
+    loop
+      select array_agg(distinct p.proname::text) into novos
+        from pg_proc p
+       where p.pronamespace = 'public'::regnamespace and not (p.proname = any (fecho))
+         and (lower(p.proname) in (select distinct lower(m[1]) from zzz409_textos x,
+                                          regexp_matches(x.t, '(?<![[:alnum:]_$])"?([[:alpha:]_][[:alnum:]_$]*)"?[[:space:]]*\(', 'g') m)
+              or (p.proname !~ '^[[:alpha:]_][[:alnum:]_$]*$'
+                  and exists (select 1 from zzz409_textos x where x.t ~* pg_temp.zzz409_chamada(p.proname))));
+      exit when novos is null;
+      fecho := fecho || novos;
+      -- fronteira: só os corpos das que acabaram de entrar
+      truncate zzz409_textos;
+      insert into zzz409_textos
+      select case when q.prosqlbody is null then q.prosrc else pg_get_functiondef(q.oid) end
+        from pg_proc q where q.pronamespace = 'public'::regnamespace and q.proname = any (novos);
+    end loop;
+    drop table zzz409_textos;
+    delete from zzz409_alvos where proname = any (fecho);
+  end if;
 
   select array_agg(sig order by sig) into alheias from zzz409_alvos where not posso and lanname in ('plpgsql', 'sql');
   if alheias is not null then

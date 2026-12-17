@@ -32,6 +32,8 @@ if ! printf '%s' "$saida" | grep -q 'ENSAIO: {"protegidas" : 2, ' \
    || ! printf '%s' "$saida" | grep -q '"nomes_protegidas" : \["exigir_nivel(text,integer)","zz_ensaio()"\]' \
    || ! printf '%s' "$saida" | grep -Eq '"clientes_b7" : [0-9]+, "verificacao" : \{"ok": true, ' \
    || ! printf '%s' "$saida" | grep -q '"dono_auth_usage_depois": false' \
+   || ! printf '%s' "$saida" | grep -q 'WARNING:  ENSAIO-PASSO: zzz409_agencias_dono.sql [0-9:]*$' \
+   || ! printf '%s' "$saida" | grep -q 'WARNING:  ENSAIO-PASSO: resumo [0-9:]*$' \
    || ! printf '%s' "$saida" | grep -q '"usa_auth": {"n": [0-9]' \
    || ! printf '%s' "$saida" | grep -q '"reescrita_pulada_dinamica": {"n": [0-9]' \
    || ! printf '%s' "$saida" | grep -q '"por_dono": {' \
