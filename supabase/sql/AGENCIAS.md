@@ -306,6 +306,11 @@ excluídos: o tamanho do `.in(idsB7)` das funções). Depois, um segundo passo r
 aplicador (`aplicar-sql.sh --verificar`, em repeatable read), do jeito que o `sql` roda. Teste local:
 `bash testes/sql/agencias.sh`.
 
+Desde 17/12/2026 o ensaio **pula as já registradas** em `public.b7_migracoes` (lido dentro da transação, como o
+aplicador), e o log diz quais (`puladas`): o banco real tem o texto de quando cada uma foi aplicada, não o de hoje.
+Precisa do psql (`\gset`/`\if`), então só roda pela conexão direta (`SUPABASE_DB_URL`). Antes disso ele reaplicava
+`zzz396..` com o texto do repositório e ficou verde com uma `zzz401` que o banco real não tinha.
+
 Se o ensaio mostrar funções puladas (`nomes_quebradas`) ou sem guarda, decida antes do merge: corrigir
 a função ou pô-la em `agencias_funcoes_sem_guarda` numa `zzz402` que vai no mesmo merge — senão a
 verificação fica vermelha e o site/funções não publicam.
@@ -369,6 +374,15 @@ uma migração nova (número novo) repor a camada. Teste: `bash testes/sql/agenc
 ---
 
 ## Regra para migrações novas (zzz402 em diante)
+
+**Migração que já está na `main` é imutável.** O aplicador roda cada `zzz` uma vez e nunca de novo depois de
+registrada em `b7_migracoes`; mudar o texto depois não muda o banco real, só os testes e o ensaio (que passam a provar
+um banco que não existe). Correção vai numa `zzz` nova, ou numa seção no topo da próxima ainda não aplicada que
+conserte a definição que está no ar (como a seção 0 da `zzz410` faz com o que o #302 mudou na `zzz401`). O job
+`zzz-imutaveis` (testes.yml, em PR) falha quando o PR muda, apaga ou renomeia uma `zzz` que já existe na base; se ela
+está na `main` mas comprovadamente ainda NÃO foi aplicada no banco real, declare num commit do PR a linha
+`Zzz-Editado: <arquivo>`. O `testes/sql/agencias.sh` monta também um banco como o real (`testes/sql/zzz401-producao.sql`,
+o texto da `zzz401` de antes do #302) e confere que as não registradas aplicam sobre ele.
 
 **Da zzz402 em diante, sem `begin`/`commit` próprios; o aplicador envolve e verifica na mesma
 transação.** O `aplicar-sql.sh` manda `begin; <arquivo>; <agencias_exigir_isolamento() se a função
