@@ -5,7 +5,7 @@ import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { gerar, provedorAtual } from './ia/servico.ts';
 import { waPadrao } from './wa.ts';
 import { AGENCIA_B7 } from './agencia.ts';
-import { idsClientesB7 } from './clientes-b7.ts';
+import { idsClientesB7, idsClientesB7Ativos } from './clientes-b7.ts';
 
 const sem = (s: unknown) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const agoraBR = () => new Date(Date.now() - 3 * 3600_000);
@@ -232,8 +232,10 @@ export async function avisosPendentes(sb: SupabaseClient, equipe: { nome?: strin
   const hoje = hojeISO();
   const amanha = new Date(Date.parse(hoje + 'T12:00:00Z') + 86400_000).toISOString().slice(0, 10);
   const idsB7 = await idsClientesB7(sb);
+  /* 5.27.1: cliente desativado não gera aviso de atraso nem de "vence amanhã" */
+  const idsAtivos = await idsClientesB7Ativos(sb);
   const [{ data: ds }, { data: ps }, { data: convs }, { data: cls }] = await Promise.all([
-    sb.from('demandas_edicao').select('id, codigo, titulo, prazo, editing_status, videomaker_id, client_id').in('client_id', idsB7).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado,standby)').not('prazo', 'is', null).lte('prazo', amanha).gte('prazo', new Date(Date.parse(hoje + 'T12:00:00Z') - 30 * 86400_000).toISOString().slice(0, 10)).limit(200),
+    sb.from('demandas_edicao').select('id, codigo, titulo, prazo, editing_status, videomaker_id, client_id').in('client_id', idsAtivos).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado,standby)').not('prazo', 'is', null).lte('prazo', amanha).gte('prazo', new Date(Date.parse(hoje + 'T12:00:00Z') - 30 * 86400_000).toISOString().slice(0, 10)).limit(200),
     sb.from('perfis').select('id, nome, papel, funcao, estado').eq('agencia_id', AGENCIA_B7),
     waPadrao(sb).conversas().select('jid, nome, cliente_id, esperando_desde').in('cliente_id', idsB7).not('esperando_desde', 'is', null)
       .lt('esperando_desde', new Date(Date.now() - 2 * 3600_000).toISOString()).gt('esperando_desde', new Date(Date.now() - 24 * 3600_000).toISOString()).limit(50),
@@ -312,12 +314,13 @@ export async function dadosDoDia(sb: SupabaseClient): Promise<string> {
   const ini = new Date(Date.parse(hoje + 'T03:00:00Z')).toISOString();   /* 00:00 de Brasília */
   const amanha = new Date(Date.parse(hoje + 'T12:00:00Z') + 86400_000).toISOString().slice(0, 10);
   const idsB7 = await idsClientesB7(sb);
+  const idsAtivos = await idsClientesB7Ativos(sb);   /* 5.27.1: vence amanhã/atrasadas só de cliente ativo */
   const [{ data: ms }, { data: entregues }, { data: criadas }, { data: vencem }, { data: atrasadas }, { data: esperando }, { data: cls }, { data: ps }] = await Promise.all([
     waPadrao(sb).mensagens().select('jid, de_mim').gte('criada_em', ini).limit(5000),
     sb.from('demandas_edicao').select('codigo, titulo, client_id, videomaker_id').in('client_id', idsB7).gte('entregue_em', ini).is('deleted_at', null).limit(100),
     sb.from('demandas_edicao').select('codigo, titulo, client_id').in('client_id', idsB7).gte('created_at', ini).is('deleted_at', null).limit(100),
-    sb.from('demandas_edicao').select('codigo, titulo, client_id, videomaker_id, editing_status').in('client_id', idsB7).eq('prazo', amanha).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado)').limit(100),
-    sb.from('demandas_edicao').select('codigo, titulo, client_id, videomaker_id, prazo').in('client_id', idsB7).lt('prazo', hoje).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado,standby)').limit(100),
+    sb.from('demandas_edicao').select('codigo, titulo, client_id, videomaker_id, editing_status').in('client_id', idsAtivos).eq('prazo', amanha).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado)').limit(100),
+    sb.from('demandas_edicao').select('codigo, titulo, client_id, videomaker_id, prazo').in('client_id', idsAtivos).lt('prazo', hoje).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado,standby)').limit(100),
     waPadrao(sb).conversas().select('nome, cliente_id, esperando_desde').in('cliente_id', idsB7).not('esperando_desde', 'is', null).limit(60),
     sb.from('clientes').select('id, nome').eq('agencia_id', AGENCIA_B7), sb.from('perfis').select('id, nome').eq('agencia_id', AGENCIA_B7)
   ]);

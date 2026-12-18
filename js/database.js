@@ -74,6 +74,12 @@ B7.DB = (function () {
     ]);
   }
 
+  let inativos = null;   /* cache de clientesInativos() */
+  /* consulta com client_id: tira no próprio banco os clientes desativados (o limite continua valendo).
+     Síncrona de propósito: a consulta do supabase-js é "thenable" e não pode sair de uma função async. */
+  function semInativosQ(q, fora) {
+    return fora && fora.size ? q.not('client_id', 'in', '(' + [...fora].join(',') + ')') : q;
+  }
   const api = {
     /* ---------------------------------------------------- CLIENTES */
     async listarClientes() {
@@ -102,7 +108,34 @@ B7.DB = (function () {
         servico_nota_interna: nota || null }).eq('id', id).select('id'));
       try { await sb().from('servico_historico').insert({ client_id: id, de: antes.servico || 'ativo', para: servico, nota_interna: nota || null,
         autor_id: (B7.Auth && B7.Auth.usuario() || {}).id || null }); } catch (e) {}
+      inativos = null;
       return r;
+    },
+    /* 5.27.1: cliente desativado (pausado/cancelado) não gera atraso nem
+       pendência em lugar nenhum — Painéis, Hoje, Kanban, Design, Vídeo,
+       Publicações, Panorama, TV, Gestão. Nada é apagado nem alterado: as
+       telas só deixam de fora os itens dele, pela situação ATUAL (reativou,
+       volta a contar na hora). Dentro do próprio cliente tudo continua.
+       Um Set de ids guardado por 1 min; quem não consegue ler a situação
+       segue vendo todos como ativos (mesma regra de listarClientes). */
+    clientesInativos() {
+      if (inativos && Date.now() - inativos.em < 60000) return inativos.p;
+      const p = Promise.resolve().then(() => sb().from('clientes').select('id').is('deleted_at', null).neq('servico', 'ativo'))
+        .then(r => { if (r.error) throw r.error; return new Set((r.data || []).map(x => x.id)); })
+        .catch(e => { console.warn('[B7] situação dos clientes indisponível', e); inativos = null; return new Set(); });
+      inativos = { em: Date.now(), p };
+      return p;
+    },
+    /* tira da lista (ou de cada lista de um objeto { design: [...], ... })
+       os itens de cliente desativado; o cliente vem em client_id */
+    async semInativos(dados) {
+      const fora = await api.clientesInativos();
+      if (!fora.size || !dados || typeof dados !== 'object') return dados;
+      const tira = l => l.filter(x => !(x && fora.has(x.client_id)));
+      if (Array.isArray(dados)) return tira(dados);
+      const o = Object.assign({}, dados);
+      Object.keys(o).forEach(k => { if (Array.isArray(o[k])) o[k] = tira(o[k]); });
+      return o;
     },
     async criarCliente(nome, observacoes = '', logo = null) {
       const dados = { nome: nome.trim(), observacoes };
@@ -774,12 +807,14 @@ B7.DB = (function () {
        Cliente, linha e pilar vêm embutidos (embed do PostgREST pelas FKs
        conteudos_client_id_fkey / _linha_id_fkey / _pilar_id_fkey) pra não
        virar uma consulta por card. */
+    /* 5.27.1: Publicações do Dia e TV são visões da operação: cliente desativado fica de fora */
     async publicacoesDoPeriodo(inicio, fim) {
-      return ok(await sb().from('conteudos')
+      const fora = await api.clientesInativos();
+      return ok(await semInativosQ(sb().from('conteudos')
         .select('id,linha_id,client_id,pilar_id,script_id,tipo,position,titulo,' +
                 'objetivo,ideia_geral,tema,canal,data_postagem,status,headline,' +
                 'sub_headline,cta,legenda,direcao,observacao_design,created_at,' +
-                'clientes(id,nome,logo_url),linhas_editoriais(id,nome,mes,ano),pilares(id,nome)')
+                'clientes(id,nome,logo_url),linhas_editoriais(id,nome,mes,ano),pilares(id,nome)'), fora)
         .is('deleted_at', null)
         .gte('data_postagem', inicio).lte('data_postagem', fim)
         .order('data_postagem', { ascending: true })
@@ -791,7 +826,8 @@ B7.DB = (function () {
        por intervalo (ex.: os próximos 14 dias), agrupada em memória — nunca
        uma consulta por dia. */
     async contagemPublicacoesPorDia(inicio, fim) {
-      return ok(await sb().from('conteudos').select('id,data_postagem')
+      const fora = await api.clientesInativos();
+      return ok(await semInativosQ(sb().from('conteudos').select('id,data_postagem'), fora)
         .is('deleted_at', null)
         .gte('data_postagem', inicio).lte('data_postagem', fim)
         .order('data_postagem', { ascending: true }));
@@ -808,6 +844,8 @@ B7.DB = (function () {
         .is('deleted_at', null)
         .lt('data_postagem', antesDe).neq('status', 'Publicado');
       if (desde) q = q.gte('data_postagem', desde);
+      /* 5.27.1: publicação de cliente desativado não fica "atrasada" */
+      q = semInativosQ(q, await api.clientesInativos());
       return ok(await q.order('data_postagem', { ascending: false }).limit(limite || 50));
     },
 
@@ -843,10 +881,12 @@ B7.DB = (function () {
        12 s: se o banco não responder, a tela mostra o erro em vez de
        ficar girando. */
     async panoramaMes(ano, mes) {
-      return Promise.race([
-        this.rpc('panorama_mes', { p_ano: ano, p_mes: mes }),
+      const [l, fora] = await Promise.race([
+        Promise.all([this.rpc('panorama_mes', { p_ano: ano, p_mes: mes }), api.clientesInativos()]),
         new Promise((_, rej) => setTimeout(() => rej(new Error('O banco demorou para responder.')), 12000))
       ]);
+      /* 5.27.1: cada linha é um cliente (id); o desativado sai do Panorama, da TV e do resumo da agência */
+      return Array.isArray(l) ? l.filter(c => !fora.has(c.id)) : l;
     },
     async painelProducao(filtros) {
       filtros = filtros || {};

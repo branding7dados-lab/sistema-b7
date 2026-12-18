@@ -276,13 +276,15 @@ B7.Video = (function () {
     /* "Aguardando aprovação" também não conta como atrasada: o prazo é
        da EDIÇÃO ficar pronta, e isso já aconteceu — quem está devendo
        resposta agora é o cliente, não o videomaker. Evita punir o
-       videomaker porque o cliente demorou a decidir. */
+       videomaker porque o cliente demorou a decidir.
+       5.27.1: cliente desativado (cliente_servico ≠ ativo) também não gera atraso. */
     return !!(d.prazo && d.prazo < hoje() && d.editing_status !== 'entregue' && d.editing_status !== 'descartado' &&
-              d.editing_status !== 'aguardando_aprovacao');
+              d.editing_status !== 'aguardando_aprovacao' && clienteAtivo(d));
   }
   function venceHoje(d) {
-    return d.prazo === hoje() && !['entregue', 'descartado', 'aguardando_aprovacao'].includes(d.editing_status);
+    return d.prazo === hoje() && !['entregue', 'descartado', 'aguardando_aprovacao'].includes(d.editing_status) && clienteAtivo(d);
   }
+  const clienteAtivo = d => !d.cliente_servico || d.cliente_servico === 'ativo';
   function filtrosAtivos() {
     return !!(F.cliente || F.status || F.responsavel || F.prioridade || F.prazo || F.busca.trim() || F.minhaFila);
   }
@@ -405,7 +407,7 @@ B7.Video = (function () {
     const R = 26, C = 2 * Math.PI * R;
     let iSeg = 0;
     /* próximo prazo: a demanda em aberto que vence primeiro (hoje em diante) */
-    const prox = base.filter(d => d.prazo && d.editing_status !== 'entregue' && !ehAtrasada(d))
+    const prox = base.filter(d => d.prazo && d.editing_status !== 'entregue' && clienteAtivo(d) && !ehAtrasada(d))
       .sort((x, y) => x.prazo < y.prazo ? -1 : x.prazo > y.prazo ? 1 : 0)[0];
     /* zzz31 — "mais cinematográfico": abre com um feixe de luz quente
        (zzz42: as faixas pretas de cinema saíram — pedido do Kevin)), número em
@@ -847,7 +849,7 @@ B7.Video = (function () {
     const h = hoje(), limite = somaDias(h, 2);
     return abertas.map(d => {
       const p = d.prioridade || 'normal';
-      if (!d.prazo) return null;
+      if (!d.prazo || !clienteAtivo(d)) return null;
       if (d.prazo < h && p !== 'urgente') return { d, para: 'urgente', motivo: 'atrasado' };
       if (d.prazo <= limite && p === 'normal') return { d, para: 'alta', motivo: d.prazo === h ? 'vence hoje' : 'vence em até 2 dias' };
       return null;

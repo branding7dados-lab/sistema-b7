@@ -48,8 +48,9 @@ B7.Memoria = (function () {
     'pacotesVideo', 'statusConexaoCalendario', 'listarCalendariosGoogle'
   ];
   /* tudo que muda dado no banco; o resto (heartbeat, sessão, leituras de
-     detalhe) não mexe na memória */
-  const ESCRITA = /^(criar|atualizar|excluir|fixar|arquivar|paraLixeira|restaurar|reordenar|duplicar|salvar|definir|mover|registrar(?!Push)|enviar|decidir|anular|comentar|resolver|liberar|gerar|atribuir|assumir|concluir|solicitar|aprovar|finalizar|fechar(?!Canal)|reabrir|importar|confirmar|backfill|vincular|desvincular|alternar|sincronizar|editar|remover(?!Push)|revisar|cancelar|apagar|mudar|desconectar|iniciarConexao|reprocessar|chamarCalendario|marcarConclusao|marcarGravacao|oportunidade(Ajustar|Vincular|Desvincular|DefinirEstado|Unir|CadastrarManual)|oportunidadesSincronizar|cliente(Municipios|Segmentos)Definir|conteudoDefinir|ocorrencia(Concluir|Remarcar|Cancelar)|gravacao(Item(Adicionar|Editar|Remover|Mover|Marcar)|Agendar|Concluir|Cancelar))/;
+     detalhe) não mexe na memória. 5.27.1: situacaoCliente (desativar/reativar)
+     também — as listas tiram ou devolvem os itens do cliente */
+  const ESCRITA = /^(criar|atualizar|excluir|fixar|arquivar|paraLixeira|restaurar|reordenar|duplicar|salvar|definir|mover|registrar(?!Push)|enviar|decidir|anular|comentar|resolver|liberar|gerar|atribuir|assumir|concluir|solicitar|aprovar|finalizar|fechar(?!Canal)|reabrir|importar|confirmar|backfill|vincular|desvincular|alternar|sincronizar|editar|remover(?!Push)|revisar|cancelar|apagar|mudar|desconectar|iniciarConexao|reprocessar|chamarCalendario|marcarConclusao|marcarGravacao|oportunidade(Ajustar|Vincular|Desvincular|DefinirEstado|Unir|CadastrarManual)|oportunidadesSincronizar|cliente(Municipios|Segmentos)Definir|situacaoCliente|conteudoDefinir|ocorrencia(Concluir|Remarcar|Cancelar)|gravacao(Item(Adicionar|Editar|Remover|Mover|Marcar)|Agendar|Concluir|Cancelar))/;
 
   const FRESCA = 5000;            /* resposta com menos de 5 s nem volta ao banco */
   const VALIDADE = 7 * 864e5;     /* no aparelho, no máximo uma semana */

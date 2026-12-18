@@ -89,8 +89,8 @@ async function abrir({ sessao, agencia, recusar = false, negar = [], larg = 1360
 const itensMenu = pg => pg.$$eval('.nav [data-nav]', l => l.map(e => e.dataset.nav));
 async function contaItens(pg) {
   await pg.evaluate(() => B7.Topo.pintarConta && B7.Topo.pintarConta());
-  await pg.$eval('.tp-conta', b => b.click()).catch(() => null); await pg.waitForSelector('[data-conta]', { timeout: 4000 }).catch(() => null);
-  const l = await pg.$$eval('[data-conta]', l => l.map(e => e.dataset.conta).filter(Boolean));
+  await pg.$eval('.tp-conta', b => b.click()).catch(() => null); await pg.waitForSelector('.tc [data-conta]', { timeout: 4000 }).catch(() => null);
+  const l = await pg.$$eval('.tc [data-conta]', l => l.map(e => e.dataset.conta).filter(Boolean));
   await pg.keyboard.press('Escape'); await pg.waitForTimeout(200);
   return l;
 }

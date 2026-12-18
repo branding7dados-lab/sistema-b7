@@ -18,7 +18,7 @@
    Os números seguem a mesma regra do widget e do "Resumo do dia"
    (migration_widget_hoje.sql): prazos e atrasos são os DA PESSOA; a
    gestão (admin/coordenador) vê a operação inteira. O cliente de teste
-   fica de fora. Tudo pelo RLS da própria sessão — nenhuma função nova
+   e o cliente desativado ficam de fora. Tudo pelo RLS da própria sessão — nenhuma função nova
    no banco.
 
    Abre sozinho uma vez por dia, na primeira vez que a pessoa abre o
@@ -95,8 +95,9 @@ B7.Hoje = (() => {
       .lte('prazo', hoje).order('prazo', { ascending: true }).limit(60);
     if (!g) qDes = qDes.eq('designer_id', eu.id);
 
-    const [teste, pubs, gravs, vids, dess] = await Promise.all([
+    const [teste, inativos, pubs, gravs, vids, dess] = await Promise.all([
       talvez(sb.from('clientes').select('id').eq('teste', true)),
+      B7.DB.clientesInativos().catch(() => new Set()),
       verPub ? talvez(sb.from('conteudos')
         .select('id,titulo,tipo,canal,status,client_id,clientes(id,nome,logo_url)')
         .is('deleted_at', null).is('archived_at', null).eq('data_postagem', hoje)
@@ -109,7 +110,8 @@ B7.Hoje = (() => {
       talvez(qVid),
       talvez(qDes)
     ]);
-    const fora = new Set(teste.map(t => t.id));
+    /* 5.27.1: cliente desativado também fica de fora (não gera prazo nem atraso) */
+    const fora = new Set(teste.map(t => t.id).concat([...inativos]));
     const valido = r => !(r && r.client_id && fora.has(r.client_id));
 
     const publicacoes = pubs.filter(valido).map(p => ({
