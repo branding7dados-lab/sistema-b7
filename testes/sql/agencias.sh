@@ -20,6 +20,9 @@ P -f testes/sql/esbocos-agencias.sql >/dev/null
 P -f testes/sql/esbocos-auth.sql >/dev/null   # auth.sessions/refresh_tokens (zzz403) e, como no banco real, agencias_dono sem USAGE em auth
 P -f testes/sql/esbocos-agencias-reais.sql >/dev/null
 P -f testes/sql/esbocos-agencias-portal.sql >/dev/null   # o portal só vê os clientes dele (permissivas do esboço são using (true))
+# zzz413 remenda a definição no ar de 10 funções (âncoras): no lugar dos stubs do esboço, as do repo (invoker, como os stubs)
+node testes/sql/cliente-inativo-corpos.mjs --invoker > "$DIR/corpos-zzz413.sql"
+P -f "$DIR/corpos-zzz413.sql" >/dev/null
 # ensaio de produção (.github/publicar/ensaio-agencias.sh) sobre o esboço ainda sem as zzz — por arquivo (-f): passou do
 # limite de um argumento (-c, 128 KB); o workflow manda o arquivo inteiro como UMA consulta pela API:
 # tem de abortar devolvendo o resumo (nomes) e não deixar nada (nem agencias, nem guarda na função de amostra)
@@ -38,7 +41,7 @@ if ! printf '%s' "$saida" | grep -q 'ENSAIO: {"protegidas" : 2, ' \
    || ! printf '%s' "$saida" | grep -q '"reescrita_pulada_dinamica": {"n": [0-9]' \
    || ! printf '%s' "$saida" | grep -q '"por_dono": {' \
    || ! printf '%s' "$saida" | grep -Eq '"isolamento" : \{"zzz409": \{"ms": [0-9]+, "ok": true, "marcador_puladas": \[[^]]*\]\}, "zzz410": \{"ms": [0-9]+, "ok": true, "marcador_puladas": \[[^]]*\]\}, "zzz411": \{"ms": [0-9]+, "ok": true, "marcador_puladas": \[[^]]*\]\}, "zzz412": \{"ms": [0-9]+, "ok": true, "marcador_puladas": \[[^]]*\]\}, "zzz410_repeticao": \{"ms": [0-9]+, "ok": true, "marcador_puladas": \[[^]]*\]\}\}, "clientes_b7"' \
-   || ! printf '%s' "$saida" | grep -Eq '"tempos" : \{"zzz396": [0-9]+, "zzz397": [0-9]+, "zzz398": [0-9]+, "zzz399": [0-9]+, "zzz400": [0-9]+, "zzz401": [0-9]+, "zzz402": [0-9]+, "zzz403": [0-9]+, "zzz404": [0-9]+, "zzz405": [0-9]+, "zzz406": [0-9]+, "zzz407": [0-9]+, "zzz408": [0-9]+, "zzz409": [0-9]+, "zzz410": [0-9]+, "zzz411": [0-9]+, "zzz412": [0-9]+, "verificar": [0-9]+\}\}'; then
+   || ! printf '%s' "$saida" | grep -Eq '"tempos" : \{"zzz396": [0-9]+, "zzz397": [0-9]+, "zzz398": [0-9]+, "zzz399": [0-9]+, "zzz400": [0-9]+, "zzz401": [0-9]+, "zzz402": [0-9]+, "zzz403": [0-9]+, "zzz404": [0-9]+, "zzz405": [0-9]+, "zzz406": [0-9]+, "zzz407": [0-9]+, "zzz408": [0-9]+, "zzz409": [0-9]+, "zzz410": [0-9]+, "zzz411": [0-9]+, "zzz412": [0-9]+, "zzz413": [0-9]+, "verificar": [0-9]+\}\}'; then
   printf '%s\n' "$saida" | head -5; echo "FALHOU: ensaio sem o resumo esperado"; exit 1
 fi
 [ "$(P -tAc "select to_regclass('public.agencias') is null
@@ -50,6 +53,8 @@ fi
               and to_regrole('agencias_dono') is null
               and to_regclass('public.agencias_tabelas_modulo') is null
               and to_regprocedure('public.exige_cliente_da_minha_agencia(uuid)') is null
+              and to_regprocedure('public._cliente_ativo(uuid)') is null
+              and position('_cliente_ativo(' in (select prosrc from pg_proc where oid = 'public.meu_dia()'::regprocedure)) = 0
               and pg_get_userbyid((select proowner from pg_proc where oid = 'public.zz_ensaio()'::regprocedure)) = 'postgres'
               and position('agencias' in pg_get_functiondef('public.zz_ensaio()'::regprocedure)) = 0")" = t ] \
   || { echo "FALHOU: o ensaio deixou mudanças"; exit 1; }
@@ -151,6 +156,7 @@ P -c 'create database producao' >/dev/null
 Q() { PGOPTIONS="--client-min-messages=warning $ESBOCO" psql -h "$DIR" -p $PORTA -U postgres -d producao -v ON_ERROR_STOP=1 -q "$@"; }
 APLICARP() { B7_SQL_LOCAL="host=$DIR port=$PORTA user=postgres dbname=producao options='$ESBOCO -c client_min_messages=warning'" bash .github/publicar/aplicar-sql.sh "$@" >/dev/null; }
 for f in esbocos-agencias esbocos-auth esbocos-agencias-reais esbocos-agencias-portal esbocos-agencias-etapa2; do Q -f "testes/sql/$f.sql" >/dev/null; done
+Q -f "$DIR/corpos-zzz413.sql" >/dev/null
 for f in supabase/sql/zzz39[6-9]_*.sql supabase/sql/zzz400_*.sql testes/sql/zzz401-producao.sql; do Q -f "$f" >/dev/null; done
 for f in supabase/sql/zzz39[6-9]_*.sql supabase/sql/zzz40[01]_*.sql; do
   Q -c "insert into public.b7_migracoes (arquivo, versao) values ('$(basename "$f")', 'producao')" >/dev/null
@@ -160,7 +166,7 @@ for f in supabase/sql/zzz4[0-9][0-9]_*.sql; do n=$(basename "$f"); [ "${n:3:3}" 
   if [ "${n:3:3}" -le 409 ]; then ate409+=("$f"); else depois409+=("$f"); fi; done
 APLICARP "${ate409[@]}"
 echo "produção: zzz401 velha + zzz402..zzz409 pelo aplicador"
-# o ensaio aqui pula as registradas (zzz396..zzz409) e roda só zzz410..zzz412 sobre a zzz401 velha, como o banco real
+# o ensaio aqui pula as registradas (zzz396..zzz409) e roda só zzz410..zzz413 sobre a zzz401 velha, como o banco real
 bash .github/publicar/ensaio-agencias.sh > "$DIR/ensaio-p.sql"; saida=$(Q -f "$DIR/ensaio-p.sql" 2>&1 || true)
 pul='"puladas" : \["zzz396", "zzz397", "zzz398", "zzz399", "zzz400", "zzz401", "zzz402", "zzz403", "zzz404", "zzz405", "zzz406", "zzz407", "zzz408", "zzz409"\]'
 if ! printf '%s' "$saida" | grep -q "$pul" \
@@ -170,12 +176,12 @@ if ! printf '%s' "$saida" | grep -q "$pul" \
   printf '%s\n' "$saida" | grep -E 'ERROR|ENSAIO:' | cut -c1-600 | head -5; echo "FALHOU: ensaio no banco como o real"; exit 1
 fi
 [ "$(Q -tAc "select count(*) from public.b7_migracoes where arquivo like 'zzz41%'")" = 0 ] || { echo "FALHOU: o ensaio registrou"; exit 1; }
-echo "produção: o ensaio pulou as registradas e rodou zzz410..zzz412 verde"
+echo "produção: o ensaio pulou as registradas e rodou zzz410..zzz413 verde"
 APLICARP "${depois409[@]}" || { echo "FALHOU: zzz410..zzz412 não aplicam sobre o banco real (zzz401 velha)"; exit 1; }
 [ "$(Q -tAc "select md5(prosrc) from pg_proc where oid = 'public.agencias_verificar()'::regprocedure")" \
   = "$(P -tAc "select md5(prosrc) from pg_proc where oid = 'public.agencias_verificar()'::regprocedure")" ] \
   || { echo "FALHOU: agencias_verificar() do banco real (zzz401 velha) difere da cadeia com a zzz401 nova"; exit 1; }
-echo "produção: zzz410..zzz412 aplicadas pelo aplicador; agencias_verificar() igual à da cadeia nova"
+echo "produção: zzz410..zzz413 aplicadas pelo aplicador; agencias_verificar() igual à da cadeia nova"
 # destrava de emergência (supabase/sql/agencias-emergencia.sql): num banco NOVO só com o esboço (precisa do "antes")
 P -c 'create database emergencia' >/dev/null
 E() { PGOPTIONS=--client-min-messages=warning psql -h "$DIR" -p $PORTA -U postgres -d emergencia -v ON_ERROR_STOP=1 -q "$@"; }

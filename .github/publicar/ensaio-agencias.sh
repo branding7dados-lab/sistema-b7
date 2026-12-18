@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Monta (na saída padrão) o ENSAIO das migrações de agências parceiras: zzz396..zzz412 numa transação só,
+# Monta (na saída padrão) o ENSAIO das migrações de agências parceiras: zzz396..zzz413 numa transação só,
 # sem os begin;/commit; delas (a zzz402 em diante já vem sem), terminando num raise exception 'ENSAIO: <json>' — a transação inteira aborta e
 # NADA fica no banco. O json traz só contagens e NOMES (nome(args)) do resumo da zzz399 (zzz399.resultado),
 # mais "verificacao": o resultado de public.agencias_verificar() (zzz401) com tudo aplicado (só nomes e contagens),
@@ -28,8 +28,10 @@ cd "$(dirname "$0")/../.."
 # begin;/commit; esperados em cada arquivo (linha exata); qualquer outra contagem para tudo
 # zzz404..zzz408 são da main (já no banco real: excluir cliente, ajuste do pacote, demanda ao gravar); vão junto, na
 # ordem, porque o banco real as tem antes das zzz409+ (são idempotentes: create or replace / if not exists)
-arquivos=(zzz396_agencias_base.sql zzz397_agencias_camada.sql zzz398_agencias_views.sql zzz399_agencias_rpcs.sql zzz400_agencias_storage.sql zzz401_agencias_verificacao.sql zzz402_agencias_etapa2.sql zzz403_encerrar_sessoes.sql zzz404_excluir_cliente_cascata.sql zzz405_clientes_pacote_ajuste.sql zzz406_demanda_ao_gravar.sql zzz407_demanda_ao_gravar_videomaker.sql zzz408_demanda_ao_gravar_sem_editor.sql zzz409_agencias_dono.sql zzz410_agencias_clientes.sql zzz411_agencias_rpcs_clientes.sql zzz412_agencias_verificacao_etapa3.sql)
-esperados=(1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0)
+# zzz413 (cliente desativado não gera atraso) remenda a definição no ar de 10 funções por trechos conferidos: âncora que
+# não bate aborta com "zzz413: <função> âncora <n> (<rótulo>) achada <k> vezes" (sem corpo), que sai como o 1º erro
+arquivos=(zzz396_agencias_base.sql zzz397_agencias_camada.sql zzz398_agencias_views.sql zzz399_agencias_rpcs.sql zzz400_agencias_storage.sql zzz401_agencias_verificacao.sql zzz402_agencias_etapa2.sql zzz403_encerrar_sessoes.sql zzz404_excluir_cliente_cascata.sql zzz405_clientes_pacote_ajuste.sql zzz406_demanda_ao_gravar.sql zzz407_demanda_ao_gravar_videomaker.sql zzz408_demanda_ao_gravar_sem_editor.sql zzz409_agencias_dono.sql zzz410_agencias_clientes.sql zzz411_agencias_rpcs_clientes.sql zzz412_agencias_verificacao_etapa3.sql zzz413_cliente_inativo_sem_atraso.sql)
+esperados=(1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0)
 echo "begin;"
 echo "set transaction isolation level repeatable read;"   # como o aplicador: um retrato só do banco
 echo "set local statement_timeout = '90s';"

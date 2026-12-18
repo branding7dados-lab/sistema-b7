@@ -1,6 +1,7 @@
 # ENSAIO (só leitura na prática) das migrações de agências parceiras no banco real, ANTES do merge.
 # À mão (Actions → ensaio-agencias → Run workflow): manda UMA consulta montada por .github/publicar/ensaio-agencias.sh —
-# zzz396..zzz412 numa transação que termina em raise exception 'ENSAIO: <json>'; tudo aborta e nada persiste.
+# zzz396..zzz413 numa transação que termina em raise exception 'ENSAIO: <json>'; tudo aborta e nada persiste.
+# (registradas em b7_migracoes são puladas; a zzz413 falhando numa âncora aparece como o 1º erro: função + âncora)
 # O json inclui "verificacao" (public.agencias_verificar() com tudo aplicado); se ela trouxer "erro", o ensaio falha.
 # Depois, roda a verificação de hoje pelo aplicador (aplicar-sql.sh --verificar, em repeatable read) como o sql.yml faz.
 # Segura locks por alguns segundos (lock_timeout 5s; statement_timeout 90s; curl --max-time 330: o ensaio
@@ -26,7 +27,7 @@ jobs:
       PROJETO: rartcafydsaocdzshqcx
     steps:
       - uses: actions/checkout@v4
-      - name: Ensaiar zzz396..zzz412 (aborta no fim)
+      - name: Ensaiar zzz396..zzz413 (aborta no fim)
         run: |
           if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then echo "::error::SUPABASE_ACCESS_TOKEN não configurado"; exit 1; fi
           sqlf=$(mktemp); corpo=$(mktemp); resp=$(mktemp)
