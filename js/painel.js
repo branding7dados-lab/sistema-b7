@@ -129,7 +129,8 @@ B7.Painel = (function () {
         dia_inteiro: e.diaInteiro, local: e.extra.local, gravacao_id: e.fonteId, cliente_nome: e.clienteNome,
         client_id: e.clienteId, videomaker_id: e.responsavelId }));
       const soGoogle = (agenda || []).filter(g => g.origem === 'evento' && !g.gravacao_id);
-      return doB7.concat(soGoogle).sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)));
+      /* 5.27.1: gravação de cliente desativado não entra (B7.DB.semInativos) */
+      return B7.DB.semInativos(doB7.concat(soGoogle).sort((a, b) => String(a.inicio).localeCompare(String(b.inicio))));
     });
   }
 
@@ -151,7 +152,8 @@ B7.Painel = (function () {
     const tinha = !!(silencioso && S[fonte] && S[fonte].estado === 'ok');
     if (!tinha) { S[fonte] = { estado: 'carregando' }; pintar(); }
     let p;
-    if (fonte === 'ativas') p = B7.DB.painelDemandasAtivas(uid);
+    /* 5.27.1: demandas de cliente desativado não contam como atrasadas nem em andamento */
+    if (fonte === 'ativas') p = B7.DB.painelDemandasAtivas(uid).then(B7.DB.semInativos);
     else if (fonte === 'entregas') {
       const inicio = somarDias(segundaDe(hoje()), -7 * (SEMANAS_GRAFICO - 1));
       p = B7.DB.painelEntregas(uid, local(inicio).toISOString());

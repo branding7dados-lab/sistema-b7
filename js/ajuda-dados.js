@@ -950,6 +950,10 @@ B7.AJUDA_DADOS = [
      [
       "Cliente marcado como \"teste\" tem uma etiqueta e não entra nos números do Panorama e da TV.",
       []
+     ],
+     [
+      "Administrador: \"Desativar cliente\" (no menu do cliente) marca como \"Inativo\" (pode voltar) ou \"Contrato cancelado\". Nada é apagado: tudo continua no workspace dele. O cliente desativado não gera atraso em lugar nenhum: as publicações, artes, vídeos e linhas dele não aparecem como atrasados nem vencendo no Painel, Meu dia, Publicações, Panorama, Kanban, Design, Edição de vídeo, TV, Gestão e avisos. \"Reativar\" faz tudo voltar a contar na hora.",
+      []
      ]
     ],
     "cuidados": [

@@ -46,10 +46,13 @@ B7.Conteudo = (function () {
     const [a, m, d] = s.split('-').map(Number); const dt = new Date(a, m - 1, d + n);
     return dt.getFullYear() + '-' + pad2(dt.getMonth() + 1) + '-' + pad2(dt.getDate());
   }
+  /* 5.27.1: linha de cliente desativado não vira "planejamento atrasado" (preenchido pela lista de Linhas;
+     o Painel do Coordenador já recebe as linhas sem os desativados) */
+  let clientesInativos = new Set();
   const REGRAS_LINHA = {
     andamento: { rotulo: 'Em andamento', teste: l => l.status !== 'Finalizada' },
     planejamento: { rotulo: 'Ainda em criação perto do início', teste: l => {
-      if (l.status !== 'Em criação') return false;
+      if (l.status !== 'Em criação' || clientesInativos.has(l.client_id)) return false;
       const hoje = B7.UI.hojeISO(), ini = inicioLinha(l), fim = fimLinha(l);
       return !!ini && ini <= somarDiasISO(hoje, 7) && (!fim || fim >= hoje);
     } },
@@ -449,10 +452,11 @@ B7.Conteudo = (function () {
     } catch (e) { return B7.Dashboard.erroConteudo(e); }
     dadosLinhas = { linhas, clientes };
     if (filtroStatus && !linhas.some(l => l.status === filtroStatus)) filtroStatus = '';
+    clientesInativos = new Set(clientes.filter(c => c.servico && c.servico !== 'ativo').map(c => c.id));
 
-    /* clientes sem nenhuma linha ficam à mão, para criar em um clique */
+    /* clientes sem nenhuma linha ficam à mão, para criar em um clique (5.27.1: só os ativos) */
     const comLinha = new Set(linhas.map(l => l.client_id));
-    const semLinha = clientes.filter(c => !comLinha.has(c.id));
+    const semLinha = clientes.filter(c => !comLinha.has(c.id) && !clientesInativos.has(c.id));
 
     /* Design é só leitura aqui: essa tela é planejamento/estratégia de
        conteúdo (criar linha, distribuir clientes sem planejamento), não

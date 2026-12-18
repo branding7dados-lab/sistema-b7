@@ -3537,7 +3537,8 @@ B7.Dashboard = (function () {
      Inativo = pausado; Cancelado = contrato encerrado. Nada é apagado:
      o histórico continua no workspace. O cliente sai da lista principal
      (fica em "Inativos") e do dash de Operações, e o portal dele mostra
-     "serviço pausado/encerrado" no lugar dos materiais. */
+     "serviço pausado/encerrado" no lugar dos materiais. 5.27.1: e nada
+     dele conta como atraso/prazo nas telas e avisos (B7.DB.clientesInativos). */
   async function desativarCliente(id) {
     let c;
     try { c = await B7.DB.cliente(id); } catch (e) { return B7.UI.toast('Não consegui carregar o cliente', { tipo: 'erro' }); }
@@ -3551,6 +3552,7 @@ B7.Dashboard = (function () {
       '<label class="rot" for="dc-nota">MOTIVO <span class="leve">— opcional, só a equipe vê</span></label>' +
       '<input class="campo" id="dc-nota" maxlength="300" placeholder="Ex.: cancelou em novembro, sem verba">' +
       '<ul class="dc-efeitos"><li>Sai da lista de clientes (fica no filtro <b>Inativos</b>)' + (parc ? '' : ' e do dash de <b>Operações</b>') + '.</li>' +
+        '<li>Nada dele aparece como atrasado ou vencendo: Painel, Publicações, Panorama, Kanban, Design, Vídeo, TV e avisos.</li>' +
         '<li>No portal do cliente aparece "serviço pausado/encerrado" no lugar dos materiais.</li></ul>' +
       '<div class="acoes"><button class="b" data-fecha>Cancelar</button><button class="b pri perigo" data-ok>Desativar</button></div>', { extra: 'dc-modal' });
     m.querySelector('[data-ok]').onclick = async () => {
@@ -3566,7 +3568,7 @@ B7.Dashboard = (function () {
   async function reativarCliente(id) {
     let c;
     try { c = await B7.DB.cliente(id); } catch (e) { return B7.UI.toast('Não consegui carregar o cliente', { tipo: 'erro' }); }
-    const sim = await B7.UI.confirmar({ titulo: 'Reativar ' + c.nome + '?', texto: 'Ele volta para a lista de clientes' + (souParceira() ? '' : ' e para Operações') + ', e o portal dele volta a abrir os materiais.', rotulo: 'Reativar' });
+    const sim = await B7.UI.confirmar({ titulo: 'Reativar ' + c.nome + '?', texto: 'Ele volta para a lista de clientes' + (souParceira() ? '' : ' e para Operações') + ', os prazos e atrasos dele voltam a contar, e o portal dele volta a abrir os materiais.', rotulo: 'Reativar' });
     if (!sim) return;
     try { await B7.DB.situacaoCliente(id, 'ativo', null); B7.UI.toast(c.nome + ' reativado.'); esquecerSecoes(id); B7.Rota.recarregar(); }
     catch (e) { B7.UI.toast('Não foi possível reativar: ' + ((e && e.message) || ''), { tipo: 'erro' }); }

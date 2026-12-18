@@ -19,3 +19,14 @@ export async function idsClientesB7(sb: any): Promise<string[]> {
   // deno-lint-ignore no-explicit-any
   return (data || []).map((c: any) => c.id as string);
 }
+
+/** 5.27.1: só os clientes da B7 ATIVOS (servico 'ativo' ou vazio). Cliente desativado (pausado/cancelado) não gera
+ *  prazo, atraso nem cobrança nos avisos e resumos — nada dele é apagado; reativou, volta a contar. */
+// deno-lint-ignore no-explicit-any
+export async function idsClientesB7Ativos(sb: any): Promise<string[]> {
+  const { data, error } = await sb.from('clientes').select('id').eq('agencia_id', AGENCIA_B7).or('servico.is.null,servico.eq.ativo').range(0, LIMITE - 1);
+  if (error) throw new Error('idsClientesB7Ativos: ' + (error.message || error.code || 'falha ao ler clientes'));
+  if ((data || []).length >= LIMITE) throw new Error('idsClientesB7Ativos: ' + LIMITE + ' clientes ou mais; a lista seria cortada');
+  // deno-lint-ignore no-explicit-any
+  return (data || []).map((c: any) => c.id as string);
+}

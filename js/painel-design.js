@@ -92,7 +92,8 @@ B7.PainelDesign = (function () {
     const g = geracao;
     S[fonte] = { estado: 'carregando' };
     pintar();
-    U().comTempoLimite(consulta(fonte), 15000)
+    /* 5.27.1: itens de cliente desativado não viram atraso, ajuste nem pendência aqui */
+    U().comTempoLimite(Promise.resolve(consulta(fonte)).then(B7.DB.semInativos), 15000)
       .then(dados => {
         if (g !== geracao) return;
         S[fonte] = { estado: 'ok', dados: dados || (fonte === 'partes' ? {} : []) };

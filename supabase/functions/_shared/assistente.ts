@@ -21,7 +21,7 @@
 // =====================================================================
 import { levarAntigosProDrive } from './drive.ts';
 import { AGENCIA_B7 } from './agencia.ts';
-import { idsClientesB7, ouSemCliente } from './clientes-b7.ts';
+import { idsClientesB7, idsClientesB7Ativos, ouSemCliente } from './clientes-b7.ts';
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { evo, INST, gravar, jidCanonico, waPadrao, equipeDasMensagens } from './wa.ts';
 import { desdeClienteEspera } from './equipe-autor.ts';
@@ -2790,11 +2790,13 @@ const DIAS_SEM = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', '
 async function dadosBomDia(sb: SupabaseClient, cfg: Config): Promise<{ texto: string; pessoas: string[]; resumo: string }> {
   const br = new Date(Date.now() - 3 * 3600_000), hoje = br.toISOString().slice(0, 10);
   const idsB7 = await idsClientesB7(sb);
+  /* 5.27.1: vence hoje e atrasados só de cliente ativo — o desativado não gera atraso */
+  const idsAtivos = await idsClientesB7Ativos(sb);
   const [{ data: vids }, { data: atr }, { data: des }, { data: desAtr }, { data: gravs }, { data: esp }, { data: cls }, { data: ps }] = await Promise.all([
-    sb.from('demandas_edicao').select('codigo, titulo, client_id, videomaker_id, editing_status').in('client_id', idsB7).eq('prazo', hoje).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado,standby)').limit(60),
-    sb.from('demandas_edicao').select('codigo, titulo, client_id, videomaker_id, editing_status, prazo').in('client_id', idsB7).lt('prazo', hoje).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado,standby)').order('prazo').limit(200),
-    sb.from('design_resumo').select('titulo, cliente_nome, designer_id, designer_nome, status').or(ouSemCliente(idsB7)).eq('prazo', hoje).neq('status', 'finalizado').limit(60),
-    sb.from('design_resumo').select('titulo, cliente_nome, designer_id, designer_nome').or(ouSemCliente(idsB7)).lt('prazo', hoje).neq('status', 'finalizado').limit(200),
+    sb.from('demandas_edicao').select('codigo, titulo, client_id, videomaker_id, editing_status').in('client_id', idsAtivos).eq('prazo', hoje).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado,standby)').limit(60),
+    sb.from('demandas_edicao').select('codigo, titulo, client_id, videomaker_id, editing_status, prazo').in('client_id', idsAtivos).lt('prazo', hoje).is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado,standby)').order('prazo').limit(200),
+    sb.from('design_resumo').select('titulo, cliente_nome, designer_id, designer_nome, status').or(ouSemCliente(idsAtivos)).eq('prazo', hoje).neq('status', 'finalizado').limit(60),
+    sb.from('design_resumo').select('titulo, cliente_nome, designer_id, designer_nome').or(ouSemCliente(idsAtivos)).lt('prazo', hoje).neq('status', 'finalizado').limit(200),
     sb.from('gravacoes').select('nome, data_gravacao, hora_inicio, client_id, videomaker_id, situacao').in('client_id', idsB7).eq('data_gravacao', hoje).is('deleted_at', null).is('archived_at', null).order('hora_inicio', { ascending: true, nullsFirst: false }).limit(20),
     waPadrao(sb).conversas().select('nome, cliente_id, esperando_desde').in('cliente_id', idsB7).eq('arquivada', false).not('esperando_desde', 'is', null).lt('esperando_desde', new Date(Date.now() - 30 * 60_000).toISOString()).order('esperando_desde').limit(30),
     sb.from('clientes').select('id, nome').eq('agencia_id', AGENCIA_B7), sb.from('perfis').select('id, nome, papel, funcao, estado').eq('agencia_id', AGENCIA_B7)

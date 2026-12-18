@@ -27,6 +27,10 @@
 window.B7 = window.B7 || {};
 
 B7.NOVIDADES_VERSOES = [
+  { id: 'v-5.27.1', versao: '5.27.1', em: '2026-12-18T12:00:00-03:00',
+    titulo: 'Cliente desativado não aparece mais como atrasado',
+    itens: ['Quando a administração desativa um cliente (pausado ou contrato cancelado), as publicações, artes, vídeos e linhas dele deixam de aparecer como atrasados ou vencendo: no Painel, no Meu dia, em Publicações, no Panorama, no Kanban, no Design, na Edição de vídeo, na TV e nos avisos.',
+      'Nada é apagado: abrindo o cliente, está tudo lá. Se ele voltar e for reativado, tudo volta a contar na hora.'] },
   /* 5.27.0: só a agência parceira com Clientes vê; para a equipe da B7 nada mudou */
   { id: 'v-5.27.0', versao: '5.27.0', em: '2026-12-14T18:00:00-03:00', rota: 'clientes', so_parceira: true,
     titulo: 'Clientes liberado para a sua agência',

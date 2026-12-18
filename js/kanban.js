@@ -245,7 +245,7 @@ B7.Kanban = (function () {
         const p = d.prazo ? new Date(d.prazo + 'T00:00:00') : null;
         if (F.prazo === 'sem' && p) return false;
         if (F.prazo !== 'sem' && !p) return false;
-        if (F.prazo === 'atrasadas' && !(p < hoje && !d.concluida_em)) return false;
+        if (F.prazo === 'atrasadas' && !(p < hoje && !d.concluida_em && !inativo(d))) return false;
         if (F.prazo === 'hoje' && p.getTime() !== hoje.getTime()) return false;
         if (F.prazo === 'semana' && !(p >= hoje && p <= em7)) return false;
       }
@@ -341,9 +341,11 @@ B7.Kanban = (function () {
   }
   const doCliente = d => ORIGEM_CLIENTE.includes(d.origem_evento || '') && d.coluna === 'ajustes';
   const pendentes = d => +(d.ajustes_pendentes || 0);
+  /* 5.27.1: demanda de cliente desativado continua no quadro, mas não fica "atrasada" */
+  const inativo = d => !!d.client_id && clientes.some(c => c.id === d.client_id && c.servico && c.servico !== 'ativo');
 
   function cartao(d) {
-    const atrasada = d.prazo && !d.concluida_em &&
+    const atrasada = d.prazo && !d.concluida_em && !inativo(d) &&
       new Date(d.prazo + 'T23:59:59') < new Date();
     const n = pendentes(d);
     return '<article class="kb-card' + (d.prioridade === 'alta' ? ' alta' : '') +
@@ -437,7 +439,7 @@ B7.Kanban = (function () {
         '<span>Aprovação</span>' + th('responsavel', 'Responsável') + th('prazo', 'Prazo') + '</div>' +
       ordenada.map(d => {
         const n = pendentes(d);
-        const atrasada = d.prazo && !d.concluida_em && new Date(d.prazo + 'T23:59:59') < new Date();
+        const atrasada = d.prazo && !d.concluida_em && !inativo(d) && new Date(d.prazo + 'T23:59:59') < new Date();
         return '<div class="kb-tr' + (doCliente(d) ? ' do-cliente' : '') + '" data-demanda="' + esc(d.id) + '" tabindex="0" role="button">' +
           '<span class="kb-tr-titulo"><b>' + esc(d.titulo) + '</b><small>' + esc(rotuloTipo(d)) +
             (n ? ' · ' + n + (n === 1 ? ' ajuste pendente' : ' ajustes pendentes') : '') + '</small></span>' +

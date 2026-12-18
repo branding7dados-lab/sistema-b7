@@ -73,6 +73,9 @@ B7.Design = (function () {
   };
 
   let dados = [], designers = [], clientes = [];
+  /* 5.27.1: peça de cliente desativado continua visível, mas não fica "atrasada" (B7.DB.clientesInativos) */
+  let inativos = new Set();
+  const semAtraso = d => !!(d && d.client_id && inativos.has(d.client_id));
 
   const ehDesigner = () => B7.Auth.papel() === 'designer';
   const ehEquipe = () => !!(B7.Auth.ehEquipe && B7.Auth.ehEquipe());
@@ -111,9 +114,10 @@ B7.Design = (function () {
        da lista pra "compartilhar" uma peça disponível com um colega de
        uma linha que ele já está produzindo — mesma consulta que a
        equipe já usava, nenhuma nova */
-    const chamadas = [B7.DB.listarDesign(), B7.DB.listarDesigners().catch(() => [])];
+    const chamadas = [B7.DB.listarDesign(), B7.DB.listarDesigners().catch(() => []), B7.DB.clientesInativos().catch(() => new Set())];
     if (ehEquipe()) chamadas.push(B7.DB.listarClientes().catch(() => []));
-    const [linhas, dsg, cli] = await Promise.all(chamadas);
+    const [linhas, dsg, fora, cli] = await Promise.all(chamadas);
+    inativos = fora;
     dados = linhas || [];
     designers = dsg || [];
     clientes = cli || [];
@@ -342,14 +346,14 @@ B7.Design = (function () {
         if (F.rapido === 'semdono' && !(d.status === 'aguardando_producao' && !d.designer_id)) return false;
         if (F.rapido === 'atrasadas') {
           const p = d.prazo ? new Date(d.prazo + 'T00:00:00') : null;
-          if (!(p && p < hoje && d.status !== 'finalizado')) return false;
+          if (!(p && p < hoje && d.status !== 'finalizado' && !semAtraso(d))) return false;
         }
       }
       if (F.prazo) {
         const p = d.prazo ? new Date(d.prazo + 'T00:00:00') : null;
         if (F.prazo === 'sem' && p) return false;
         if (F.prazo !== 'sem' && !p) return false;
-        if (F.prazo === 'atrasadas' && !(p < hoje && d.status !== 'finalizado')) return false;
+        if (F.prazo === 'atrasadas' && !(p < hoje && d.status !== 'finalizado' && !semAtraso(d))) return false;
         /* "para hoje" = vence hoje e ainda não terminou (mesma lógica de
            "atrasadas"); peça finalizada não "vence" mais */
         if (F.prazo === 'hoje' && !(p.getTime() === hoje.getTime() && d.status !== 'finalizado')) return false;
@@ -1187,7 +1191,7 @@ B7.Design = (function () {
       aprovado: dados.filter(d => d.status === 'aprovado_interno').length,
       cliente: dados.filter(d => d.status === 'aguardando_cliente').length,
       semdono: dados.filter(d => d.status === 'aguardando_producao' && !d.designer_id).length,
-      atrasadas: dados.filter(d => d.prazo && new Date(d.prazo + 'T00:00:00') < hoje && d.status !== 'finalizado').length
+      atrasadas: dados.filter(d => d.prazo && new Date(d.prazo + 'T00:00:00') < hoje && d.status !== 'finalizado' && !semAtraso(d)).length
     };
     const itens = [
       ['revisao', n.revisao, 'para revisar', 'Peças enviadas pelo designer, esperando a revisão interna', 'urgente'],
@@ -1517,7 +1521,7 @@ B7.Design = (function () {
   /* prazo real ou nada — nunca inventa atraso sem data */
   function prazoInfo(d) {
     if (!d.prazo) return null;
-    if (d.status === 'finalizado') return { txt: B7.UI.dataBR(d.prazo), atrasada: false };
+    if (d.status === 'finalizado' || semAtraso(d)) return { txt: B7.UI.dataBR(d.prazo), atrasada: false };
     const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
     const p = new Date(d.prazo + 'T00:00:00');
     const dias = Math.round((p - hoje) / 86400000);

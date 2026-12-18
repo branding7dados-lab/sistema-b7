@@ -198,7 +198,9 @@ B7.Linha = (function () {
     const cs = L.conteudos || [], d = c => String(c.data_postagem || '').slice(0, 10);
     return {
       reels: cs.filter(c => c.tipo === 'Reel' && !c.script_id && d(c) && d(c) >= hoje && d(c) <= lim).sort((a, b) => d(a) < d(b) ? -1 : 1),
-      atrasados: cs.filter(c => d(c) && d(c) < hoje && !['Publicado', 'Programado'].includes(c.status))
+      /* 5.27.1: cliente desativado não tem publicação "atrasada" */
+      atrasados: L.cliente && L.cliente.servico && L.cliente.servico !== 'ativo' ? []
+        : cs.filter(c => d(c) && d(c) < hoje && !['Publicado', 'Programado'].includes(c.status))
     };
   }
   function alertasHTML() {

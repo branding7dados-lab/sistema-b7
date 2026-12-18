@@ -20,7 +20,7 @@ import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import type { Mensagem } from './provedor.ts';
 import { TUTORIAIS } from './ajuda.ts';
 import { AGENCIA_B7 } from '../agencia.ts';
-import { idsClientesB7, ouSemCliente } from '../clientes-b7.ts';
+import { idsClientesB7, idsClientesB7Ativos, ouSemCliente } from '../clientes-b7.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export const LIMITE = { texto: 2000, historico: 16, porMensagem: 1200, contexto: 32000, resposta: 6000 };
@@ -203,7 +203,8 @@ async function extrasDoContexto(sb: SupabaseClient, sbServico: SupabaseClient | 
 
     const num = (v: unknown) => Number(v) || 0;
     const todos = (Array.isArray(pan.data) ? pan.data : []) as Record<string, unknown>[];
-    const doFoco = clienteId ? todos.filter(c => c.id === clienteId) : todos;
+    /* 5.27.1: na visão geral, cliente desativado (servico ≠ ativo) não entra — não tem atraso a cobrar */
+    const doFoco = clienteId ? todos.filter(c => c.id === clienteId) : todos.filter(c => !c.servico || c.servico === 'ativo');
     const comMov: string[] = [], semMov: string[] = [];
     doFoco.forEach(c => {
       const l = c.linha as Record<string, unknown> | null, r = c.roteiros as Record<string, unknown> | null, g = c.gravacoes as Record<string, unknown> | null,
@@ -321,11 +322,13 @@ export async function carregarContexto(sb: SupabaseClient, clienteId: string | n
   const idsB7 = await idsClientesB7(sbServico || sb);
   // deno-lint-ignore no-explicit-any
   const filtra = (q: any, aceitaSemCliente = false) => (clienteId ? q.eq('client_id', clienteId) : aceitaSemCliente ? q.or(ouSemCliente(idsB7)) : q.in('client_id', idsB7));
+  /* 5.27.1: a fila em aberto (prazos/atrasos) da visão geral só conta clientes ativos; pedindo um cliente, vem tudo dele */
+  const idsAtivos = clienteId ? idsB7 : await idsClientesB7Ativos(sbServico || sb);
   const pBase = Promise.all([
     filtra(sb.from('demandas_edicao_resumo').select('codigo, titulo, cliente_nome, videomaker_nome, editing_status, prazo, client_id, competencia_mes, competencia_ano')
-      .is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado)')).order('prazo', { ascending: true }).limit(200),
+      .is('deleted_at', null).not('editing_status', 'in', '(entregue,descartado)').in('client_id', idsAtivos)).order('prazo', { ascending: true }).limit(200),
     filtra(sb.from('design_resumo').select('titulo, cliente_nome, designer_nome, status, prazo, client_id')
-      .neq('status', 'finalizado'), true).order('prazo', { ascending: true }).limit(200),
+      .neq('status', 'finalizado').or(ouSemCliente(idsAtivos)), true).order('prazo', { ascending: true }).limit(200),
     filtra(sb.from('gravacoes_resumo').select('nome, cliente_nome, data_gravacao, hora_inicio, situacao, videomaker_nome, total_itens, itens_gravados, client_id')
       .is('deleted_at', null).is('archived_at', null).gte('data_gravacao', maisDias(hoje, -7)).lte('data_gravacao', maisDias(hoje, 21)))
       .order('data_gravacao', { ascending: true }).limit(40),
